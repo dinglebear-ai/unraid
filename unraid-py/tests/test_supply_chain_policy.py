@@ -116,7 +116,7 @@ def test_container_release_and_runtime_policies() -> None:
     assert "latest" in workflow
     assert "tests/test_live.sh --mode http" in workflow
     assert "/ready" in workflow
-    assert "python:3.12.11-slim-bookworm@sha256:" in dockerfile
+    assert "python:3.12.16-slim-bookworm@sha256:" in dockerfile
     assert "/ready" in dockerfile
     assert "replicas: 1" in compose
     assert 'max-size: "10m"' in compose
