@@ -121,8 +121,6 @@ impl ServerHandler for UnraidRmcpServer {
             return Err(error);
         }
 
-        tracing::info!(tool = %tool_name, action = %action, "MCP tool execution started");
-
         let guarded_call = GuardedCall {
             principal: auth.map(|auth| auth.sub.as_str()),
             tool_name: &tool_name,
@@ -170,6 +168,8 @@ impl ServerHandler for UnraidRmcpServer {
                 return Err(error);
             }
         }
+
+        tracing::info!(tool = %tool_name, action = %action, "MCP tool execution started");
 
         // All errors become agent-readable CallToolResult::error — never Err(ErrorData).
         // This keeps the MCP session alive even when the upstream Unraid API is down.

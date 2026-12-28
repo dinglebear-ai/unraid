@@ -464,13 +464,23 @@ async fn post_modern_vm_reset(
     id: &str,
     retry: serde_json::Value,
 ) -> serde_json::Value {
+    let arguments = serde_json::json!({"action": "vm_reset", "id": id});
+    post_modern_call(app, capabilities, arguments, retry).await
+}
+
+async fn post_modern_call(
+    app: axum::Router,
+    capabilities: serde_json::Value,
+    arguments: serde_json::Value,
+    retry: serde_json::Value,
+) -> serde_json::Value {
     let mut params = serde_json::json!({
         "_meta": {
             "io.modelcontextprotocol/protocolVersion": "2026-07-28",
             "io.modelcontextprotocol/clientCapabilities": capabilities,
         },
         "name": "unraid",
-        "arguments": {"action": "vm_reset", "id": id},
+        "arguments": arguments,
     });
     if let Some(retry) = retry.as_object() {
         params.as_object_mut().unwrap().extend(retry.clone());
@@ -609,4 +619,67 @@ async fn modern_client_without_elicitation_fails_closed() {
             .contains("requires MCP form elicitation")
     );
     assert_eq!(counters.snapshot().upstream_calls, 0);
+}
+
+/// The form must name what the dispatcher will act on, and a call it cannot
+/// describe must be rejected before anyone is asked.
+#[tokio::test]
+async fn confirmation_form_shows_the_arguments_that_run() {
+    let state = testing::bearer_state("admin-token");
+    let counters = state.counters.clone();
+    let app = router(state);
+
+    let prompt = post_modern_call(
+        app.clone(),
+        form_elicitation(),
+        serde_json::json!({"action": "rclone_delete_r_clone_remote", "name": "offsite"}),
+        serde_json::Value::Null,
+    )
+    .await;
+    let message = prompt["result"]["inputRequests"]["confirmation"]["params"]["message"]
+        .as_str()
+        .unwrap();
+    assert!(message.contains("name: \"offsite\""), "got: {message}");
+
+    let misleading = post_modern_call(
+        app,
+        form_elicitation(),
+        serde_json::json!({
+            "action": "rclone_delete_r_clone_remote",
+            "name": "offsite",
+            "remote_name": "old-test-remote",
+        }),
+        serde_json::Value::Null,
+    )
+    .await;
+    assert_eq!(misleading["error"]["code"], -32602, "got: {misleading}");
+    assert_eq!(counters.snapshot().upstream_calls, 0);
+}
+
+/// Browser clients need the headers that protocol 2026-07-28 requires.
+#[tokio::test]
+async fn cors_preflight_allows_the_modern_protocol_headers() {
+    let request = Request::builder()
+        .method("OPTIONS")
+        .uri("/mcp")
+        .header(header::HOST, "localhost:3100")
+        .header(header::ORIGIN, "http://localhost:3100")
+        .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+        .header(
+            header::ACCESS_CONTROL_REQUEST_HEADERS,
+            "mcp-protocol-version, mcp-method, mcp-name",
+        )
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = router(testing::bearer_state("admin-token"))
+        .oneshot(request)
+        .await
+        .unwrap();
+    let allowed = response.headers()[header::ACCESS_CONTROL_ALLOW_HEADERS]
+        .to_str()
+        .unwrap()
+        .to_lowercase();
+    for name in ["mcp-protocol-version", "mcp-method", "mcp-name"] {
+        assert!(allowed.contains(name), "{name} is missing from {allowed}");
+    }
 }
