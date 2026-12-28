@@ -2,7 +2,7 @@
 # Vendored Unraid GraphQL schema (SDL) — used ONLY by tests/dev tooling.
 #
 # Source : github.com/unraid/api  → api/generated-schema.graphql
-# Commit : 023a3ca0 (2026-11-25)
+# Commit : 4e2af8fa (2026-12-28)
 # Method : copied from a local clone of unraid/api (the repo's own generated SDL;
 #          regenerate upstream with their codegen, do not hand-edit here).
 #
@@ -1145,10 +1145,10 @@ input RCloneConfigFormInput {
 type RCloneRemote {
   name: String!
   type: String!
-  parameters: JSON!
+  parameters: JSON
 
   """Complete remote configuration"""
-  config: JSON!
+  config: JSON
 }
 
 """Represents a tracked plugin installation operation"""
