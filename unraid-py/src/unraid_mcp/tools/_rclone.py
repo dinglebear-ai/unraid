@@ -28,7 +28,9 @@ _RCLONE_QUERIES: dict[str, str] = {
 }
 
 _RCLONE_MUTATIONS: dict[str, str] = {
-    "create_remote": "mutation CreateRCloneRemote($input: CreateRCloneRemoteInput!) { rclone { createRCloneRemote(input: $input) { name type parameters } } }",
+    # Reading back `parameters`/`config` needs FLASH UPDATE_ANY while creating only
+    # needs CREATE_ANY: selecting them would report an error for a created remote.
+    "create_remote": "mutation CreateRCloneRemote($input: CreateRCloneRemoteInput!) { rclone { createRCloneRemote(input: $input) { name type } } }",
     "delete_remote": "mutation DeleteRCloneRemote($input: DeleteRCloneRemoteInput!) { rclone { deleteRCloneRemote(input: $input) } }",
 }
 

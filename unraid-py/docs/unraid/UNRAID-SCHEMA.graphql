@@ -1127,10 +1127,10 @@ input RCloneConfigFormInput {
 type RCloneRemote {
   name: String!
   type: String!
-  parameters: JSON!
+  parameters: JSON
 
   """Complete remote configuration"""
-  config: JSON!
+  config: JSON
 }
 
 """Represents a tracked plugin installation operation"""

@@ -1014,7 +1014,6 @@ class TestRCloneToolRequests:
                         "createRCloneRemote": {
                             "name": "my-s3",
                             "type": "s3",
-                            "parameters": {},
                         }
                     }
                 }
@@ -1034,6 +1033,36 @@ class TestRCloneToolRequests:
         assert inp["name"] == "my-s3"
         assert inp["type"] == "s3"
         assert inp["parameters"] == {"bucket": "my-bucket"}
+
+    @respx.mock
+    async def test_create_remote_works_without_flash_update_permission(self) -> None:
+        """Unraid forbids reading a remote's parameters/config without FLASH UPDATE_ANY.
+
+        Creating only needs CREATE_ANY, so selecting either field would report a
+        failure for a remote that was in fact created.
+        """
+
+        def upstream(request: httpx.Request) -> httpx.Response:
+            query = _extract_request_body(request)["query"]
+            remote: dict[str, Any] = {"name": "my-s3", "type": "s3"}
+            selection = query.partition("createRCloneRemote(input: $input)")[2]
+            denied = [field for field in ("parameters", "config") if field in selection]
+            remote.update(dict.fromkeys(denied))
+            body: dict[str, Any] = {"data": {"rclone": {"createRCloneRemote": remote}}}
+            if denied:
+                body["errors"] = [{"message": "Forbidden resource"}]
+            return httpx.Response(200, json=body)
+
+        respx.post(API_URL).mock(side_effect=upstream)
+        result = await self._get_tool()(
+            action="rclone",
+            subaction="create_remote",
+            name="my-s3",
+            provider_type="s3",
+            config_data={"bucket": "my-bucket"},
+        )
+        assert result["success"] is True
+        assert result["remote"] == {"name": "my-s3", "type": "s3"}
 
     @respx.mock
     async def test_delete_remote_requires_confirm(self) -> None:

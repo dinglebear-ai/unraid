@@ -431,7 +431,7 @@ Cloud storage remote management. Destructive subactions marked with *.
 
 | Subaction | Description | Required params | Destructive |
 | --- | --- | --- | --- |
-| `list_remotes` | All configured rclone remotes with type and parameters | — | — |
+| `list_remotes` | All configured rclone remotes with name and type | — | — |
 | `config_form` | Config form schema for a provider type | optional `provider_type` | — |
 | `create_remote` | Create a new rclone remote | `name`, `provider_type`, `config_data` (dict of string/number/bool; max 50 keys) | — |
 | `delete_remote` | Delete a rclone remote config (does not delete remote data) | `name`, `confirm=True` | * |
