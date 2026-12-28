@@ -358,6 +358,7 @@ Environment:
   UNRAID_API_URL                  Unraid GraphQL endpoint (required)
   UNRAID_API_KEY                  Unraid API key (required)
   UNRAID_API_SKIP_TLS_VERIFY      Skip TLS cert check
+  UNRAID_API_TIMEOUT_SECS         Seconds to wait for one API response (default 30)
   UNRAID_RMCP_HOST                 Bind host (default 0.0.0.0)
   UNRAID_RMCP_PORT                 Bind port (default 40010)
   UNRAID_RMCP_ENABLED_TOOLS        Comma-separated MCP tool/action allowlist

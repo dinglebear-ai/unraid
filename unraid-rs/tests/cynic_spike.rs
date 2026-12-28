@@ -34,6 +34,7 @@ async fn healthy_client() -> (MockServer, UnraidClient) {
         api_key: "test".into(),
         skip_tls_verify: true,
         ca_bundle: None,
+        ..UnraidConfig::default()
     })
     .unwrap();
     (server, client)

@@ -36,6 +36,7 @@ pub mod testing {
             api_key: "test".into(),
             skip_tls_verify: true,
             ca_bundle: None,
+            ..UnraidConfig::default()
         })
         .expect("stub client should build");
         UnraidService::new(client)
@@ -136,11 +137,17 @@ pub mod testing {
     /// Build a loopback `AppState` whose upstream client points at `url`
     /// (e.g. a wiremock mock server), instead of the default `localhost:1` stub.
     pub fn state_with_upstream(url: &str) -> AppState {
+        state_with_upstream_timeout(url, UnraidConfig::default().timeout_secs)
+    }
+
+    /// [`state_with_upstream`] with a custom request timeout, for slow-upstream tests.
+    pub fn state_with_upstream_timeout(url: &str, timeout_secs: std::num::NonZeroU64) -> AppState {
         let client = UnraidClient::new(&UnraidConfig {
             api_url: url.to_string(),
             api_key: "test".into(),
             skip_tls_verify: true,
             ca_bundle: None,
+            timeout_secs,
         })
         .expect("stub client should build");
         AppState {
