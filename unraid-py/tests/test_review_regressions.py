@@ -134,7 +134,7 @@ def test_dockerfile_does_not_hardcode_env_configurable_defaults() -> None:
 def test_docker_runtime_python_matches_builder_minor_version() -> None:
     dockerfile = (PROJECT_ROOT / "Dockerfile").read_text()
     assert "uv:python3.12-bookworm-slim" in dockerfile
-    assert "FROM python:3.12.11-slim-bookworm@sha256:" in dockerfile
+    assert "FROM python:3.12.16-slim-bookworm@sha256:" in dockerfile
     assert "rm -rf" in dockerfile
     for package_manager in ("pip*", "setuptools*", "wheel*"):
         assert package_manager in dockerfile
