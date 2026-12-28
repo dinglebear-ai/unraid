@@ -21,7 +21,9 @@ use crate::config::{McpConfig, McpProjectionMode};
 
 use super::{
     AppState, AuthPolicy,
-    elicitation::require_destructive_elicitation,
+    elicitation::{
+        Confirmation, GuardedCall, PendingConfirmations, require_destructive_confirmation,
+    },
     host_filter::{allowed_hosts, allowed_origins},
     prompts,
     schemas::{ACTIONS, atomic_action_from_tool_name, projected_tool_definitions},
@@ -36,10 +38,14 @@ const DENY_SCOPE: &str = "unraid:__deny__";
 #[derive(Clone)]
 pub struct UnraidRmcpServer {
     state: AppState,
+    confirmations: PendingConfirmations,
 }
 
 pub fn rmcp_server(state: AppState) -> UnraidRmcpServer {
-    UnraidRmcpServer { state }
+    UnraidRmcpServer {
+        state,
+        confirmations: PendingConfirmations::default(),
+    }
 }
 
 impl ServerHandler for UnraidRmcpServer {
@@ -117,19 +123,52 @@ impl ServerHandler for UnraidRmcpServer {
 
         tracing::info!(tool = %tool_name, action = %action, "MCP tool execution started");
 
-        if let Err(message) =
-            require_destructive_elicitation(&context.peer, &action, &arguments).await
+        let guarded_call = GuardedCall {
+            principal: auth.map(|auth| auth.sub.as_str()),
+            tool_name: &tool_name,
+            action: &action,
+            arguments: &arguments,
+        };
+        match require_destructive_confirmation(
+            &self.confirmations,
+            &context,
+            guarded_call,
+            request.request_state.as_deref(),
+            request.input_responses.as_ref(),
+        )
+        .await
         {
-            let elapsed = started.elapsed().as_millis();
-            self.state.counters.inc_errors();
-            tracing::warn!(
-                tool = %tool_name,
-                action = %action,
-                elapsed_ms = elapsed,
-                reason = %message,
-                "MCP destructive action stopped by elicitation"
-            );
-            return Ok(CallToolResult::error(vec![ContentBlock::text(message)]).into());
+            Ok(Confirmation::Proceed) => {}
+            Ok(Confirmation::InputRequired(result)) => {
+                tracing::info!(
+                    tool = %tool_name,
+                    action = %action,
+                    "MCP destructive action waiting for user confirmation"
+                );
+                return Ok(result.into());
+            }
+            Ok(Confirmation::Refused(message)) => {
+                let elapsed = started.elapsed().as_millis();
+                self.state.counters.inc_errors();
+                tracing::warn!(
+                    tool = %tool_name,
+                    action = %action,
+                    elapsed_ms = elapsed,
+                    reason = %message,
+                    "MCP destructive action stopped by elicitation"
+                );
+                return Ok(CallToolResult::error(vec![ContentBlock::text(message)]).into());
+            }
+            Err(error) => {
+                self.state.counters.inc_errors();
+                tracing::warn!(
+                    tool = %tool_name,
+                    action = %action,
+                    reason = %error.message,
+                    "MCP destructive action confirmation rejected"
+                );
+                return Err(error);
+            }
         }
 
         // All errors become agent-readable CallToolResult::error — never Err(ErrorData).
@@ -280,15 +319,10 @@ pub fn streamable_http_service(
     state: AppState,
     config: StreamableHttpServerConfig,
 ) -> StreamableHttpService<UnraidRmcpServer, LocalSessionManager> {
-    StreamableHttpService::new(
-        move || {
-            Ok(UnraidRmcpServer {
-                state: state.clone(),
-            })
-        },
-        Default::default(),
-        config,
-    )
+    // The transport asks for one handler per request. Cloning a single server keeps
+    // the pending confirmations shared between a prompt and its answer.
+    let server = rmcp_server(state);
+    StreamableHttpService::new(move || Ok(server.clone()), Default::default(), config)
 }
 
 // ── resource definitions ──────────────────────────────────────────────────────

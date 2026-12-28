@@ -3352,6 +3352,7 @@ dependencies = [
  "cynic",
  "cynic-codegen",
  "dotenvy",
+ "getrandom 0.4.4",
  "graphql-parser",
  "lab-auth",
  "reqwest 0.12.28",

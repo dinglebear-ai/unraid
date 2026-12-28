@@ -1,4 +1,18 @@
-use rmcp::{Peer, RoleServer, service::ElicitationError};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::{Duration, Instant},
+};
+
+use rmcp::{
+    ErrorData, Peer, RoleServer,
+    model::{
+        ClientCapabilities, ElicitRequest, ElicitRequestParams, ElicitResult, ElicitationAction,
+        ElicitationSchema, InputRequest, InputRequests, InputRequiredResult, InputResponses,
+        ProtocolVersion,
+    },
+    service::{ElicitationError, RequestContext},
+};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -178,45 +192,283 @@ pub(super) fn destructive_action_description(action: &str, args: &Value) -> Opti
     Some(description)
 }
 
-/// Require the MCP client to elicit explicit user approval for destructive calls.
+/// Key of the single confirmation form inside `inputRequests`/`inputResponses`.
+const CONFIRMATION_INPUT: &str = "confirmation";
+/// How long a person has to answer a confirmation before it must be asked again.
+const CONFIRMATION_TTL: Duration = Duration::from_secs(15 * 60);
+/// Upper bound on unanswered confirmations held in memory. The oldest is dropped
+/// to make room, so abandoned prompts cannot block new ones.
+const MAX_PENDING_CONFIRMATIONS: usize = 64;
+
+/// One `tools/call` as the caller made it. A confirmation approves exactly this.
+#[derive(Clone, Copy)]
+pub(super) struct GuardedCall<'a> {
+    /// Authenticated subject, or `None` when auth is not mounted.
+    pub principal: Option<&'a str>,
+    pub tool_name: &'a str,
+    pub action: &'a str,
+    pub arguments: &'a Value,
+}
+
+/// Outcome of the destructive-action gate.
+#[derive(Debug)]
+pub(super) enum Confirmation {
+    /// Not destructive, or approved by the user: dispatch it.
+    Proceed,
+    /// Ask the client to show the form and retry the call with the answer.
+    InputRequired(InputRequiredResult),
+    /// Not approved. The message is safe to return to the agent.
+    Refused(String),
+}
+
+#[derive(Debug)]
+struct PendingConfirmation {
+    created_at: Instant,
+    principal: Option<String>,
+    tool_name: String,
+    arguments: Value,
+}
+
+impl PendingConfirmation {
+    fn matches(&self, call: GuardedCall<'_>) -> bool {
+        self.principal.as_deref() == call.principal
+            && self.tool_name == call.tool_name
+            && self.arguments == *call.arguments
+    }
+}
+
+/// Confirmations that were asked for and not answered yet.
+///
+/// Protocol `2026-07-28` has no server-to-client requests, so the approval comes
+/// back as a second, independent `tools/call`. The server remembers what it asked
+/// about and hands out a random single-use handle as `requestState`; nothing the
+/// client echoes back is trusted beyond looking that handle up. Clones share the
+/// same storage because the HTTP transport builds one handler per request.
+#[derive(Clone, Debug, Default)]
+pub(super) struct PendingConfirmations {
+    entries: Arc<Mutex<HashMap<String, PendingConfirmation>>>,
+}
+
+impl PendingConfirmations {
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, PendingConfirmation>> {
+        // Every critical section leaves the map valid, so a poisoned lock is usable.
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn insert(&self, call: GuardedCall<'_>, now: Instant) -> Result<String, ErrorData> {
+        let handle = random_handle()?;
+        let mut entries = self.lock();
+        entries.retain(|_, entry| !is_expired(entry, now));
+        if entries.len() >= MAX_PENDING_CONFIRMATIONS {
+            let oldest = entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.created_at)
+                .map(|(handle, _)| handle.clone());
+            if let Some(oldest) = oldest {
+                entries.remove(&oldest);
+            }
+        }
+        entries.insert(
+            handle.clone(),
+            PendingConfirmation {
+                created_at: now,
+                principal: call.principal.map(str::to_owned),
+                tool_name: call.tool_name.to_owned(),
+                arguments: call.arguments.clone(),
+            },
+        );
+        Ok(handle)
+    }
+
+    /// Consume a handle. It is spent even when the call does not match, so one
+    /// approval can never run two actions and a handle cannot be probed.
+    fn take(&self, handle: &str, call: GuardedCall<'_>, now: Instant) -> Result<(), ErrorData> {
+        let entry = self.lock().remove(handle);
+        match entry {
+            Some(entry) if !is_expired(&entry, now) && entry.matches(call) => Ok(()),
+            _ => Err(ErrorData::invalid_params(
+                "requestState is unknown, expired, already used, or was issued for a different call. Call the action again to get a new confirmation.",
+                None,
+            )),
+        }
+    }
+
+    /// Run the multi round-trip confirmation used from protocol `2026-07-28` on.
+    fn confirm(
+        &self,
+        call: GuardedCall<'_>,
+        description: &str,
+        capabilities: Option<&ClientCapabilities>,
+        request_state: Option<&str>,
+        input_responses: Option<&InputResponses>,
+        now: Instant,
+    ) -> Result<Confirmation, ErrorData> {
+        if !supports_form_elicitation(capabilities) {
+            return Ok(Confirmation::Refused(unsupported_message(call.action)));
+        }
+        match (request_state, input_responses) {
+            (None, Some(_)) => {
+                return Err(ErrorData::invalid_params(
+                    "inputResponses requires the requestState from the preceding input_required result",
+                    None,
+                ));
+            }
+            (Some(handle), responses) => {
+                self.take(handle, call, now)?;
+                if let Some(answer) =
+                    responses.and_then(|responses| responses.get(CONFIRMATION_INPUT))
+                {
+                    return Ok(judge_answer(call.action, answer));
+                }
+                // The form was not answered: fall through and ask again.
+            }
+            (None, None) => {}
+        }
+
+        let requested_schema =
+            ElicitationSchema::from_type::<DestructiveConfirmation>().map_err(|error| {
+                ErrorData::internal_error(format!("confirmation schema error: {error}"), None)
+            })?;
+        let form = ElicitRequest::new(ElicitRequestParams::FormElicitationParams {
+            meta: None,
+            message: confirmation_message(call.action, description),
+            requested_schema,
+        });
+        let requests = InputRequests::from([(
+            CONFIRMATION_INPUT.to_owned(),
+            InputRequest::Elicitation(form),
+        )]);
+        let handle = self.insert(call, now)?;
+        Ok(Confirmation::InputRequired(InputRequiredResult::new(
+            Some(requests),
+            Some(handle),
+        )))
+    }
+}
+
+fn is_expired(entry: &PendingConfirmation, now: Instant) -> bool {
+    now.saturating_duration_since(entry.created_at) >= CONFIRMATION_TTL
+}
+
+fn random_handle() -> Result<String, ErrorData> {
+    let mut bytes = [0_u8; 32];
+    getrandom::fill(&mut bytes).map_err(|error| {
+        ErrorData::internal_error(format!("could not create a confirmation: {error}"), None)
+    })?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// An `elicitation` capability naming neither mode means form support.
+fn supports_form_elicitation(capabilities: Option<&ClientCapabilities>) -> bool {
+    capabilities
+        .and_then(|capabilities| capabilities.elicitation.as_ref())
+        .is_some_and(|elicitation| elicitation.form.is_some() || elicitation.url.is_none())
+}
+
+fn judge_answer(action: &str, answer: &Value) -> Confirmation {
+    let Ok(answer) = serde_json::from_value::<ElicitResult>(answer.clone()) else {
+        return Confirmation::Refused(unconfirmed_message(action));
+    };
+    match answer.action {
+        ElicitationAction::Accept => {
+            let confirmed = answer
+                .content
+                .and_then(|content| serde_json::from_value::<DestructiveConfirmation>(content).ok())
+                .is_some_and(|content| content.confirmed);
+            if confirmed {
+                tracing::info!(action, "destructive action approved via MCP elicitation");
+                Confirmation::Proceed
+            } else {
+                Confirmation::Refused(unconfirmed_message(action))
+            }
+        }
+        ElicitationAction::Decline => Confirmation::Refused(declined_message(action)),
+        ElicitationAction::Cancel => Confirmation::Refused(cancelled_message(action)),
+        // Only an explicit accept may approve; unknown future answers refuse.
+        _ => Confirmation::Refused(unconfirmed_message(action)),
+    }
+}
+
+fn confirmation_message(action: &str, description: &str) -> String {
+    format!(
+        "Confirm destructive Unraid action: {action}\n\n{description}\n\nCheck the confirmation box to proceed."
+    )
+}
+
+fn unconfirmed_message(action: &str) -> String {
+    format!("Action '{action}' was not confirmed through MCP elicitation.")
+}
+
+fn declined_message(action: &str) -> String {
+    format!("Action '{action}' was declined by the user.")
+}
+
+fn cancelled_message(action: &str) -> String {
+    format!("Action '{action}' was cancelled by the user.")
+}
+
+fn unsupported_message(action: &str) -> String {
+    format!(
+        "Action '{action}' requires MCP form elicitation, but the connected client did not advertise elicitation support. Over HTTP the client must also use MCP protocol 2026-07-28 or later; older clients can confirm over stdio."
+    )
+}
+
+/// Require explicit user approval for destructive calls.
 ///
 /// There is no tool argument bypass. If the client does not advertise form
 /// elicitation, the user declines/cancels, or the response is malformed, the
 /// destructive operation does not reach the Unraid API.
-pub(super) async fn require_destructive_elicitation(
-    peer: &Peer<RoleServer>,
-    action: &str,
-    args: &Value,
-) -> Result<(), String> {
-    let Some(description) = destructive_action_description(action, args) else {
-        return Ok(());
+///
+/// Clients on protocol `2026-07-28` or later get an `input_required` result and
+/// retry the call with the answer. Older clients are asked with a server-sent
+/// elicitation request, which needs a connection that stays open (stdio).
+pub(super) async fn require_destructive_confirmation(
+    pending: &PendingConfirmations,
+    context: &RequestContext<RoleServer>,
+    call: GuardedCall<'_>,
+    request_state: Option<&str>,
+    input_responses: Option<&InputResponses>,
+) -> Result<Confirmation, ErrorData> {
+    let Some(description) = destructive_action_description(call.action, call.arguments) else {
+        return Ok(Confirmation::Proceed);
     };
 
-    let message = format!(
-        "Confirm destructive Unraid action: {action}\n\n{description}\n\nCheck the confirmation box to proceed."
-    );
+    let multi_round_trip = context
+        .protocol_version()
+        .is_some_and(|version| version >= ProtocolVersion::V_2026_07_28);
+    if multi_round_trip {
+        return pending.confirm(
+            call,
+            &description,
+            context.client_capabilities().as_ref(),
+            request_state,
+            input_responses,
+            Instant::now(),
+        );
+    }
+    Ok(elicit_from_peer(&context.peer, call.action, &description).await)
+}
 
-    match peer.elicit::<DestructiveConfirmation>(message).await {
+async fn elicit_from_peer(
+    peer: &Peer<RoleServer>,
+    action: &str,
+    description: &str,
+) -> Confirmation {
+    let message = confirmation_message(action, description);
+    let refusal = match peer.elicit::<DestructiveConfirmation>(message).await {
         Ok(Some(response)) if response.confirmed => {
             tracing::info!(action, "destructive action approved via MCP elicitation");
-            Ok(())
+            return Confirmation::Proceed;
         }
-        Ok(Some(_)) | Ok(None) => Err(format!(
-            "Action '{action}' was not confirmed through MCP elicitation."
-        )),
-        Err(ElicitationError::UserDeclined) => {
-            Err(format!("Action '{action}' was declined by the user."))
+        Ok(Some(_)) | Ok(None) => unconfirmed_message(action),
+        Err(ElicitationError::UserDeclined) => declined_message(action),
+        Err(ElicitationError::UserCancelled) => cancelled_message(action),
+        Err(ElicitationError::CapabilityNotSupported) => unsupported_message(action),
+        Err(error) => {
+            format!("Action '{action}' could not obtain MCP elicitation approval: {error}")
         }
-        Err(ElicitationError::UserCancelled) => {
-            Err(format!("Action '{action}' was cancelled by the user."))
-        }
-        Err(ElicitationError::CapabilityNotSupported) => Err(format!(
-            "Action '{action}' requires MCP form elicitation, but the connected client did not advertise elicitation support."
-        )),
-        Err(error) => Err(format!(
-            "Action '{action}' could not obtain MCP elicitation approval: {error}"
-        )),
-    }
+    };
+    Confirmation::Refused(refusal)
 }
 
 #[cfg(test)]
@@ -274,5 +526,207 @@ mod tests {
                 "{action} has no elicitation description"
             );
         }
+    }
+
+    // ── multi round-trip confirmations (protocol 2026-07-28) ─────────────────
+
+    fn call<'a>(principal: Option<&'a str>, arguments: &'a Value) -> GuardedCall<'a> {
+        GuardedCall {
+            principal,
+            tool_name: "unraid",
+            action: "vm_reset",
+            arguments,
+        }
+    }
+
+    fn form_client() -> ClientCapabilities {
+        serde_json::from_value(json!({"elicitation": {"form": {}}})).unwrap()
+    }
+
+    fn answer(value: Value) -> InputResponses {
+        InputResponses::from([(CONFIRMATION_INPUT.to_owned(), value)])
+    }
+
+    fn accept() -> InputResponses {
+        answer(json!({"action": "accept", "content": {"confirmed": true}}))
+    }
+
+    fn ask(pending: &PendingConfirmations, call: GuardedCall<'_>, now: Instant) -> String {
+        match pending
+            .confirm(call, "Reset it.", Some(&form_client()), None, None, now)
+            .unwrap()
+        {
+            Confirmation::InputRequired(result) => result.request_state.unwrap(),
+            other => panic!("expected input_required, got {other:?}"),
+        }
+    }
+
+    fn reply(
+        pending: &PendingConfirmations,
+        call: GuardedCall<'_>,
+        handle: &str,
+        responses: Option<&InputResponses>,
+        now: Instant,
+    ) -> Result<Confirmation, ErrorData> {
+        pending.confirm(
+            call,
+            "Reset it.",
+            Some(&form_client()),
+            Some(handle),
+            responses,
+            now,
+        )
+    }
+
+    #[test]
+    fn approval_runs_the_call_once() {
+        let pending = PendingConfirmations::default();
+        let args = json!({"action": "vm_reset", "id": "vm-1"});
+        let now = Instant::now();
+        let handle = ask(&pending, call(Some("jacob"), &args), now);
+
+        let first = reply(
+            &pending,
+            call(Some("jacob"), &args),
+            &handle,
+            Some(&accept()),
+            now,
+        );
+        assert!(matches!(first, Ok(Confirmation::Proceed)));
+        assert!(
+            reply(
+                &pending,
+                call(Some("jacob"), &args),
+                &handle,
+                Some(&accept()),
+                now
+            )
+            .is_err(),
+            "a spent handle must not approve a second call"
+        );
+    }
+
+    #[test]
+    fn approval_is_bound_to_the_caller_tool_and_arguments() {
+        let args = json!({"action": "vm_reset", "id": "vm-1"});
+        let other_args = json!({"action": "vm_reset", "id": "vm-2"});
+        let asked = call(Some("jacob"), &args);
+        for attempt in [
+            call(Some("someone-else"), &args),
+            call(None, &args),
+            call(Some("jacob"), &other_args),
+            GuardedCall {
+                tool_name: "unraid_vm_reset",
+                ..asked
+            },
+        ] {
+            let pending = PendingConfirmations::default();
+            let now = Instant::now();
+            let handle = ask(&pending, asked, now);
+            assert!(reply(&pending, attempt, &handle, Some(&accept()), now).is_err());
+            assert!(
+                reply(&pending, asked, &handle, Some(&accept()), now).is_err(),
+                "a mismatched attempt must spend the handle"
+            );
+        }
+    }
+
+    #[test]
+    fn approval_expires() {
+        let pending = PendingConfirmations::default();
+        let args = json!({"action": "vm_reset", "id": "vm-1"});
+        let asked = call(None, &args);
+        let now = Instant::now();
+        let handle = ask(&pending, asked, now);
+        let late = now + CONFIRMATION_TTL;
+        assert!(reply(&pending, asked, &handle, Some(&accept()), late).is_err());
+    }
+
+    #[test]
+    fn anything_but_an_explicit_yes_is_refused() {
+        let args = json!({"action": "vm_reset", "id": "vm-1"});
+        let asked = call(None, &args);
+        for value in [
+            json!({"action": "decline"}),
+            json!({"action": "cancel"}),
+            json!({"action": "accept"}),
+            json!({"action": "accept", "content": {"confirmed": false}}),
+            json!({"action": "accept", "content": {"confirmed": "true"}}),
+            json!("yes"),
+        ] {
+            let pending = PendingConfirmations::default();
+            let now = Instant::now();
+            let handle = ask(&pending, asked, now);
+            let outcome = reply(&pending, asked, &handle, Some(&answer(value.clone())), now);
+            assert!(
+                matches!(outcome, Ok(Confirmation::Refused(_))),
+                "{value} must not approve the call: {outcome:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn unanswered_form_is_asked_again_with_a_new_handle() {
+        let pending = PendingConfirmations::default();
+        let args = json!({"action": "vm_reset", "id": "vm-1"});
+        let asked = call(None, &args);
+        let now = Instant::now();
+        let handle = ask(&pending, asked, now);
+        match reply(&pending, asked, &handle, None, now).unwrap() {
+            Confirmation::InputRequired(result) => {
+                assert_ne!(result.request_state.as_deref(), Some(handle.as_str()));
+            }
+            other => panic!("expected input_required, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn answer_without_a_handle_is_rejected() {
+        let pending = PendingConfirmations::default();
+        let args = json!({"action": "vm_reset", "id": "vm-1"});
+        let outcome = pending.confirm(
+            call(None, &args),
+            "Reset it.",
+            Some(&form_client()),
+            None,
+            Some(&accept()),
+            Instant::now(),
+        );
+        assert!(outcome.is_err());
+    }
+
+    #[test]
+    fn client_without_form_support_is_refused() {
+        let args = json!({"action": "vm_reset", "id": "vm-1"});
+        let url_only: ClientCapabilities =
+            serde_json::from_value(json!({"elicitation": {"url": {}}})).unwrap();
+        for capabilities in [None, Some(ClientCapabilities::default()), Some(url_only)] {
+            let outcome = PendingConfirmations::default().confirm(
+                call(None, &args),
+                "Reset it.",
+                capabilities.as_ref(),
+                None,
+                None,
+                Instant::now(),
+            );
+            assert!(matches!(outcome, Ok(Confirmation::Refused(_))));
+        }
+    }
+
+    #[test]
+    fn oldest_unanswered_confirmation_makes_room() {
+        let pending = PendingConfirmations::default();
+        let args = json!({"action": "vm_reset", "id": "vm-1"});
+        let asked = call(None, &args);
+        let start = Instant::now();
+        let handles: Vec<_> = (0..=MAX_PENDING_CONFIRMATIONS)
+            .map(|index| ask(&pending, asked, start + Duration::from_millis(index as u64)))
+            .collect();
+        let now = start + Duration::from_secs(1);
+        assert!(reply(&pending, asked, &handles[0], Some(&accept()), now).is_err());
+        assert!(matches!(
+            reply(&pending, asked, &handles[1], Some(&accept()), now),
+            Ok(Confirmation::Proceed)
+        ));
     }
 }

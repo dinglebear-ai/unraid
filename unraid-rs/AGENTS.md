@@ -24,6 +24,7 @@ implemented. Read actions require `unraid:read`; mutating actions require
 | `src/mcp/tools.rs` | Dispatches JSON args to service methods, returns `Value` |
 | `src/mcp/schemas.rs` | MCP tool JSON Schema and action enum |
 | `src/mcp/rmcp_server.rs` | RMCP `ServerHandler`: tools, resources, prompts, scope checks |
+| `src/mcp/elicitation.rs` | Destructive-action catalog and user confirmation: `input_required` round trips on protocol `2026-07-28`+, server-sent elicitation on older stdio sessions |
 | `src/mcp/routes.rs` | Axum router: `/mcp`, `/health`, OAuth discovery routes |
 | `src/mcp/prompts.rs` | MCP prompts (`server_summary`) |
 | `src/mcp.rs` | `AppState`, `AuthPolicy`, `build_auth_layer` |

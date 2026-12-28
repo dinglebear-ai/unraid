@@ -402,9 +402,13 @@ OAuth clients receive the scopes granted by the authorization flow. Hosted clien
 
 - Unraid API keys are loaded from config/env only.
 - MCP callers select actions and arguments, not upstream credentials.
-- Destructive actions issue an MCP form-elicitation request before dispatch. A
-  decline, cancellation, malformed response, or client without elicitation support
-  stops the operation before the GraphQL request is sent.
+- Destructive actions ask the user to confirm through MCP form elicitation before
+  dispatch. A decline, cancellation, malformed response, or client without
+  elicitation support stops the operation before the GraphQL request is sent.
+- Over HTTP, confirmation needs a client on MCP protocol `2026-07-28` or later: the
+  server answers with `input_required` and runs the action when the client retries
+  with the user's approval. An approval covers that exact call, works once, and
+  expires after 15 minutes. Clients on older protocols can confirm over stdio.
 - Ordinary mutations remain directly available after `unraid:admin` authorization;
   the server does not add a second confirmation parameter or disable writes.
 - `log_file` reads through the Unraid GraphQL API, not arbitrary local files.

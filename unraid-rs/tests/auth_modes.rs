@@ -453,3 +453,160 @@ async fn destructive_write_without_elicitation_capability_fails_closed() {
         "destructive write must stop before GraphQL dispatch; got: {body}"
     );
 }
+
+// ── destructive confirmation over HTTP (protocol 2026-07-28) ─────────────────
+
+/// One destructive `tools/call` on protocol 2026-07-28, with optional
+/// `requestState`/`inputResponses` from a previous round.
+async fn post_modern_vm_reset(
+    app: axum::Router,
+    capabilities: serde_json::Value,
+    id: &str,
+    retry: serde_json::Value,
+) -> serde_json::Value {
+    let mut params = serde_json::json!({
+        "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": capabilities,
+        },
+        "name": "unraid",
+        "arguments": {"action": "vm_reset", "id": id},
+    });
+    if let Some(retry) = retry.as_object() {
+        params.as_object_mut().unwrap().extend(retry.clone());
+    }
+    let body = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": params,
+    });
+    let request = Request::builder()
+        .method("POST")
+        .uri("/mcp")
+        .header(header::HOST, "localhost:3100")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT, "application/json, text/event-stream")
+        .header(header::AUTHORIZATION, "Bearer admin-token")
+        .header("mcp-protocol-version", "2026-07-28")
+        .header("mcp-method", "tools/call")
+        .header("mcp-name", "unraid")
+        .body(axum::body::Body::from(serde_json::to_vec(&body).unwrap()))
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+fn form_elicitation() -> serde_json::Value {
+    serde_json::json!({"elicitation": {"form": {}}})
+}
+
+fn retry_with(state: &str, answer: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "requestState": state,
+        "inputResponses": {"confirmation": answer},
+    })
+}
+
+fn accepted() -> serde_json::Value {
+    serde_json::json!({"action": "accept", "content": {"confirmed": true}})
+}
+
+/// Ask for the reset and return the `requestState` of the confirmation prompt.
+async fn ask_to_reset_vm_1(app: &axum::Router) -> String {
+    let prompt = post_modern_vm_reset(
+        app.clone(),
+        form_elicitation(),
+        "vm-1",
+        serde_json::Value::Null,
+    )
+    .await;
+    let result = &prompt["result"];
+    assert_eq!(result["resultType"], "input_required", "got: {prompt}");
+    let form = &result["inputRequests"]["confirmation"];
+    assert_eq!(form["method"], "elicitation/create");
+    let message = form["params"]["message"].as_str().unwrap();
+    assert!(message.contains("vm_reset") && message.contains("vm-1"));
+    assert!(!prompt.to_string().contains("upstream unreachable"));
+    result["requestState"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn confirmed_destructive_write_over_http_dispatches_once() {
+    let state = testing::bearer_state("admin-token");
+    let counters = state.counters.clone();
+    let app = router(state);
+    let handle = ask_to_reset_vm_1(&app).await;
+    assert_eq!(counters.snapshot().upstream_calls, 0);
+
+    let retry = retry_with(&handle, accepted());
+    let done = post_modern_vm_reset(app.clone(), form_elicitation(), "vm-1", retry.clone()).await;
+    assert!(
+        done.to_string().contains("upstream unreachable"),
+        "an approved call must reach dispatch and fail only at the stub upstream; got: {done}"
+    );
+    assert_eq!(counters.snapshot().upstream_calls, 1);
+
+    let replay = post_modern_vm_reset(app, form_elicitation(), "vm-1", retry).await;
+    assert!(
+        replay["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("requestState")),
+        "a replayed approval must be rejected; got: {replay}"
+    );
+    assert_eq!(counters.snapshot().upstream_calls, 1);
+}
+
+#[tokio::test]
+async fn declined_or_altered_destructive_write_over_http_never_dispatches() {
+    let state = testing::bearer_state("admin-token");
+    let counters = state.counters.clone();
+    let app = router(state);
+
+    let handle = ask_to_reset_vm_1(&app).await;
+    let declined = post_modern_vm_reset(
+        app.clone(),
+        form_elicitation(),
+        "vm-1",
+        retry_with(&handle, serde_json::json!({"action": "decline"})),
+    )
+    .await;
+    assert!(declined.to_string().contains("was declined by the user"));
+
+    let handle = ask_to_reset_vm_1(&app).await;
+    let altered = post_modern_vm_reset(
+        app,
+        form_elicitation(),
+        "vm-2",
+        retry_with(&handle, accepted()),
+    )
+    .await;
+    assert!(
+        altered["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("different call")),
+        "approval for vm-1 must not reset vm-2; got: {altered}"
+    );
+    assert_eq!(counters.snapshot().upstream_calls, 0);
+}
+
+#[tokio::test]
+async fn modern_client_without_elicitation_fails_closed() {
+    let state = testing::bearer_state("admin-token");
+    let counters = state.counters.clone();
+    let refused = post_modern_vm_reset(
+        router(state),
+        serde_json::json!({}),
+        "vm-1",
+        serde_json::Value::Null,
+    )
+    .await;
+    assert!(
+        refused
+            .to_string()
+            .contains("requires MCP form elicitation")
+    );
+    assert_eq!(counters.snapshot().upstream_calls, 0);
+}
