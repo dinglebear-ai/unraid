@@ -1,14 +1,14 @@
-import { E as e, O as t, P as n, R as r, T as i, U as a, _ as o, dt as s, f as c, g as l, h as u, p as d, r as f, t as p, u as m, ut as h, w as g, y as _ } from "./incus-settings-graphql-client-LuoElzcT.js";
+import { E, O, P as ee, R, T as i, W as a, _ as o, dt as s, f as c, ft as l, g, h, p as f, r as p, t as m, u, w as d, y as e } from "./incus-settings-graphql-client-CPeJVED5.js";
 // node_modules/ghostty-web/dist/ghostty-web.js
 var v = /* @__PURE__ */ ((e) => (e[e.CURSOR_KEY_APPLICATION = 0] = "CURSOR_KEY_APPLICATION", e[e.KEYPAD_KEY_APPLICATION = 1] = "KEYPAD_KEY_APPLICATION", e[e.IGNORE_KEYPAD_WITH_NUMLOCK = 2] = "IGNORE_KEYPAD_WITH_NUMLOCK", e[e.ALT_ESC_PREFIX = 3] = "ALT_ESC_PREFIX", e[e.MODIFY_OTHER_KEYS_STATE_2 = 4] = "MODIFY_OTHER_KEYS_STATE_2", e[e.KITTY_KEYBOARD_FLAGS = 5] = "KITTY_KEYBOARD_FLAGS", e))(v || {}), y = /* @__PURE__ */ ((e) => (e[e.RELEASE = 0] = "RELEASE", e[e.PRESS = 1] = "PRESS", e[e.REPEAT = 2] = "REPEAT", e))(y || {}), b = /* @__PURE__ */ ((e) => (e[e.UNIDENTIFIED = 0] = "UNIDENTIFIED", e[e.GRAVE = 1] = "GRAVE", e[e.BACKSLASH = 2] = "BACKSLASH", e[e.BRACKET_LEFT = 3] = "BRACKET_LEFT", e[e.BRACKET_RIGHT = 4] = "BRACKET_RIGHT", e[e.COMMA = 5] = "COMMA", e[e.ZERO = 6] = "ZERO", e[e.ONE = 7] = "ONE", e[e.TWO = 8] = "TWO", e[e.THREE = 9] = "THREE", e[e.FOUR = 10] = "FOUR", e[e.FIVE = 11] = "FIVE", e[e.SIX = 12] = "SIX", e[e.SEVEN = 13] = "SEVEN", e[e.EIGHT = 14] = "EIGHT", e[e.NINE = 15] = "NINE", e[e.EQUAL = 16] = "EQUAL", e[e.INTL_BACKSLASH = 17] = "INTL_BACKSLASH", e[e.INTL_RO = 18] = "INTL_RO", e[e.INTL_YEN = 19] = "INTL_YEN", e[e.A = 20] = "A", e[e.B = 21] = "B", e[e.C = 22] = "C", e[e.D = 23] = "D", e[e.E = 24] = "E", e[e.F = 25] = "F", e[e.G = 26] = "G", e[e.H = 27] = "H", e[e.I = 28] = "I", e[e.J = 29] = "J", e[e.K = 30] = "K", e[e.L = 31] = "L", e[e.M = 32] = "M", e[e.N = 33] = "N", e[e.O = 34] = "O", e[e.P = 35] = "P", e[e.Q = 36] = "Q", e[e.R = 37] = "R", e[e.S = 38] = "S", e[e.T = 39] = "T", e[e.U = 40] = "U", e[e.V = 41] = "V", e[e.W = 42] = "W", e[e.X = 43] = "X", e[e.Y = 44] = "Y", e[e.Z = 45] = "Z", e[e.MINUS = 46] = "MINUS", e[e.PERIOD = 47] = "PERIOD", e[e.QUOTE = 48] = "QUOTE", e[e.SEMICOLON = 49] = "SEMICOLON", e[e.SLASH = 50] = "SLASH", e[e.ALT_LEFT = 51] = "ALT_LEFT", e[e.ALT_RIGHT = 52] = "ALT_RIGHT", e[e.BACKSPACE = 53] = "BACKSPACE", e[e.CAPS_LOCK = 54] = "CAPS_LOCK", e[e.CONTEXT_MENU = 55] = "CONTEXT_MENU", e[e.CONTROL_LEFT = 56] = "CONTROL_LEFT", e[e.CONTROL_RIGHT = 57] = "CONTROL_RIGHT", e[e.ENTER = 58] = "ENTER", e[e.META_LEFT = 59] = "META_LEFT", e[e.META_RIGHT = 60] = "META_RIGHT", e[e.SHIFT_LEFT = 61] = "SHIFT_LEFT", e[e.SHIFT_RIGHT = 62] = "SHIFT_RIGHT", e[e.SPACE = 63] = "SPACE", e[e.TAB = 64] = "TAB", e[e.CONVERT = 65] = "CONVERT", e[e.KANA_MODE = 66] = "KANA_MODE", e[e.NON_CONVERT = 67] = "NON_CONVERT", e[e.DELETE = 68] = "DELETE", e[e.END = 69] = "END", e[e.HELP = 70] = "HELP", e[e.HOME = 71] = "HOME", e[e.INSERT = 72] = "INSERT", e[e.PAGE_DOWN = 73] = "PAGE_DOWN", e[e.PAGE_UP = 74] = "PAGE_UP", e[e.DOWN = 75] = "DOWN", e[e.LEFT = 76] = "LEFT", e[e.RIGHT = 77] = "RIGHT", e[e.UP = 78] = "UP", e[e.NUM_LOCK = 79] = "NUM_LOCK", e[e.KP_0 = 80] = "KP_0", e[e.KP_1 = 81] = "KP_1", e[e.KP_2 = 82] = "KP_2", e[e.KP_3 = 83] = "KP_3", e[e.KP_4 = 84] = "KP_4", e[e.KP_5 = 85] = "KP_5", e[e.KP_6 = 86] = "KP_6", e[e.KP_7 = 87] = "KP_7", e[e.KP_8 = 88] = "KP_8", e[e.KP_9 = 89] = "KP_9", e[e.KP_PLUS = 90] = "KP_PLUS", e[e.KP_BACKSPACE = 91] = "KP_BACKSPACE", e[e.KP_CLEAR = 92] = "KP_CLEAR", e[e.KP_CLEAR_ENTRY = 93] = "KP_CLEAR_ENTRY", e[e.KP_COMMA = 94] = "KP_COMMA", e[e.KP_PERIOD = 95] = "KP_PERIOD", e[e.KP_DIVIDE = 96] = "KP_DIVIDE", e[e.KP_ENTER = 97] = "KP_ENTER", e[e.KP_EQUAL = 98] = "KP_EQUAL", e[e.KP_MEMORY_ADD = 99] = "KP_MEMORY_ADD", e[e.KP_MEMORY_CLEAR = 100] = "KP_MEMORY_CLEAR", e[e.KP_MEMORY_RECALL = 101] = "KP_MEMORY_RECALL", e[e.KP_MEMORY_STORE = 102] = "KP_MEMORY_STORE", e[e.KP_MEMORY_SUBTRACT = 103] = "KP_MEMORY_SUBTRACT", e[e.KP_MULTIPLY = 104] = "KP_MULTIPLY", e[e.KP_PAREN_LEFT = 105] = "KP_PAREN_LEFT", e[e.KP_PAREN_RIGHT = 106] = "KP_PAREN_RIGHT", e[e.KP_MINUS = 107] = "KP_MINUS", e[e.KP_SEPARATOR = 108] = "KP_SEPARATOR", e[e.NUMPAD_UP = 109] = "NUMPAD_UP", e[e.NUMPAD_DOWN = 110] = "NUMPAD_DOWN", e[e.NUMPAD_RIGHT = 111] = "NUMPAD_RIGHT", e[e.NUMPAD_LEFT = 112] = "NUMPAD_LEFT", e[e.NUMPAD_BEGIN = 113] = "NUMPAD_BEGIN", e[e.NUMPAD_HOME = 114] = "NUMPAD_HOME", e[e.NUMPAD_END = 115] = "NUMPAD_END", e[e.NUMPAD_INSERT = 116] = "NUMPAD_INSERT", e[e.NUMPAD_DELETE = 117] = "NUMPAD_DELETE", e[e.NUMPAD_PAGE_UP = 118] = "NUMPAD_PAGE_UP", e[e.NUMPAD_PAGE_DOWN = 119] = "NUMPAD_PAGE_DOWN", e[e.ESCAPE = 120] = "ESCAPE", e[e.F1 = 121] = "F1", e[e.F2 = 122] = "F2", e[e.F3 = 123] = "F3", e[e.F4 = 124] = "F4", e[e.F5 = 125] = "F5", e[e.F6 = 126] = "F6", e[e.F7 = 127] = "F7", e[e.F8 = 128] = "F8", e[e.F9 = 129] = "F9", e[e.F10 = 130] = "F10", e[e.F11 = 131] = "F11", e[e.F12 = 132] = "F12", e[e.F13 = 133] = "F13", e[e.F14 = 134] = "F14", e[e.F15 = 135] = "F15", e[e.F16 = 136] = "F16", e[e.F17 = 137] = "F17", e[e.F18 = 138] = "F18", e[e.F19 = 139] = "F19", e[e.F20 = 140] = "F20", e[e.F21 = 141] = "F21", e[e.F22 = 142] = "F22", e[e.F23 = 143] = "F23", e[e.F24 = 144] = "F24", e[e.F25 = 145] = "F25", e[e.FN_LOCK = 146] = "FN_LOCK", e[e.PRINT_SCREEN = 147] = "PRINT_SCREEN", e[e.SCROLL_LOCK = 148] = "SCROLL_LOCK", e[e.PAUSE = 149] = "PAUSE", e[e.BROWSER_BACK = 150] = "BROWSER_BACK", e[e.BROWSER_FAVORITES = 151] = "BROWSER_FAVORITES", e[e.BROWSER_FORWARD = 152] = "BROWSER_FORWARD", e[e.BROWSER_HOME = 153] = "BROWSER_HOME", e[e.BROWSER_REFRESH = 154] = "BROWSER_REFRESH", e[e.BROWSER_SEARCH = 155] = "BROWSER_SEARCH", e[e.BROWSER_STOP = 156] = "BROWSER_STOP", e[e.EJECT = 157] = "EJECT", e[e.LAUNCH_APP_1 = 158] = "LAUNCH_APP_1", e[e.LAUNCH_APP_2 = 159] = "LAUNCH_APP_2", e[e.LAUNCH_MAIL = 160] = "LAUNCH_MAIL", e[e.MEDIA_PLAY_PAUSE = 161] = "MEDIA_PLAY_PAUSE", e[e.MEDIA_SELECT = 162] = "MEDIA_SELECT", e[e.MEDIA_STOP = 163] = "MEDIA_STOP", e[e.MEDIA_TRACK_NEXT = 164] = "MEDIA_TRACK_NEXT", e[e.MEDIA_TRACK_PREVIOUS = 165] = "MEDIA_TRACK_PREVIOUS", e[e.POWER = 166] = "POWER", e[e.SLEEP = 167] = "SLEEP", e[e.AUDIO_VOLUME_DOWN = 168] = "AUDIO_VOLUME_DOWN", e[e.AUDIO_VOLUME_MUTE = 169] = "AUDIO_VOLUME_MUTE", e[e.AUDIO_VOLUME_UP = 170] = "AUDIO_VOLUME_UP", e[e.WAKE_UP = 171] = "WAKE_UP", e[e.COPY = 172] = "COPY", e[e.CUT = 173] = "CUT", e[e.PASTE = 174] = "PASTE", e))(b || {}), x = /* @__PURE__ */ ((e) => (e[e.NONE = 0] = "NONE", e[e.SHIFT = 1] = "SHIFT", e[e.CTRL = 2] = "CTRL", e[e.ALT = 4] = "ALT", e[e.SUPER = 8] = "SUPER", e[e.CAPSLOCK = 16] = "CAPSLOCK", e[e.NUMLOCK = 32] = "NUMLOCK", e))(x || {}), S = /* @__PURE__ */ ((e) => (e[e.NONE = 0] = "NONE", e[e.PARTIAL = 1] = "PARTIAL", e[e.FULL = 2] = "FULL", e))(S || {}), C = 80, w = /* @__PURE__ */ ((e) => (e[e.BOLD = 1] = "BOLD", e[e.ITALIC = 2] = "ITALIC", e[e.UNDERLINE = 4] = "UNDERLINE", e[e.STRIKETHROUGH = 8] = "STRIKETHROUGH", e[e.INVERSE = 16] = "INVERSE", e[e.INVISIBLE = 32] = "INVISIBLE", e[e.BLINK = 64] = "BLINK", e[e.FAINT = 128] = "FAINT", e))(w || {}), T = class e {
 	constructor(e) {
 		this.exports = e.exports, this.memory = this.exports.memory;
 	}
 	createKeyEncoder() {
-		return new E(this.exports);
+		return new _(this.exports);
 	}
 	createTerminal(e = 80, t = 24, n) {
-		return new O(this.exports, this.memory, e, t, n);
+		return new D(this.exports, this.memory, e, t, n);
 	}
 	static async load(t) {
 		if (t) return e.loadFromPath(t);
@@ -33,13 +33,13 @@ var v = /* @__PURE__ */ ((e) => (e[e.CURSOR_KEY_APPLICATION = 0] = "CURSOR_KEY_A
 			await e.exists() && (n = await e.arrayBuffer());
 		} catch {}
 		if (!n) try {
-			let e = await (await import("./incus-settings-__vite-browser-external-2447137e-BvRk9kiK.js")).readFile(t);
+			let e = await (await import("./incus-settings-__vite-browser-external-2447137e-M6SH4NG9.js")).readFile(t);
 			n = e.buffer.slice(e.byteOffset, e.byteOffset + e.byteLength);
 		} catch {}
 		if (!n) {
 			let e = await fetch(t);
 			if (!e.ok) throw Error(`Failed to fetch WASM: ${e.status} ${e.statusText}`);
-			if (n = await e.arrayBuffer(), n.byteLength === 0) throw Error(`WASM file is empty (0 bytes). Check path: ${t}`);
+			if ((n = await e.arrayBuffer()).byteLength === 0) throw Error(`WASM file is empty (0 bytes). Check path: ${t}`);
 		}
 		if (!n) throw Error(`Could not load WASM from path: ${t}`);
 		let r = await WebAssembly.compile(n), i = await WebAssembly.instantiate(r, { env: { log: (e, t) => {
@@ -48,7 +48,7 @@ var v = /* @__PURE__ */ ((e) => (e[e.CURSOR_KEY_APPLICATION = 0] = "CURSOR_KEY_A
 		} } });
 		return new e(i);
 	}
-}, E = class {
+}, _ = class {
 	constructor(e) {
 		this.encoder = 0, this.exports = e;
 		let t = this.exports.ghostty_wasm_alloc_opaque(), n = this.exports.ghostty_key_encoder_new(0, t);
@@ -79,7 +79,7 @@ var v = /* @__PURE__ */ ((e) => (e[e.CURSOR_KEY_APPLICATION = 0] = "CURSOR_KEY_A
 	dispose() {
 		this.encoder &&= (this.exports.ghostty_key_encoder_free(this.encoder), 0);
 	}
-}, D = class e {
+}, t = class e {
 	constructor(e, t, n = 80, r = 24, i) {
 		if (this.viewportBufferPtr = 0, this.viewportBufferSize = 0, this.cellPool = [], this.graphemeBuffer = null, this.graphemeBufferPtr = 0, this.exports = e, this.memory = t, this._cols = n, this._rows = r, i) {
 			let e = this.exports.ghostty_wasm_alloc_u8_array(C);
@@ -285,8 +285,8 @@ var v = /* @__PURE__ */ ((e) => (e[e.CURSOR_KEY_APPLICATION = 0] = "CURSOR_KEY_A
 		this.viewportBufferPtr && (this.exports.ghostty_wasm_free_u8_array(this.viewportBufferPtr, this.viewportBufferSize), this.viewportBufferPtr = 0, this.viewportBufferSize = 0);
 	}
 };
-D.CELL_SIZE = 16;
-var O = D, k = class {
+t.CELL_SIZE = 16;
+var D = t, k = class {
 	constructor() {
 		this.listeners = [], this.event = (e) => (this.listeners.push(e), { dispose: () => {
 			let t = this.listeners.indexOf(e);
@@ -362,11 +362,7 @@ var O = D, k = class {
 		let t = this.getWasmTerm();
 		if (!t || e < 0 || e >= this.length) return;
 		let n = t.getScrollbackLength(), r, i, a;
-		if (this.bufferType === "normal" && e < n) {
-			let n = e;
-			r = t.getScrollbackLine(n), a = !1;
-		} else i = this.bufferType === "normal" ? e - n : e, r = t.getLine(i), a = t.isRowWrapped(i);
-		if (r) return new M(r, a, t.cols);
+		if (this.bufferType === "normal" && e < n ? (r = t.getScrollbackLine(e), a = !1) : (i = this.bufferType === "normal" ? e - n : e, r = t.getLine(i), a = t.isRowWrapped(i)), r) return new M(r, a, t.cols);
 	}
 	getNullCell() {
 		return this.nullCell;
@@ -909,7 +905,7 @@ var O = D, k = class {
 		};
 	}
 	dispose() {}
-}, R = class e {
+}, n = class e {
 	constructor(e) {
 		this.terminal = e;
 	}
@@ -958,8 +954,8 @@ var O = D, k = class {
 	}
 	dispose() {}
 };
-R.URL_REGEX = /(?:https?:\/\/|mailto:|ftp:\/\/|ssh:\/\/|git:\/\/|tel:|magnet:|gemini:\/\/|gopher:\/\/|news:)[\w\-.~:\/?#@!$&*+,;=%]+/gi, R.TRAILING_PUNCTUATION = /[.,;!?)\]]+$/;
-var z = R, B = {
+n.URL_REGEX = /(?:https?:\/\/|mailto:|ftp:\/\/|ssh:\/\/|git:\/\/|tel:|magnet:|gemini:\/\/|gopher:\/\/|news:)[\w\-.~:\/?#@!$&*+,;=%]+/gi, n.TRAILING_PUNCTUATION = /[.,;!?)\]]+$/;
+var B = n, z = {
 	foreground: "#d4d4d4",
 	background: "#1e1e1e",
 	cursor: "#ffffff",
@@ -982,7 +978,7 @@ var z = R, B = {
 	brightMagenta: "#d670d6",
 	brightCyan: "#29b8db",
 	brightWhite: "#ffffff"
-}, V = class {
+}, te = class {
 	constructor(e, t = {}) {
 		this.cursorVisible = !0, this.lastCursorPosition = {
 			x: 0,
@@ -991,7 +987,7 @@ var z = R, B = {
 		let n = e.getContext("2d", { alpha: !0 });
 		if (!n) throw Error("Failed to get 2D rendering context");
 		this.ctx = n, this.fontSize = t.fontSize ?? 15, this.fontFamily = t.fontFamily ?? "monospace", this.cursorStyle = t.cursorStyle ?? "block", this.cursorBlink = t.cursorBlink ?? !1, this.theme = {
-			...B,
+			...z,
 			...t.theme
 		}, this.devicePixelRatio = t.devicePixelRatio ?? window.devicePixelRatio ?? 1, this.palette = [
 			this.theme.black,
@@ -1048,15 +1044,15 @@ var z = R, B = {
 				t && this.renderLine(t, this.lastCursorPosition.y, s.cols);
 			}
 		}
-		let u = this.selectionManager && this.selectionManager.hasSelection(), d = /* @__PURE__ */ new Set();
-		if (this.currentSelectionCoords = u ? this.selectionManager.getSelectionCoords() : null, this.currentSelectionCoords) {
+		let g = this.selectionManager && this.selectionManager.hasSelection(), h = /* @__PURE__ */ new Set();
+		if (this.currentSelectionCoords = g ? this.selectionManager.getSelectionCoords() : null, this.currentSelectionCoords) {
 			let e = this.currentSelectionCoords;
-			for (let t = e.startRow; t <= e.endRow; t++) d.add(t);
+			for (let t = e.startRow; t <= e.endRow; t++) h.add(t);
 		}
 		if (this.selectionManager) {
 			let e = this.selectionManager.getDirtySelectionRows();
 			if (e.size > 0) {
-				for (let t of e) d.add(t);
+				for (let t of e) h.add(t);
 				this.selectionManager.clearDirtySelectionRows();
 			}
 		}
@@ -1087,10 +1083,10 @@ var z = R, B = {
 			if (this.hoveredLinkRange) for (let e = this.hoveredLinkRange.startY; e <= this.hoveredLinkRange.endY; e++) f.add(e);
 			this.previousHoveredLinkRange = this.hoveredLinkRange;
 		}
-		let h = /* @__PURE__ */ new Set();
-		for (let r = 0; r < s.rows; r++) (n > 0 || t || e.isRowDirty(r) || d.has(r) || f.has(r)) && (h.add(r), r > 0 && h.add(r - 1), r < s.rows - 1 && h.add(r + 1));
+		let u = /* @__PURE__ */ new Set();
+		for (let r = 0; r < s.rows; r++) (n > 0 || t || e.isRowDirty(r) || h.has(r) || f.has(r)) && (u.add(r), r > 0 && u.add(r - 1), r < s.rows - 1 && u.add(r + 1));
 		for (let t = 0; t < s.rows; t++) {
-			if (!h.has(t)) continue;
+			if (!u.has(t)) continue;
 			let i = null;
 			if (n > 0) {
 				if (t < n && r) {
@@ -1140,8 +1136,8 @@ var z = R, B = {
 			e.flags & w.INVERSE && (t = e.bg_r, n = e.bg_g, r = e.bg_b), this.ctx.fillStyle = this.rgbToCSS(t, n, r);
 		}
 		e.flags & w.FAINT && (this.ctx.globalAlpha = .5);
-		let l = i, u = a + this.metrics.baseline, d;
-		if (d = e.grapheme_len > 0 && (r = this.currentBuffer) != null && r.getGraphemeString ? this.currentBuffer.getGraphemeString(n, t) : String.fromCodePoint(e.codepoint || 32), this.ctx.fillText(d, l, u), e.flags & w.FAINT && (this.ctx.globalAlpha = 1), e.flags & w.UNDERLINE) {
+		let l = a + this.metrics.baseline, g;
+		if (g = e.grapheme_len > 0 && (r = this.currentBuffer) != null && r.getGraphemeString ? this.currentBuffer.getGraphemeString(n, t) : String.fromCodePoint(e.codepoint || 32), this.ctx.fillText(g, i, l), e.flags & w.FAINT && (this.ctx.globalAlpha = 1), e.flags & w.UNDERLINE) {
 			let e = a + this.metrics.baseline + 2;
 			this.ctx.strokeStyle = this.ctx.fillStyle, this.ctx.lineWidth = 1, this.ctx.beginPath(), this.ctx.moveTo(i, e), this.ctx.lineTo(i + o, e), this.ctx.stroke();
 		}
@@ -1186,7 +1182,7 @@ var z = R, B = {
 	}
 	setTheme(e) {
 		this.theme = {
-			...B,
+			...z,
 			...e
 		}, this.palette = [
 			this.theme.black,
@@ -1222,8 +1218,8 @@ var z = R, B = {
 	renderScrollbar(e, t, n, r = 1) {
 		let i = this.ctx, a = this.canvas.height / this.devicePixelRatio, o = this.canvas.width / this.devicePixelRatio - 8 - 4, s = a - 8;
 		if (i.fillStyle = this.theme.background, i.fillRect(o - 2, 0, 14, a), r <= 0 || t === 0) return;
-		let c = t + n, l = Math.max(20, n / c * s), u = e / t, d = 4 + (s - l) * (1 - u);
-		i.fillStyle = `rgba(128, 128, 128, ${.1 * r})`, i.fillRect(o, 4, 8, s), i.fillStyle = `rgba(128, 128, 128, ${(e > 0 ? .5 : .3) * r})`, i.fillRect(o, d, 8, l);
+		let c = t + n, l = Math.max(20, n / c * s), g = e / t, h = 4 + (s - l) * (1 - g);
+		i.fillStyle = `rgba(128, 128, 128, ${.1 * r})`, i.fillRect(o, 4, 8, s), i.fillStyle = `rgba(128, 128, 128, ${(e > 0 ? .5 : .3) * r})`, i.fillRect(o, h, 8, l);
 	}
 	getMetrics() {
 		return { ...this.metrics };
@@ -1258,7 +1254,7 @@ var z = R, B = {
 	dispose() {
 		this.stopCursorBlink();
 	}
-}, H = class e {
+}, r = class e {
 	constructor(e, t, n, r) {
 		this.selectionStart = null, this.selectionEnd = null, this.isSelecting = !1, this.mouseDownTarget = null, this.dirtySelectionRows = /* @__PURE__ */ new Set(), this.selectionChangedEmitter = new k(), this.boundMouseUpHandler = null, this.boundContextMenuHandler = null, this.boundClickHandler = null, this.boundDocumentMouseMoveHandler = null, this.autoScrollInterval = null, this.autoScrollDirection = 0, this.terminal = e, this.renderer = t, this.wasmTerm = n, this.textarea = r, this.attachEventListeners();
 	}
@@ -1287,8 +1283,8 @@ var z = R, B = {
 				s = this.wasmTerm.getLine(e);
 			}
 			if (!s) continue;
-			let c = -1, l = o === t ? e : 0, u = o === r ? n : s.length - 1, d = "";
-			for (let e = l; e <= u; e++) {
+			let c = -1, l = o === t ? e : 0, g = o === r ? n : s.length - 1, h = "";
+			for (let e = l; e <= g; e++) {
 				let t = s[e];
 				if (t && t.codepoint !== 0) {
 					let n;
@@ -1299,10 +1295,10 @@ var z = R, B = {
 							n = this.wasmTerm.getGraphemeString(t, e);
 						}
 					} else n = String.fromCodePoint(t.codepoint);
-					d += n, n.trim() && (c = d.length);
-				} else d += " ";
+					h += n, n.trim() && (c = h.length);
+				} else h += " ";
 			}
-			d = c >= 0 ? d.substring(0, c) : "", a += d, o < r && (a += "\n");
+			h = c >= 0 ? h.substring(0, c) : "", a += h, o < r && (a += "\n");
 		}
 		return a;
 	}
@@ -1519,7 +1515,7 @@ var z = R, B = {
 		let { col: e, absoluteRow: t } = this.selectionStart, { col: n, absoluteRow: r } = this.selectionEnd;
 		(t > r || t === r && e > n) && ([e, n] = [n, e], [t, r] = [r, t]);
 		let i = this.absoluteRowToViewport(t), a = this.absoluteRowToViewport(r), o = this.wasmTerm.getDimensions(), s = o.rows - 1;
-		return a < 0 || i > s ? null : (i < 0 && (i = 0, e = 0), a > s && (a = s, n = o.cols - 1), {
+		return a < 0 || i > s ? null : (i < 0 && (e = i = 0), a > s && (a = s, n = o.cols - 1), {
 			startCol: e,
 			startRow: i,
 			endCol: n,
@@ -1561,8 +1557,8 @@ var z = R, B = {
 	}
 	requestRender() {}
 };
-H.AUTO_SCROLL_EDGE_SIZE = 30, H.AUTO_SCROLL_SPEED = 3, H.AUTO_SCROLL_INTERVAL = 50;
-var ee = H, te = class {
+r.AUTO_SCROLL_EDGE_SIZE = 30, r.AUTO_SCROLL_SPEED = 3, r.AUTO_SCROLL_INTERVAL = 50;
+var ne = r, re = class {
 	constructor(e = {}) {
 		this.unicode = { get activeVersion() {
 			return "15.1";
@@ -1638,7 +1634,10 @@ var ee = H, te = class {
 			}
 		}, this.handleMouseUp = () => {
 			this.isDraggingScrollbar && (this.isDraggingScrollbar = !1, this.scrollbarDragStart = null, this.canvas && (this.canvas.style.userSelect = "", this.canvas.style.webkitUserSelect = ""), this.scrollbarVisible && this.getScrollbackLength() > 0 && this.showScrollbar());
-		}, this.ghostty = e.ghostty ?? ce();
+		}, this.ghostty = e.ghostty ?? function() {
+			if (!U) throw Error("ghostty-web not initialized. Call init() before creating Terminal instances.\nExample:\n  import { init, Terminal } from \"ghostty-web\";\n  await init();\n  const term = new Terminal();\n\nFor tests, pass a Ghostty instance directly:\n  import { Ghostty, Terminal } from \"ghostty-web\";\n  const ghostty = await Ghostty.load();\n  const term = new Terminal({ ghostty });");
+			return U;
+		}();
 		let t = {
 			cols: e.cols ?? 80,
 			rows: e.rows ?? 24,
@@ -1660,7 +1659,6 @@ var ee = H, te = class {
 	}
 	handleOptionChange(e, t, n) {
 		if (t !== n) switch (e) {
-			case "disableStdin": break;
 			case "cursorBlink":
 			case "cursorStyle":
 				this.renderer && (this.renderer.setCursorStyle(this.options.cursorStyle), this.renderer.setCursorBlink(this.options.cursorBlink));
@@ -1741,7 +1739,7 @@ var ee = H, te = class {
 				e.preventDefault(), n.focus();
 			}), this.canvas.addEventListener("touchend", (e) => {
 				e.preventDefault(), n.focus();
-			}), this.renderer = new V(this.canvas, {
+			}), this.renderer = new te(this.canvas, {
 				fontSize: this.options.fontSize,
 				fontFamily: this.options.fontFamily,
 				cursorStyle: this.options.cursorStyle,
@@ -1753,13 +1751,13 @@ var ee = H, te = class {
 				this.bellEmitter.fire();
 			}, (e) => {
 				this.keyEmitter.fire(e);
-			}, this.customKeyEventHandler, (e) => this.wasmTerm?.getMode(e, !1) ?? !1), this.selectionManager = new ee(this, this.renderer, this.wasmTerm, this.textarea), this.renderer.setSelectionManager(this.selectionManager), this.selectionManager.onSelectionChange(() => {
+			}, this.customKeyEventHandler, (e) => this.wasmTerm?.getMode(e, !1) ?? !1), this.selectionManager = new ne(this, this.renderer, this.wasmTerm, this.textarea), this.renderer.setSelectionManager(this.selectionManager), this.selectionManager.onSelectionChange(() => {
 				this.selectionChangeEmitter.fire();
 			}), this.textarea.addEventListener("paste", (e) => {
 				e.preventDefault(), e.stopPropagation();
 				let t = e.clipboardData?.getData("text");
 				t && this.paste(t);
-			}), this.linkDetector = new I(this), this.linkDetector.registerProvider(new L(this)), this.linkDetector.registerProvider(new z(this)), e.addEventListener("mousedown", this.handleMouseDown, { capture: !0 }), e.addEventListener("mousemove", this.handleMouseMove), e.addEventListener("mouseleave", this.handleMouseLeave), e.addEventListener("click", this.handleClick), document.addEventListener("mouseup", this.handleMouseUp), e.addEventListener("wheel", this.handleWheel, {
+			}), this.linkDetector = new I(this), this.linkDetector.registerProvider(new L(this)), this.linkDetector.registerProvider(new B(this)), e.addEventListener("mousedown", this.handleMouseDown, { capture: !0 }), e.addEventListener("mousemove", this.handleMouseMove), e.addEventListener("mouseleave", this.handleMouseLeave), e.addEventListener("click", this.handleClick), document.addEventListener("mouseup", this.handleMouseUp), e.addEventListener("wheel", this.handleWheel, {
 				passive: !1,
 				capture: !0
 			}), this.renderer.render(this.wasmTerm, !0, this.viewportY, this, this.scrollbarOpacity), this.startRenderLoop(), this.focus();
@@ -1924,8 +1922,8 @@ var ee = H, te = class {
 		a && n >= 0 && n < a.length && (i = a[n].hyperlink_id);
 		let c = this.renderer.hoveredHyperlinkId || 0;
 		i !== c && this.renderer.setHoveredHyperlinkId(i);
-		let l = this.wasmTerm.getScrollbackLength(), u, d = this.getViewportY(), f = Math.max(0, Math.floor(d));
-		u = f > 0 ? r < f ? l - f + r : l + (r - f) : l + r, this.linkDetector.getLinkAt(n, u).then((e) => {
+		let l = this.wasmTerm.getScrollbackLength(), g, h = this.getViewportY(), f = Math.max(0, Math.floor(h));
+		g = f > 0 ? r < f ? l - f + r : l + (r - f) : l + r, this.linkDetector.getLinkAt(n, g).then((e) => {
 			var t, n, r;
 			if (e !== this.currentHoveredLink && ((n = (t = this.currentHoveredLink)?.hover) == null || n.call(t, !1), this.currentHoveredLink = e, (r = e?.hover) == null || r.call(e, !0), this.element && (this.element.style.cursor = e ? "pointer" : "text"), this.renderer)) {
 				if (e) {
@@ -1946,8 +1944,8 @@ var ee = H, te = class {
 		if (!this.canvas || !this.renderer || !this.wasmTerm || this.scrollbarDragStart === null) return;
 		let t = this.wasmTerm.getScrollbackLength();
 		if (t === 0) return;
-		let n = this.canvas.getBoundingClientRect(), r = e.clientY - n.top - this.scrollbarDragStart, i = n.height - 8, a = this.rows, o = t + a, s = Math.max(20, a / o * i), c = -r / (i - s), l = Math.round(c * t), u = this.scrollbarDragStartViewportY + l;
-		this.scrollToLine(Math.max(0, Math.min(t, u)));
+		let n = this.canvas.getBoundingClientRect(), r = e.clientY - n.top - this.scrollbarDragStart, i = n.height - 8, a = this.rows, o = t + a, s = Math.max(20, a / o * i), c = -r / (i - s), l = Math.round(c * t), g = this.scrollbarDragStartViewportY + l;
+		this.scrollToLine(Math.max(0, Math.min(t, g)));
 	}
 	showScrollbar() {
 		this.scrollbarHideTimeout &&= (window.clearTimeout(this.scrollbarHideTimeout), void 0), this.scrollbarVisible ? this.scrollbarOpacity = 1 : (this.scrollbarVisible = !0, this.scrollbarOpacity = 0, this.fadeInScrollbar()), this.isDraggingScrollbar || (this.scrollbarHideTimeout = window.setTimeout(() => {
@@ -1995,7 +1993,7 @@ var ee = H, te = class {
 	hasMouseTracking() {
 		return this.assertOpen(), this.wasmTerm.hasMouseTracking();
 	}
-}, ne = 2, re = 1, ie = 15, ae = 100, oe = class {
+}, V = 2, H = 1, ie = 15, ae = 100, oe = class {
 	constructor() {
 		this._isResizing = !1;
 	}
@@ -2030,12 +2028,12 @@ var ee = H, te = class {
 		if (!n || n.width === 0 || n.height === 0) return;
 		let r = this._terminal.element;
 		if (typeof r.clientWidth > "u") return;
-		let i = window.getComputedStyle(r), a = Number.parseInt(i.getPropertyValue("padding-top")) || 0, o = Number.parseInt(i.getPropertyValue("padding-bottom")) || 0, s = Number.parseInt(i.getPropertyValue("padding-left")) || 0, c = Number.parseInt(i.getPropertyValue("padding-right")) || 0, l = r.clientWidth, u = r.clientHeight;
-		if (l === 0 || u === 0) return;
-		let d = l - s - c - ie, f = u - a - o;
+		let i = window.getComputedStyle(r), a = Number.parseInt(i.getPropertyValue("padding-top")) || 0, o = Number.parseInt(i.getPropertyValue("padding-bottom")) || 0, s = Number.parseInt(i.getPropertyValue("padding-left")) || 0, c = Number.parseInt(i.getPropertyValue("padding-right")) || 0, l = r.clientWidth, g = r.clientHeight;
+		if (l === 0 || g === 0) return;
+		let h = l - s - c - ie, f = g - a - o;
 		return {
-			cols: Math.max(ne, Math.floor(d / n.width)),
-			rows: Math.max(re, Math.floor(f / n.height))
+			cols: Math.max(V, Math.floor(h / n.width)),
+			rows: Math.max(H, Math.floor(f / n.height))
 		};
 	}
 	observeResize() {
@@ -2050,10 +2048,6 @@ var ee = H, te = class {
 async function se() {
 	U ||= await T.load();
 }
-function ce() {
-	if (!U) throw Error("ghostty-web not initialized. Call init() before creating Terminal instances.\nExample:\n  import { init, Terminal } from \"ghostty-web\";\n  await init();\n  const term = new Terminal();\n\nFor tests, pass a Ghostty instance directly:\n  import { Ghostty, Terminal } from \"ghostty-web\";\n  const ghostty = await Ghostty.load();\n  const term = new Terminal({ ghostty });");
-	return U;
-}
 // node_modules/graphql-ws/dist/common-CGW11Fyb.js
 function W(e) {
 	return e === null ? "null" : Array.isArray(e) ? "array" : typeof e;
@@ -2061,7 +2055,7 @@ function W(e) {
 function G(e) {
 	return W(e) === "object";
 }
-function le(e) {
+function ce(e) {
 	return Array.isArray(e) && e.length > 0 && e.every((e) => "message" in e);
 }
 function K(e, t) {
@@ -2096,7 +2090,7 @@ function Y(e) {
 		case "error":
 			if (typeof e.id != "string") throw Error(`"${e.type}" message expects the 'id' property to be a string, but got ${W(e.id)}`);
 			if (!e.id) throw Error(`"${e.type}" message requires a non-empty 'id' property`);
-			if (!le(e.payload)) throw Error(`"${e.type}" message expects the 'payload' property to be an array of GraphQL errors, but got ${JSON.stringify(e.payload)}`);
+			if (!ce(e.payload)) throw Error(`"${e.type}" message expects the 'payload' property to be an array of GraphQL errors, but got ${JSON.stringify(e.payload)}`);
 			break;
 		case "complete":
 			if (typeof e.id != "string") throw Error(`"${e.type}" message expects the 'id' property to be a string, but got ${W(e.id)}`);
@@ -2106,262 +2100,11 @@ function Y(e) {
 	}
 	return e;
 }
-function ue(e, t) {
+function le(e, t) {
 	return Y(typeof e == "string" ? JSON.parse(e, t) : e);
 }
 function X(e, t) {
 	return Y(e), JSON.stringify(e, t);
-}
-// node_modules/graphql-ws/dist/client.js
-function de(e) {
-	let { url: t, connectionParams: n, lazy: r = !0, onNonLazyError: i = console.error, lazyCloseTimeout: a = 0, keepAlive: o = 0, disablePong: s, connectionAckWaitTimeout: c = 0, retryAttempts: l = 5, retryWait: u = async function(e) {
-		let t = 2 ** e;
-		await new Promise((e) => setTimeout(e, t * 1e3 + Math.floor(Math.random() * 2700 + 300)));
-	}, shouldRetry: d = Q, on: f, webSocketImpl: p, generateID: m = function() {
-		return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (e) => {
-			let t = Math.random() * 16 | 0;
-			return (e == "x" ? t : t & 3 | 8).toString(16);
-		});
-	}, jsonMessageReplacer: h, jsonMessageReviver: g } = e, _;
-	if (p) {
-		if (!pe(p)) throw Error("Invalid WebSocket implementation provided");
-		_ = p;
-	} else typeof WebSocket < "u" ? _ = WebSocket : typeof global < "u" ? _ = global.WebSocket || global.MozWebSocket : typeof window < "u" && (_ = window.WebSocket || window.MozWebSocket);
-	if (!_) throw Error("WebSocket implementation missing; on Node you can `import WebSocket from 'ws';` and pass `webSocketImpl: WebSocket` to `createClient`");
-	let v = _, y = (() => {
-		let e = /* @__PURE__ */ (() => {
-			let e = {};
-			return {
-				on(t, n) {
-					return e[t] = n, () => {
-						delete e[t];
-					};
-				},
-				emit(t) {
-					"id" in t && e[t.id]?.(t);
-				}
-			};
-		})(), t = {
-			connecting: f?.connecting ? [f.connecting] : [],
-			opened: f?.opened ? [f.opened] : [],
-			connected: f?.connected ? [f.connected] : [],
-			ping: f?.ping ? [f.ping] : [],
-			pong: f?.pong ? [f.pong] : [],
-			message: f?.message ? [e.emit, f.message] : [e.emit],
-			closed: f?.closed ? [f.closed] : [],
-			error: f?.error ? [f.error] : []
-		};
-		return {
-			onMessage: e.on,
-			on(e, n) {
-				let r = t[e];
-				return r.push(n), () => {
-					let e = r.indexOf(n);
-					e > -1 && r.splice(e, 1);
-				};
-			},
-			emit(e, ...n) {
-				for (let r of [...t[e]]) r(...n);
-			}
-		};
-	})();
-	function b(e) {
-		let t = [y.on("error", (n) => {
-			t.forEach((e) => e()), e(n);
-		}), y.on("closed", (n) => {
-			t.forEach((e) => e()), e(n);
-		})];
-		return () => t.forEach((e) => e());
-	}
-	let x, S = 0, C, w = !1, T = 0, E = !1;
-	async function D() {
-		clearTimeout(C);
-		let [e, r] = await (x ??= new Promise((e, r) => (async () => {
-			if (w) {
-				if (await u(T), !S) return x = void 0, r({
-					code: 1e3,
-					reason: "All Subscriptions Gone"
-				});
-				T++;
-			}
-			y.emit("connecting", w);
-			let i = new v(typeof t == "function" ? await t() : t, "graphql-transport-ws"), a, l;
-			function d() {
-				isFinite(o) && o > 0 && (clearTimeout(l), l = setTimeout(() => {
-					i.readyState === v.OPEN && (i.send(X({ type: J.Ping })), y.emit("ping", !1, void 0));
-				}, o));
-			}
-			b((e) => {
-				x = void 0, clearTimeout(a), clearTimeout(l), r(e), e instanceof Z && (i.close(4499, "Terminated"), i.onerror = null, i.onclose = null);
-			}), i.onerror = (e) => y.emit("error", e), i.onclose = (e) => y.emit("closed", e), i.onopen = async () => {
-				try {
-					y.emit("opened", i);
-					let e = typeof n == "function" ? await n() : n;
-					if (i.readyState !== v.OPEN) return;
-					i.send(X(e ? {
-						type: J.ConnectionInit,
-						payload: e
-					} : { type: J.ConnectionInit }, h)), isFinite(c) && c > 0 && (a = setTimeout(() => {
-						i.close(q.ConnectionAcknowledgementTimeout, "Connection acknowledgement timeout");
-					}, c)), d();
-				} catch (e) {
-					y.emit("error", e), i.close(q.InternalClientError, K(e instanceof Error ? e.message : String(e), "Internal client error"));
-				}
-			};
-			let f = !1;
-			i.onmessage = ({ data: t }) => {
-				try {
-					let n = ue(t, g);
-					if (y.emit("message", n), n.type === "ping" || n.type === "pong") {
-						y.emit(n.type, !0, n.payload), n.type === "pong" ? d() : s || (i.send(X(n.payload ? {
-							type: J.Pong,
-							payload: n.payload
-						} : { type: J.Pong }, h)), y.emit("pong", !1, n.payload));
-						return;
-					}
-					if (f) return;
-					if (n.type !== J.ConnectionAck) throw Error(`First message cannot be of type ${n.type}`);
-					clearTimeout(a), f = !0, y.emit("connected", i, n.payload, w), w = !1, T = 0;
-					let r = new Promise((e, t) => b(t));
-					r.catch(() => {}), e([i, r]);
-				} catch (e) {
-					i.onmessage = null, y.emit("error", e), i.close(q.BadResponse, K(e instanceof Error ? e.message : String(e), "Bad response"));
-				}
-			};
-		})()));
-		e.readyState === v.CLOSING && await r;
-		let i = () => {}, l = new Promise((e) => i = e);
-		return [
-			e,
-			i,
-			new Promise((t, n) => {
-				let i = b(n);
-				e.readyState !== v.OPEN && r.catch(n), l.then(() => {
-					if (i(), !S) {
-						let t = () => e.close(1e3, "Normal Closure");
-						isFinite(a) && a > 0 ? (clearTimeout(C), C = setTimeout(() => {
-							!S && e.readyState === v.OPEN && t();
-						}, a)) : t();
-					}
-					t();
-				});
-			})
-		];
-	}
-	function O(e) {
-		if (Q(e) && (fe(e.code) || [
-			q.InternalServerError,
-			q.InternalClientError,
-			q.BadRequest,
-			q.BadResponse,
-			q.Unauthorized,
-			q.SubprotocolNotAcceptable,
-			q.SubscriberAlreadyExists,
-			q.TooManyInitialisationRequests
-		].includes(e.code))) throw e;
-		if (E) return !1;
-		if (Q(e) && e.code === 1e3) return S > 0;
-		if (!l || T >= l || !d(e)) throw e;
-		return w = !0;
-	}
-	r || (async () => {
-		for (S++;;) try {
-			let [, , e] = await D();
-			await e;
-		} catch (e) {
-			try {
-				if (!O(e)) return;
-			} catch (e) {
-				return i?.(e);
-			}
-		}
-	})();
-	function k(e, t) {
-		let n = m(e), r = !1, i = !1, a = () => {
-			S--, r = !0;
-		};
-		return (async () => {
-			for (S++;;) try {
-				let [o, s, c] = await D();
-				if (r) return c.catch(() => {}), s();
-				let l = y.onMessage(n, (e) => {
-					switch (e.type) {
-						case J.Next:
-							t.next(e.payload);
-							return;
-						case J.Error:
-							i = !0, r = !0, t.error(e.payload), a();
-							return;
-						case J.Complete:
-							r = !0, a();
-							return;
-					}
-				});
-				o.send(X({
-					id: n,
-					type: J.Subscribe,
-					payload: e
-				}, h)), a = () => {
-					!r && o.readyState === v.OPEN && o.send(X({
-						id: n,
-						type: J.Complete
-					}, h)), S--, r = !0, s();
-				}, await c.finally(l);
-				return;
-			} catch (e) {
-				if (!O(e)) return;
-			}
-		})().then(() => {
-			i || t.complete();
-		}).catch((e) => {
-			t.error(e);
-		}), () => {
-			r || a();
-		};
-	}
-	return {
-		on: y.on,
-		subscribe: k,
-		iterate(e) {
-			let t = [], n = {
-				done: !1,
-				error: null,
-				resolve: () => {}
-			}, r = k(e, {
-				next(e) {
-					t.push(e), n.resolve();
-				},
-				error(e) {
-					n.done = !0, n.error = e, n.resolve();
-				},
-				complete() {
-					n.done = !0, n.resolve();
-				}
-			}), i = async function* () {
-				for (;;) {
-					for (t.length || await new Promise((e) => n.resolve = e); t.length;) yield t.shift();
-					if (n.error) throw n.error;
-					if (n.done) return;
-				}
-			}();
-			return i.throw = async (e) => (n.done || (n.done = !0, n.error = e, n.resolve()), {
-				done: !0,
-				value: void 0
-			}), i.return = async () => (r(), {
-				done: !0,
-				value: void 0
-			}), i;
-		},
-		async dispose() {
-			if (E = !0, x) {
-				let [e] = await x;
-				e.close(1e3, "Normal Closure");
-			}
-		},
-		terminate() {
-			x && y.emit("closed", new Z());
-		}
-	};
 }
 var Z = class extends Error {
 	name = "TerminatedCloseEvent";
@@ -2373,44 +2116,8 @@ var Z = class extends Error {
 function Q(e) {
 	return G(e) && "code" in e && "reason" in e;
 }
-function fe(e) {
-	return ![
-		1e3,
-		1001,
-		1006,
-		1005,
-		1012,
-		1013,
-		1014
-	].includes(e) && e >= 1e3 && e <= 1999;
-}
-function pe(e) {
-	return typeof e == "function" && "constructor" in e && "CLOSED" in e && "CLOSING" in e && "CONNECTING" in e && "OPEN" in e;
-}
-// src/graphql-ws-client.ts
-function me() {
-	return `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/graphql`;
-}
-function he(e, t, n, r) {
-	let i = de({
-		url: me(),
-		connectionParams: () => ({ "x-csrf-token": window.csrf_token ?? "" })
-	}), a = i.subscribe({
-		query: e,
-		variables: t
-	}, {
-		next: (e) => {
-			e.errors?.length ? r(Error(e.errors[0]?.message ?? "Subscription error")) : e.data && n(e.data);
-		},
-		error: r,
-		complete: () => {}
-	});
-	return () => {
-		a(), i.dispose();
-	};
-}
 // src/components/Terminal.vue?vue&type=script&setup=true&lang.ts
-var ge = { class: "fixed inset-0 z-50 flex items-center justify-center bg-black/70" }, _e = {
+var ue = { class: "fixed inset-0 z-50 flex items-center justify-center bg-black/70" }, de = {
 	class: "flex shrink-0 items-center gap-2.5",
 	style: {
 		height: "42px",
@@ -2418,133 +2125,411 @@ var ge = { class: "fixed inset-0 z-50 flex items-center justify-center bg-black/
 		"border-bottom": "1px solid hsl(var(--border))",
 		background: "hsl(var(--card))"
 	}
-}, ve = {
+}, et = {
 	id: "terminal-dialog-title",
 	class: "min-w-0 flex-1 truncate text-muted-foreground font-mono text-xs font-medium"
-}, ye = {
+}, tt = {
 	class: "ml-auto flex items-center gap-1.5 text-muted-foreground text-xs",
 	"aria-live": "polite"
-}, be = {
+}, nt = {
 	key: 0,
 	role: "alert",
 	class: "border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive"
-}, xe = { class: "bg-background p-4" }, Se = "\n  mutation($name: String!, $cols: Int!, $rows: Int!) { startJailExec(name: $name, cols: $cols, rows: $rows) }\n", Ce = "\n  mutation($sessionId: String!, $data: String!) { sendJailExecInput(sessionId: $sessionId, data: $data) }\n", we = "\n  mutation($sessionId: String!, $cols: Int!, $rows: Int!) { resizeJailExec(sessionId: $sessionId, cols: $cols, rows: $rows) }\n", $ = "mutation($sessionId: String!) { stopJailExec(sessionId: $sessionId) }", Te = "subscription($sessionId: String!) { jailExecOutput(sessionId: $sessionId) }", Ee = /* @__PURE__ */ _({
+}, rt = { class: "bg-background p-4" }, it = "\n  mutation($name: String!, $cols: Int!, $rows: Int!) { startJailExec(name: $name, cols: $cols, rows: $rows) }\n", at = "\n  mutation($sessionId: String!, $data: String!) { sendJailExecInput(sessionId: $sessionId, data: $data) }\n", ot = "\n  mutation($sessionId: String!, $cols: Int!, $rows: Int!) { resizeJailExec(sessionId: $sessionId, cols: $cols, rows: $rows) }\n", $ = "mutation($sessionId: String!) { stopJailExec(sessionId: $sessionId) }", st = "subscription($sessionId: String!) { jailExecOutput(sessionId: $sessionId) }", 
+// src/components/Terminal.vue
+ct = /*@__PURE__*/ e({
 	__name: "Terminal",
 	props: { jailName: { type: String } },
 	emits: ["close"],
-	setup(_, { emit: v }) {
-		let y = _, b = v, x = r(null), S = r(null), C = r(null), w = r("connecting"), T = !1, E = null, D = null, O = null, k = null, A = null, j = null, M = !0, N = !1, P = null;
-		function F(e, t) {
+	setup(e, { emit: t }) {
+		let n = e, r = t, v = R(null), y = R(null), b = R(null), x = R("connecting"), S = !1, C = null, w = null, T = null, _ = null, D = null, k = null, A = !0, j = !1, M = null;
+		function N(e, t) {
 			let n = getComputedStyle(document.documentElement).getPropertyValue(e).trim();
 			return n ? /^\d+(?:\.\d+)?\s+\d+(?:\.\d+)?%\s+\d+(?:\.\d+)?%$/.test(n) ? `hsl(${n})` : n : t;
 		}
-		function I() {
-			let e = F("--background", "#111111"), t = F("--foreground", "#f5f5f5"), n = F("--primary", "#ff8c2f");
-			return {
-				background: e,
-				foreground: t,
-				cursor: n,
-				selectionBackground: `color-mix(in srgb, ${n} 22%, transparent)`,
-				black: e,
-				red: F("--destructive", "#c0392b"),
-				green: F("--color-unraid-green", "#63a659"),
-				yellow: F("--color-yellow-accent", "#e9bf41"),
-				blue: F("--color-primary-500", "#ff8c2f"),
-				magenta: "#c084fc",
-				cyan: n,
-				white: t,
-				brightBlack: F("--muted-foreground", "#999999"),
-				brightRed: "#ef6b6b",
-				brightGreen: "#7db474",
-				brightYellow: "#f0cf6a",
-				brightBlue: "#fb923c",
-				brightMagenta: "#d8b4fe",
-				brightCyan: "#fdba74",
-				brightWhite: "#ffffff"
-			};
-		}
-		async function L() {
-			if (x.value && (await se(), M && x.value)) {
-				E = new te({
+		async function P() {
+			if (v.value && (await se(), A && v.value)) {
+				C = new re({
 					cols: 80,
 					rows: 24,
 					fontSize: 13,
 					fontFamily: "JetBrains Mono, IBM Plex Mono, ui-monospace, Menlo, monospace",
-					theme: I()
-				}), D = new oe(), E.loadAddon(D), E.open(x.value), D.fit(), D.observeResize();
+					theme: function() {
+						let e = N("--background", "#111111"), t = N("--foreground", "#f5f5f5"), n = N("--primary", "#ff8c2f");
+						return {
+							background: e,
+							foreground: t,
+							cursor: n,
+							selectionBackground: `color-mix(in srgb, ${n} 22%, transparent)`,
+							black: e,
+							red: N("--destructive", "#c0392b"),
+							green: N("--color-unraid-green", "#63a659"),
+							yellow: N("--color-yellow-accent", "#e9bf41"),
+							blue: N("--color-primary-500", "#ff8c2f"),
+							magenta: "#c084fc",
+							cyan: n,
+							white: t,
+							brightBlack: N("--muted-foreground", "#999999"),
+							brightRed: "#ef6b6b",
+							brightGreen: "#7db474",
+							brightYellow: "#f0cf6a",
+							brightBlue: "#fb923c",
+							brightMagenta: "#d8b4fe",
+							brightCyan: "#fdba74",
+							brightWhite: "#ffffff"
+						};
+					}()
+				}), w = new oe(), C.loadAddon(w), C.open(v.value), w.fit(), w.observeResize();
 				try {
-					if (O = (await p(Se, {
-						name: y.jailName,
-						cols: E.cols,
-						rows: E.rows
-					})).startJailExec, !M) {
-						let e = O;
-						O = null, await p($, { sessionId: e }).catch(() => {}), B();
+					if (T = (await m(it, {
+						name: n.jailName,
+						cols: C.cols,
+						rows: C.rows
+					})).startJailExec, !A) {
+						let e = T;
+						T = null, await m($, { sessionId: e }).catch(() => {}), L();
 						return;
 					}
 				} catch (e) {
-					if (!M) return;
-					C.value = e instanceof Error ? e.message : String(e), w.value = "disconnected";
+					if (!A) return;
+					b.value = e instanceof Error ? e.message : String(e), x.value = "disconnected";
 					return;
 				}
-				w.value = "connected", k = he(Te, { sessionId: O }, (e) => E?.write(e.jailExecOutput), (e) => {
-					C.value = e instanceof Error ? e.message : String(e), w.value = "disconnected";
-				}), A = E.onData((e) => {
-					O && p(Ce, {
-						sessionId: O,
+				x.value = "connected", _ = function(e, t, n, r) {
+					let i = (
+					// node_modules/graphql-ws/dist/client.js
+					function(e) {
+						let { url: t, connectionParams: n, lazy: r = !0, onNonLazyError: i = console.error, lazyCloseTimeout: a = 0, keepAlive: o = 0, disablePong: s, connectionAckWaitTimeout: c = 0, retryAttempts: l = 5, retryWait: g = async function(e) {
+							let t = 2 ** e;
+							await new Promise((e) => setTimeout(e, t * 1e3 + Math.floor(Math.random() * 2700 + 300)));
+						}, shouldRetry: h = Q, on: f, webSocketImpl: p, generateID: m = function() {
+							return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (e) => {
+								let t = Math.random() * 16 | 0;
+								return (e == "x" ? t : t & 3 | 8).toString(16);
+							});
+						}, jsonMessageReplacer: u, jsonMessageReviver: d } = e, E;
+						if (p) {
+							if (!function(e) {
+								return typeof e == "function" && "constructor" in e && "CLOSED" in e && "CLOSING" in e && "CONNECTING" in e && "OPEN" in e;
+							}(p)) throw Error("Invalid WebSocket implementation provided");
+							E = p;
+						} else typeof WebSocket < "u" ? E = WebSocket : typeof global < "u" ? E = global.WebSocket || global.MozWebSocket : typeof window < "u" && (E = window.WebSocket || window.MozWebSocket);
+						if (!E) throw Error("WebSocket implementation missing; on Node you can `import WebSocket from 'ws';` and pass `webSocketImpl: WebSocket` to `createClient`");
+						let v = E, y = (() => {
+							let e = /* @__PURE__ */ (() => {
+								let e = {};
+								return {
+									on(t, n) {
+										return e[t] = n, () => {
+											delete e[t];
+										};
+									},
+									emit(t) {
+										"id" in t && e[t.id]?.(t);
+									}
+								};
+							})(), t = {
+								connecting: f?.connecting ? [f.connecting] : [],
+								opened: f?.opened ? [f.opened] : [],
+								connected: f?.connected ? [f.connected] : [],
+								ping: f?.ping ? [f.ping] : [],
+								pong: f?.pong ? [f.pong] : [],
+								message: f?.message ? [e.emit, f.message] : [e.emit],
+								closed: f?.closed ? [f.closed] : [],
+								error: f?.error ? [f.error] : []
+							};
+							return {
+								onMessage: e.on,
+								on(e, n) {
+									let r = t[e];
+									return r.push(n), () => {
+										let e = r.indexOf(n);
+										e > -1 && r.splice(e, 1);
+									};
+								},
+								emit(e, ...n) {
+									for (let r of [...t[e]]) r(...n);
+								}
+							};
+						})();
+						function b(e) {
+							let t = [y.on("error", (n) => {
+								t.forEach((e) => e()), e(n);
+							}), y.on("closed", (n) => {
+								t.forEach((e) => e()), e(n);
+							})];
+							return () => t.forEach((e) => e());
+						}
+						let x, S = 0, C, w = !1, T = 0, _ = !1;
+						async function O() {
+							clearTimeout(C);
+							let [e, r] = await (x ??= new Promise((e, r) => (async () => {
+								if (w) {
+									if (await g(T), !S) return x = void 0, r({
+										code: 1e3,
+										reason: "All Subscriptions Gone"
+									});
+									T++;
+								}
+								y.emit("connecting", w);
+								let i = new v(typeof t == "function" ? await t() : t, "graphql-transport-ws"), a, l;
+								function h() {
+									isFinite(o) && o > 0 && (clearTimeout(l), l = setTimeout(() => {
+										i.readyState === v.OPEN && (i.send(X({ type: J.Ping })), y.emit("ping", !1, void 0));
+									}, o));
+								}
+								b((e) => {
+									x = void 0, clearTimeout(a), clearTimeout(l), r(e), e instanceof Z && (i.close(4499, "Terminated"), i.onerror = null, i.onclose = null);
+								}), i.onerror = (e) => y.emit("error", e), i.onclose = (e) => y.emit("closed", e), i.onopen = async () => {
+									try {
+										y.emit("opened", i);
+										let e = typeof n == "function" ? await n() : n;
+										if (i.readyState !== v.OPEN) return;
+										i.send(X(e ? {
+											type: J.ConnectionInit,
+											payload: e
+										} : { type: J.ConnectionInit }, u)), isFinite(c) && c > 0 && (a = setTimeout(() => {
+											i.close(q.ConnectionAcknowledgementTimeout, "Connection acknowledgement timeout");
+										}, c)), h();
+									} catch (e) {
+										y.emit("error", e), i.close(q.InternalClientError, K(e instanceof Error ? e.message : String(e), "Internal client error"));
+									}
+								};
+								let f = !1;
+								i.onmessage = ({ data: t }) => {
+									try {
+										let n = le(t, d);
+										if (y.emit("message", n), n.type === "ping" || n.type === "pong") {
+											y.emit(n.type, !0, n.payload), n.type === "pong" ? h() : s || (i.send(X(n.payload ? {
+												type: J.Pong,
+												payload: n.payload
+											} : { type: J.Pong }, u)), y.emit("pong", !1, n.payload));
+											return;
+										}
+										if (f) return;
+										if (n.type !== J.ConnectionAck) throw Error(`First message cannot be of type ${n.type}`);
+										clearTimeout(a), f = !0, y.emit("connected", i, n.payload, w), w = !1, T = 0;
+										let r = new Promise((e, t) => b(t));
+										r.catch(() => {}), e([i, r]);
+									} catch (e) {
+										i.onmessage = null, y.emit("error", e), i.close(q.BadResponse, K(e instanceof Error ? e.message : String(e), "Bad response"));
+									}
+								};
+							})()));
+							e.readyState === v.CLOSING && await r;
+							let i = () => {}, l = new Promise((e) => i = e);
+							return [
+								e,
+								i,
+								new Promise((t, n) => {
+									let i = b(n);
+									e.readyState !== v.OPEN && r.catch(n), l.then(() => {
+										if (i(), !S) {
+											let t = () => e.close(1e3, "Normal Closure");
+											isFinite(a) && a > 0 ? (clearTimeout(C), C = setTimeout(() => {
+												!S && e.readyState === v.OPEN && t();
+											}, a)) : t();
+										}
+										t();
+									});
+								})
+							];
+						}
+						function D(e) {
+							var t;
+							if (Q(e) && (t = e.code, ![
+								1e3,
+								1001,
+								1006,
+								1005,
+								1012,
+								1013,
+								1014
+							].includes(t) && t >= 1e3 && t <= 1999 || [
+								q.InternalServerError,
+								q.InternalClientError,
+								q.BadRequest,
+								q.BadResponse,
+								q.Unauthorized,
+								q.SubprotocolNotAcceptable,
+								q.SubscriberAlreadyExists,
+								q.TooManyInitialisationRequests
+							].includes(e.code))) throw e;
+							if (_) return !1;
+							if (Q(e) && e.code === 1e3) return S > 0;
+							if (!l || T >= l || !h(e)) throw e;
+							return w = !0;
+						}
+						r || (async () => {
+							for (S++;;) try {
+								let [, , e] = await O();
+								await e;
+							} catch (e) {
+								try {
+									if (!D(e)) return;
+								} catch (e) {
+									return i?.(e);
+								}
+							}
+						})();
+						function k(e, t) {
+							let n = m(e), r = !1, i = !1, a = () => {
+								S--, r = !0;
+							};
+							return (async () => {
+								for (S++;;) try {
+									let [o, s, c] = await O();
+									if (r) return c.catch(() => {}), s();
+									let l = y.onMessage(n, (e) => {
+										switch (e.type) {
+											case J.Next:
+												t.next(e.payload);
+												return;
+											case J.Error:
+												i = !0, r = !0, t.error(e.payload), a();
+												return;
+											case J.Complete: r = !0, a();
+										}
+									});
+									o.send(X({
+										id: n,
+										type: J.Subscribe,
+										payload: e
+									}, u)), a = () => {
+										!r && o.readyState === v.OPEN && o.send(X({
+											id: n,
+											type: J.Complete
+										}, u)), S--, r = !0, s();
+									}, await c.finally(l);
+									return;
+								} catch (e) {
+									if (!D(e)) return;
+								}
+							})().then(() => {
+								i || t.complete();
+							}).catch((e) => {
+								t.error(e);
+							}), () => {
+								r || a();
+							};
+						}
+						return {
+							on: y.on,
+							subscribe: k,
+							iterate(e) {
+								let t = [], n = {
+									done: !1,
+									error: null,
+									resolve: () => {}
+								}, r = k(e, {
+									next(e) {
+										t.push(e), n.resolve();
+									},
+									error(e) {
+										n.done = !0, n.error = e, n.resolve();
+									},
+									complete() {
+										n.done = !0, n.resolve();
+									}
+								}), i = async function* () {
+									for (;;) {
+										for (t.length || await new Promise((e) => n.resolve = e); t.length;) yield t.shift();
+										if (n.error) throw n.error;
+										if (n.done) return;
+									}
+								}();
+								return i.throw = async (e) => (n.done || (n.done = !0, n.error = e, n.resolve()), {
+									done: !0,
+									value: void 0
+								}), i.return = async () => (r(), {
+									done: !0,
+									value: void 0
+								}), i;
+							},
+							async dispose() {
+								if (_ = !0, clearTimeout(C), x) {
+									let [e] = await x;
+									e.close(1e3, "Normal Closure");
+								}
+							},
+							terminate() {
+								x && y.emit("closed", new Z());
+							}
+						};
+					})({
+						url: `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/graphql`,
+						connectionParams: () => ({ "x-csrf-token": window.csrf_token ?? "" })
+					}), a = i.subscribe({
+						query: e,
+						variables: t
+					}, {
+						next: (e) => {
+							e.errors?.length ? r(Error(e.errors[0]?.message ?? "Subscription error")) : e.data && n(e.data);
+						},
+						error: r,
+						complete: () => {}
+					});
+					return () => {
+						a(), i.dispose();
+					};
+				}(st, { sessionId: T }, (e) => C?.write(e.jailExecOutput), (e) => {
+					b.value = e instanceof Error ? e.message : String(e), x.value = "disconnected";
+				}), D = C.onData((e) => {
+					T && m(at, {
+						sessionId: T,
 						data: e
-					}).catch(R);
-				}), j = E.onResize(({ cols: e, rows: t }) => {
-					O && p(we, {
-						sessionId: O,
+					}).catch(F);
+				}), k = C.onResize(({ cols: e, rows: t }) => {
+					T && m(ot, {
+						sessionId: T,
 						cols: e,
 						rows: t
-					}).catch(R);
+					}).catch(F);
 				});
 			}
 		}
-		function R(e) {
-			T || (T = !0, C.value = e instanceof Error ? e.message : String(e), w.value = "disconnected");
+		function F(e) {
+			S || (S = !0, b.value = e instanceof Error ? e.message : String(e), x.value = "disconnected");
 		}
-		async function z() {
-			if (M = !1, N) return;
-			N = !0;
-			let e = O;
-			O = null, B(), e && await p($, { sessionId: e }).catch(R);
+		async function I() {
+			if (A = !1, j) return;
+			j = !0;
+			let e = T;
+			T = null, L(), e && await m($, { sessionId: e }).catch(F);
 		}
-		function B() {
-			A?.dispose(), j?.dispose(), D?.dispose(), k?.(), E?.dispose(), A = null, j = null, D = null, k = null, E = null;
+		function L() {
+			D?.dispose(), k?.dispose(), w?.dispose(), _?.(), C?.dispose(), D = null, k = null, w = null, _ = null, C = null;
 		}
-		function V(e) {
+		function B(e) {
 			if (e.key === "Escape") {
-				e.preventDefault(), H();
+				e.preventDefault(), z();
 				return;
 			}
-			if (e.key !== "Tab" || !S.value) return;
-			let t = Array.from(S.value.querySelectorAll("button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex=\"-1\"])"));
+			if (e.key !== "Tab" || !y.value) return;
+			let t = Array.from(y.value.querySelectorAll("button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex=\"-1\"])"));
 			if (t.length === 0) {
-				e.preventDefault(), S.value.focus();
+				e.preventDefault(), y.value.focus();
 				return;
 			}
 			let n = t[0], r = t.at(-1);
 			e.shiftKey && document.activeElement === n ? (e.preventDefault(), r.focus()) : !e.shiftKey && document.activeElement === r && (e.preventDefault(), n.focus());
 		}
-		e(async () => {
-			M = !0, P = document.activeElement instanceof HTMLElement ? document.activeElement : null, await g(), S.value?.focus(), L().catch(R);
+		E(async () => {
+			A = !0, M = document.activeElement instanceof HTMLElement ? document.activeElement : null, await d(), y.value?.focus(), P().catch(F);
 		}), i(() => {
-			z(), P?.focus();
+			I(), M?.focus();
 		});
-		function H() {
-			b("close");
+		function z() {
+			r("close");
 		}
-		return (e, r) => (t(), d("div", ge, [m("div", {
+		return (t, n) => (O(), f("div", ue, [u("div", {
 			ref_key: "dialogEl",
-			ref: S,
+			ref: y,
 			role: "dialog",
 			"aria-modal": "true",
 			"aria-labelledby": "terminal-dialog-title",
 			tabindex: "-1",
-			onKeydown: V,
+			onKeydown: B,
 			class: "flex w-[90vw] max-w-4xl flex-col overflow-hidden",
 			style: {
 				border: "1px solid hsl(var(--border))",
@@ -2553,10 +2538,10 @@ var ge = { class: "fixed inset-0 z-50 flex items-center justify-center bg-black/
 				"box-shadow": "0 20px 38px rgba(0, 0, 0, 0.26)"
 			}
 		}, [
-			m("div", _e, [
-				r[1] ||= u("<svg width=\"10\" height=\"14\" viewBox=\"0 0 10 14\" fill=\"none\" aria-hidden=\"true\" class=\"shrink-0 text-primary\"><path d=\"M5 0L9 2.5L5 5L1 2.5Z\" fill=\"currentColor\" opacity=\"0.95\"></path><path d=\"M5 3L9 5.5L5 8L1 5.5Z\" fill=\"currentColor\" opacity=\"0.75\"></path><path d=\"M5 6L9 8.5L5 11L1 8.5Z\" fill=\"currentColor\" opacity=\"0.5\"></path><path d=\"M5 9L9 11.5L5 14L1 11.5Z\" fill=\"currentColor\" opacity=\"0.28\"></path></svg>", 1),
-				m("span", ve, s(_.jailName), 1),
-				r[2] ||= m("span", { style: {
+			u("div", de, [
+				n[1] ||= h("<svg width=\"10\" height=\"14\" viewBox=\"0 0 10 14\" fill=\"none\" aria-hidden=\"true\" class=\"shrink-0 text-primary\"><path d=\"M5 0L9 2.5L5 5L1 2.5Z\" fill=\"currentColor\" opacity=\"0.95\"></path><path d=\"M5 3L9 5.5L5 8L1 5.5Z\" fill=\"currentColor\" opacity=\"0.75\"></path><path d=\"M5 6L9 8.5L5 11L1 8.5Z\" fill=\"currentColor\" opacity=\"0.5\"></path><path d=\"M5 9L9 11.5L5 14L1 11.5Z\" fill=\"currentColor\" opacity=\"0.28\"></path></svg>", 1),
+				u("span", et, l(e.jailName), 1),
+				n[2] ||= u("span", { style: {
 					padding: "3px 7px",
 					border: "1px solid hsl(var(--primary) / 0.35)",
 					"border-radius": "4px",
@@ -2566,27 +2551,27 @@ var ge = { class: "fixed inset-0 z-50 flex items-center justify-center bg-black/
 					"font-size": "10.5px",
 					"font-weight": "600"
 				} }, "ghostty-web", -1),
-				m("div", ye, [m("span", { style: h([{
+				u("div", tt, [u("span", { style: s([{
 					width: "7px",
 					height: "7px",
 					"border-radius": "999px"
-				}, { background: w.value === "connected" ? "var(--color-unraid-green, #63a659)" : w.value === "connecting" ? "var(--color-yellow-accent, #e9bf41)" : "hsl(var(--destructive))" }]) }, null, 4), m("span", null, s(w.value === "connected" ? "Connected" : w.value === "connecting" ? "Connecting…" : "Disconnected"), 1)]),
-				o(a(f), {
+				}, { background: x.value === "connected" ? "var(--color-unraid-green, #63a659)" : x.value === "connecting" ? "var(--color-yellow-accent, #e9bf41)" : "hsl(var(--destructive))" }]) }, null, 4), u("span", null, l(x.value === "connected" ? "Connected" : x.value === "connecting" ? "Connecting…" : "Disconnected"), 1)]),
+				o(a(p), {
 					size: "sm",
 					variant: "outline",
-					onClick: H
+					onClick: z
 				}, {
-					default: n(() => [...r[0] ||= [l("Close", -1)]]),
+					default: ee(() => [...n[0] ||= [g("Close", -1)]]),
 					_: 1
 				})
 			]),
-			C.value ? (t(), d("div", be, s(C.value), 1)) : c("", !0),
-			m("div", xe, [m("div", {
+			b.value ? (O(), f("div", nt, l(b.value), 1)) : c("", !0),
+			u("div", rt, [u("div", {
 				ref_key: "containerEl",
-				ref: x,
+				ref: v,
 				class: "h-[60vh] w-full overflow-hidden"
 			}, null, 512)])
 		], 544)]));
 	}
 });
-export { Ee as default };
+export { ct as default };
