@@ -10,6 +10,8 @@ skip_tls_verify = false
 # For a private CA, prefer trusting its bundle over disabling verification:
 # set UNRAID_API_CA_BUNDLE=/path/to/ca.pem (or ca_bundle here).
 # ca_bundle = "/boot/config/ssl/certs/ca.pem"
+# Seconds to wait for one API response. UNRAID_API_TIMEOUT_SECS overrides this.
+# timeout_secs = 30
 
 [mcp]
 host = "0.0.0.0"

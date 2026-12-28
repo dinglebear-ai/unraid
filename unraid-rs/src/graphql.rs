@@ -17,9 +17,15 @@ use crate::config::UnraidConfig;
 /// probing.
 #[derive(Debug, Error)]
 pub enum UpstreamError {
-    /// Could not reach the upstream (connection refused, DNS, TLS handshake, timeout).
+    /// Could not reach the upstream (connection refused, DNS, TLS handshake,
+    /// connect timeout).
     #[error("{0}")]
     Unreachable(String),
+    /// Connected, but no complete response arrived within the request timeout.
+    /// The outcome is unknown: Unraid finishes a mutation it has already accepted
+    /// even after we stop waiting, so this must never read like `Unreachable`.
+    #[error("{0}")]
+    Timeout(String),
     /// Upstream rejected our credentials (HTTP 401/403).
     #[error("{0}")]
     Auth(String),
@@ -79,6 +85,7 @@ pub struct UnraidClient {
     client: Client,
     url: String,
     api_key: String,
+    timeout: Duration,
 }
 
 impl UnraidClient {
@@ -123,7 +130,16 @@ impl UnraidClient {
             client,
             url: cfg.api_url.clone(),
             api_key: cfg.api_key.clone(),
+            timeout: Duration::from_secs(cfg.timeout_secs.get()),
         })
+    }
+
+    /// The error for a request that connected but outlived the configured timeout.
+    fn timeout_error(&self) -> UpstreamError {
+        UpstreamError::Timeout(format!(
+            "no response from the Unraid API within {}s — it may still be working on the request",
+            self.timeout.as_secs()
+        ))
     }
 
     /// POST an already-assembled GraphQL HTTP body (`{query, variables, …}`),
@@ -140,7 +156,7 @@ impl UnraidClient {
             .header("x-api-key", &self.api_key)
             .header("Content-Type", "application/json")
             .json(&body)
-            .timeout(Duration::from_secs(30))
+            .timeout(self.timeout)
             .send()
             .await
         {
@@ -150,7 +166,12 @@ impl UnraidClient {
                 // The reqwest error text can carry OS-locale-specific wording, so it
                 // is logged server-side; the caller gets a stable category message.
                 tracing::warn!(error = %e, "GraphQL request failed at the transport layer");
-                let category = if e.is_connect() || e.is_timeout() {
+                // Check `is_connect` first: a connect timeout matches both, and
+                // there nothing was sent, so it really is "unreachable".
+                if e.is_timeout() && !e.is_connect() {
+                    return Err(self.timeout_error().into());
+                }
+                let category = if e.is_connect() {
                     "upstream unreachable — is UNRAID_API_URL reachable?"
                 } else {
                     "upstream request failed before a response was received"
@@ -176,6 +197,11 @@ impl UnraidClient {
 
         let body: Value = match resp.json().await {
             Ok(body) => body,
+            // The request timeout also covers reading the body.
+            Err(e) if e.is_timeout() => {
+                tracing::warn!(error = %e, "timed out reading the GraphQL response body");
+                return Err(self.timeout_error().into());
+            }
             Err(e) => {
                 tracing::error!(error = %e, "failed to parse GraphQL response as JSON");
                 return Err(UpstreamError::Other(
@@ -1723,6 +1749,7 @@ mod ca_bundle_tests {
             api_key: "k".into(),
             skip_tls_verify: false,
             ca_bundle: ca_bundle.map(str::to_string),
+            ..UnraidConfig::default()
         }
     }
 

@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +11,7 @@ pub struct Config {
 }
 
 /// Unraid GraphQL API connection config
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UnraidConfig {
     /// Full GraphQL endpoint URL (UNRAID_API_URL)
@@ -26,6 +27,25 @@ pub struct UnraidConfig {
     /// verification. The Python server accepted a bundle path in
     /// `UNRAID_VERIFY_SSL`, so upgraded plugin installs migrate onto this key.
     pub ca_bundle: Option<String>,
+    /// Seconds to wait for a complete response to one request
+    /// (UNRAID_API_TIMEOUT_SECS). Zero is rejected: it would fail every request.
+    ///
+    /// The default stays below the MCP TypeScript SDK's 60s request timeout, so
+    /// a slow mutation returns our own "may still be running" error instead of
+    /// the client's generic one. Raise both together to wait out image pulls.
+    pub timeout_secs: NonZeroU64,
+}
+
+impl Default for UnraidConfig {
+    fn default() -> Self {
+        Self {
+            api_url: String::new(),
+            api_key: String::new(),
+            skip_tls_verify: false,
+            ca_bundle: None,
+            timeout_secs: default_api_timeout_secs(),
+        }
+    }
 }
 
 /// MCP HTTP server configuration
@@ -218,6 +238,9 @@ fn load_dotenv_file(path: &std::path::Path) -> Result<(), dotenvy::Error> {
     Ok(())
 }
 
+fn default_api_timeout_secs() -> NonZeroU64 {
+    const { NonZeroU64::new(30).unwrap() }
+}
 fn default_mcp_host() -> String {
     "0.0.0.0".into()
 }
@@ -385,6 +408,7 @@ impl Config {
             &mut config.unraid.skip_tls_verify,
         )?;
         env_opt_str("UNRAID_API_CA_BUNDLE", &mut config.unraid.ca_bundle);
+        env_parse("UNRAID_API_TIMEOUT_SECS", &mut config.unraid.timeout_secs)?;
 
         // Honour UNRAID_RMCP_DISABLE_HTTP_AUTH from the existing .env
         if std::env::var("UNRAID_RMCP_DISABLE_HTTP_AUTH")
@@ -540,6 +564,25 @@ mod data_dir_tests {
             data_dir_from_sources(None, false, None),
             PathBuf::from("/tmp/.unraid")
         );
+    }
+}
+
+#[cfg(test)]
+mod api_timeout_tests {
+    use super::Config;
+
+    #[test]
+    fn timeout_defaults_to_30_seconds() {
+        assert_eq!(Config::default().unraid.timeout_secs.get(), 30);
+        let config: Config = toml::from_str("[unraid]\nskip_tls_verify = false\n").unwrap();
+        assert_eq!(config.unraid.timeout_secs.get(), 30);
+    }
+
+    #[test]
+    fn timeout_is_configurable_and_rejects_zero() {
+        let config: Config = toml::from_str("[unraid]\ntimeout_secs = 600\n").unwrap();
+        assert_eq!(config.unraid.timeout_secs.get(), 600);
+        assert!(toml::from_str::<Config>("[unraid]\ntimeout_secs = 0\n").is_err());
     }
 }
 

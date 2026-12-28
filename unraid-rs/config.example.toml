@@ -8,6 +8,8 @@
 # Override with UNRAID_API_SKIP_TLS_VERIFY=true in .env if the server
 # uses a self-signed certificate.
 skip_tls_verify = false
+# Seconds to wait for one API response. UNRAID_API_TIMEOUT_SECS overrides this.
+# timeout_secs = 30
 
 [mcp]
 # Bind address for the MCP HTTP server.

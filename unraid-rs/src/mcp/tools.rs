@@ -10,6 +10,7 @@ use crate::token_limit::truncate_if_needed;
 use self::arg_helpers::{i64_arg, string_arg, string_array_arg, usize_arg};
 use self::paginate::paginate_array;
 use super::AppState;
+use super::schemas::{ACTIONS, Scope};
 use super::tool_filter::{action_is_enabled, enabled_action_names, ensure_tool_call_enabled};
 
 /// Typed outcome of a tool dispatch, used to *route* failures at the MCP protocol
@@ -28,6 +29,10 @@ pub(crate) enum ToolError {
     /// Could not reach the upstream Unraid API. Routes to an in-band tool error.
     #[error("{0}")]
     UpstreamUnreachable(String),
+    /// Upstream accepted the request but did not answer in time, so the outcome is
+    /// unknown. In-band tool error.
+    #[error("{0}")]
+    UpstreamTimeout(String),
     /// Upstream rejected our credentials (401/403). In-band tool error.
     #[error("{0}")]
     UpstreamAuth(String),
@@ -65,6 +70,26 @@ fn classify_service_error(err: anyhow::Error, action: &str, status_enabled: bool
              Hint: check that UNRAID_API_URL is reachable and UNRAID_API_KEY is valid.\
              {status_hint}"
         )),
+        Some(UpstreamError::Timeout(msg)) => {
+            let (outcome, hint) = if is_write_action(action) {
+                (
+                    " — outcome unknown",
+                    "the operation may still be running on the server. Check the current state \
+                 before retrying; a retry can start it a second time.",
+                )
+            } else {
+                (
+                    "",
+                    "the server was slow to answer. Retrying this read is safe.",
+                )
+            };
+            ToolError::UpstreamTimeout(format!(
+                "ERROR: {action} timed out{outcome}\n\
+                 Reason: {msg}\n\
+                 Hint: {hint}\n\
+                 UNRAID_API_TIMEOUT_SECS sets how long to wait."
+            ))
+        }
         Some(UpstreamError::Auth(msg)) => ToolError::UpstreamAuth(format!(
             "ERROR: {action} failed — API key rejected\n\
              Reason: {msg}\n\
@@ -77,6 +102,12 @@ fn classify_service_error(err: anyhow::Error, action: &str, status_enabled: bool
         )),
         None => ToolError::Internal(err.context(format!("{action} failed"))),
     }
+}
+
+fn is_write_action(action: &str) -> bool {
+    ACTIONS
+        .iter()
+        .any(|spec| spec.name == action && spec.scope == Scope::Write)
 }
 
 fn enabled_action_hint<'a>(state: &AppState, action: &str, hint: &'a str) -> &'a str {
@@ -1170,6 +1201,7 @@ mod tests {
         // mistakes, so they must NOT route to protocol invalid_params (they stay
         // in-band tool errors that keep the session alive).
         assert!(!ToolError::UpstreamUnreachable("x".into()).is_invalid_params());
+        assert!(!ToolError::UpstreamTimeout("x".into()).is_invalid_params());
         assert!(!ToolError::UpstreamAuth("x".into()).is_invalid_params());
         assert!(!ToolError::Upstream("x".into()).is_invalid_params());
         assert!(!ToolError::Internal(anyhow::anyhow!("boom")).is_invalid_params());
@@ -1183,6 +1215,29 @@ mod tests {
         assert!(!classified.is_invalid_params());
         // Helpful, action-specific message text is preserved.
         assert!(classified.to_string().contains("array failed"));
+    }
+
+    #[test]
+    fn classify_timeout_on_a_mutation_warns_before_retrying() {
+        let err = anyhow::Error::from(UpstreamError::Timeout("slow".into()));
+        let classified = classify_service_error(err, "docker_update_container", true);
+        assert!(matches!(classified, ToolError::UpstreamTimeout(_)));
+        assert!(!classified.is_invalid_params());
+        let text = classified.to_string();
+        assert!(text.contains("may still be running"), "{text}");
+        assert!(text.contains("before retrying"), "{text}");
+        assert!(text.contains("outcome unknown"), "{text}");
+        assert!(!text.contains("unreachable"), "{text}");
+        assert!(!text.contains("UNRAID_API_KEY"), "{text}");
+    }
+
+    #[test]
+    fn classify_timeout_on_a_read_allows_retrying() {
+        let err = anyhow::Error::from(UpstreamError::Timeout("slow".into()));
+        let text = classify_service_error(err, "docker", true).to_string();
+        assert!(text.contains("Retrying this read is safe"), "{text}");
+        assert!(!text.contains("may still be running"), "{text}");
+        assert!(!text.contains("outcome unknown"), "{text}");
     }
 
     #[test]
