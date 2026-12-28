@@ -7,9 +7,12 @@
 //!      gracefully and raw upstream bodies are never relayed to the caller.
 //!   C. Test L3 — `Counters` survives concurrent increments with no lost updates.
 
+use std::num::NonZeroU64;
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use unraid_rmcp::observability::Counters;
-use unraid_rmcp::testing::{execute_tool, state_with_upstream};
+use unraid_rmcp::testing::{execute_tool, state_with_upstream, state_with_upstream_timeout};
 use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -120,6 +123,65 @@ async fn docker_logs_id_travels_as_variable_not_interpolated() {
         query.contains("$id"),
         "query should use the $id variable: {query}"
     );
+}
+
+// ─── Slow upstream: a timeout is not "unreachable" (issue #563) ──────────────
+
+#[tokio::test]
+async fn slow_docker_update_times_out_without_claiming_unreachable() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_secs(5))
+                .set_body_json(json!({ "data": null })),
+        )
+        .mount(&server)
+        .await;
+
+    let state = state_with_upstream_timeout(&server.uri(), NonZeroU64::MIN);
+    let err = execute_tool(
+        &state,
+        "unraid",
+        json!({ "action": "docker_update_container", "id": "abc" }),
+    )
+    .await
+    .expect_err("a response slower than the timeout should surface as an error");
+
+    assert!(err.contains("within 1s"), "{err}");
+    assert!(err.contains("may still be running"), "{err}");
+    assert!(!err.contains("unreachable"), "{err}");
+    assert!(!err.contains("UNRAID_API_KEY"), "{err}");
+    // The update was delivered once, and the server never resends it by itself.
+    first_request_body(&server).await;
+}
+
+#[tokio::test]
+async fn timeout_while_reading_the_body_is_reported_as_a_timeout() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    // wiremock delays the whole response, so stall mid-body with a raw socket.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/graphql", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 4096];
+        let _ = socket.read(&mut buf).await.unwrap();
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n{")
+            .await
+            .unwrap();
+        std::future::pending::<()>().await;
+    });
+
+    let state = state_with_upstream_timeout(&url, NonZeroU64::MIN);
+    let err = execute_tool(&state, "unraid", json!({ "action": "array" }))
+        .await
+        .expect_err("a stalled body should surface as an error");
+    server.abort();
+
+    assert!(err.contains("array timed out"), "{err}");
+    assert!(!err.contains("non-JSON"), "{err}");
 }
 
 // ─── B. Malformed / error responses don't leak raw bodies ───────────────────
