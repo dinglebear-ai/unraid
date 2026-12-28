@@ -1053,7 +1053,7 @@ class TestRCloneToolRequests:
                 body["errors"] = [{"message": "Forbidden resource"}]
             return httpx.Response(200, json=body)
 
-        respx.post(API_URL).mock(side_effect=upstream)
+        route = respx.post(API_URL).mock(side_effect=upstream)
         result = await self._get_tool()(
             action="rclone",
             subaction="create_remote",
@@ -1063,6 +1063,8 @@ class TestRCloneToolRequests:
         )
         assert result["success"] is True
         assert result["remote"] == {"name": "my-s3", "type": "s3"}
+        query = _extract_request_body(route.calls.last.request)["query"]
+        assert "createRCloneRemote(input: $input) { name type }" in query
 
     @respx.mock
     async def test_delete_remote_requires_confirm(self) -> None:
