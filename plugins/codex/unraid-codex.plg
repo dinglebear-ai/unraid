@@ -2,14 +2,14 @@
 <!DOCTYPE PLUGIN [
   <!ENTITY name      "unraid-codex">
   <!ENTITY author    "Dinglebear AI">
-  <!ENTITY version   "20261126.001"> <!-- managed by .github/scripts/plugin_calver.py -->
+  <!ENTITY version   "20261228.001"> <!-- managed by .github/scripts/plugin_calver.py -->
   <!ENTITY launch    "Settings/CodexSettings">
   <!ENTITY gitURL    "https://raw.githubusercontent.com/dinglebear-ai/unraid/main/plugins/codex">
   <!ENTITY txzURL    "https://github.com/dinglebear-ai/unraid/releases/download/codex-v&version;/&txz;">
   <!ENTITY pluginURL "&gitURL;/unraid-codex.plg">
-  <!ENTITY txz       "unraid-codex-20261126.001-x86_64-38.txz">
-  <!ENTITY md5       "07c41318235b4402027b6f484cc23ca6">
-  <!ENTITY sha256    "20e21d401cfbd1170a5a8bc75dff2acf663e1575e686e6b9d6822ba5f9f909c2">
+  <!ENTITY txz       "unraid-codex-20261228.001-x86_64-39.txz">
+  <!ENTITY md5       "3ac3c08cd8c4afa94d255057d7a546e5">
+  <!ENTITY sha256    "c51ffdf281ce4f9bc497f4dcb46233456cc6cf2d599d803a6581b693f70d2151">
   <!ENTITY plugin    "/boot/config/plugins/&name;">
   <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
 ]>
@@ -17,6 +17,10 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" min="7.0.0" support="https://github.com/dinglebear-ai/unraid/issues">
 
 <CHANGES>
+###2026.12.28
+- Build 39 updates the Codex browser dependencies (Vite 8.4, Radix,
+  lucide-react and MCP Apps minor and patch releases) and cross-spawn.
+
 ###2026.11.26
 - Build 38 updates the Codex browser dependencies (React 19.3, Vite 8.3,
   Radix, Tailwind and lucide-react minor and patch releases).
