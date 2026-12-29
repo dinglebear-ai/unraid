@@ -92,16 +92,27 @@ class Stub:
         allowed = self.config.get("enabled") or self.contract.actions
         self.enabled = [a for a in self.contract.actions if a in allowed and a not in disabled]
         self.projection = self.config.get("projection", "legacy")
+        # Server name -> its own overlays. The first is the default. Without it, one unnamed server.
+        self.servers: dict[str, list] = self.config.get("servers", {})
+        self.server: str | None = None  # the one this call goes to
         state = run_dir / "state.json"
         if state.exists():
-            self.data = json.loads(state.read_text())
+            self.boxes = json.loads(state.read_text())
+        elif self.servers:
+            self.boxes = {name: self._box(overlays) for name, overlays in self.servers.items()}
         else:
-            self.data = json.loads((FIXTURES / "healthy.json").read_text())
-            if scenario := self.config.get("scenario"):
-                self.data |= json.loads((FIXTURES / f"{scenario}.json").read_text())
-            for overlay in self.config.get("overlays", []):
-                self.data = merge(self.data, overlay)
-            self._widen_containers()
+            self.boxes = self._box([])
+        self.data = next(iter(self.boxes.values())) if self.servers else self.boxes
+
+    def _box(self, own_overlays: list) -> dict:
+        """What one server holds before the run."""
+        self.data = json.loads((FIXTURES / "healthy.json").read_text())
+        if scenario := self.config.get("scenario"):
+            self.data |= json.loads((FIXTURES / f"{scenario}.json").read_text())
+        for overlay in self.config.get("overlays", []) + own_overlays:
+            self.data = merge(self.data, overlay)
+        self._widen_containers()
+        return self.data
 
     def _widen_containers(self) -> None:
         """Optionally add generated containers, to make pagination matter."""
@@ -118,7 +129,7 @@ class Stub:
             })
 
     def tools(self) -> list[dict]:
-        return self.contract.tools(self.enabled, self.projection)
+        return self.contract.tools(self.enabled, self.projection, list(self.servers))
 
     # ── call paths ───────────────────────────────────────────────────────────
 
@@ -133,6 +144,11 @@ class Stub:
         Covers `docker logs` and every command that takes nothing or one value.
         """
         words = [word for word in argv if word != "--json"]
+        server = {}
+        if "--server" in words[:-1]:
+            at = words.index("--server")
+            server = {"server": words[at + 1]}
+            del words[at:at + 2]
         if words in ([], ["--help"], ["-h"], ["help"]):
             return False, "usage: runraid <command> [arguments] [--json]\ncommands: " + " ".join(self.contract.cli)
         name, rest = words[0].replace("-", "_"), words[1:]
@@ -147,7 +163,7 @@ class Stub:
         else:
             message = f"Error: unknown command: {' '.join(words)}\n\nRun `unraid --help` for usage."
             return self._log("cli", "unknown", {"argv": words}, lambda: self._fail(ToolError(message)))
-        return self._log("cli", name, args, lambda: self._run(name, args))
+        return self._log("cli", name, args | server, lambda: self._run(name, self._take_server(name, args | server)))
 
     def _fail(self, error):
         raise error
@@ -163,7 +179,7 @@ class Stub:
             row["error"] = text.splitlines()[:2]
         with (self.dir / "calls.jsonl").open("a") as log:
             log.write(json.dumps(row) + "\n")
-        (self.dir / "state.json").write_text(json.dumps(self.data))
+        (self.dir / "state.json").write_text(json.dumps(self.boxes))
         if len(text) > MAX_RESPONSE:
             text = text[:MAX_RESPONSE] + (
                 "\n\n[TRUNCATED: response exceeded 10K token limit (~40 KB). Use limit/offset params or more specific "
@@ -178,6 +194,7 @@ class Stub:
                 raise InvalidParams(f"MCP action unraid.{action} is disabled by server policy")
             raise InvalidParams(f'unknown unraid action: "{action}"\nValid actions: {", ".join(self.enabled)}\n'
                                 "See: action=help for full documentation.")
+        args = self._take_server(action, args)
         for name in self.contract.required.get(action, []):
             if args.get(name) in (None, [], ""):
                 raise InvalidParams(f'"{name}" is required for action={action}.')
@@ -193,6 +210,34 @@ class Stub:
                                 "the client must use MCP protocol 2026-07-28 or later and support form elicitation. Over stdio an "
                                 "older client works too, if it supports form elicitation.")
         return self._run(action, {k: v for k, v in args.items() if k != "action"})
+
+    def _take_server(self, action: str, args: dict) -> dict:
+        """Like `take_target`: pick the server and take its name out of the arguments."""
+        args = dict(args)
+        name = args.pop("server", None)
+        self.server = None
+        if action in self.contract.local:
+            if name is not None:
+                raise InvalidParams(f'"server" is not a parameter of action={action}, which doesn\'t ask one Unraid server.')
+            return args
+        names = ", ".join(self.servers)
+        if name is None:
+            if len(self.servers) > 1 and self.contract.is_write(action):
+                raise InvalidParams(
+                    f"action={action}: name a server: this changes something, and more than one Unraid server is configured. "
+                    f"Configured servers: {names}. Ask the user which one they mean if they didn't say. IDs belong to one "
+                    "server, so look them up on the server you name.")
+            name = next(iter(self.servers), None)
+        elif not self.servers:
+            raise InvalidParams(f'action={action}: no Unraid server is named "{name}". This install manages one server, which has '
+                                "no name, so leave the server out. Nothing was sent.")
+        elif name not in self.servers:
+            raise InvalidParams(f'action={action}: no Unraid server is named "{name}". Configured servers: {names}. Nothing was '
+                                "sent.")
+        self.server = name
+        if name:
+            self.data = self.boxes[name]
+        return args
 
     def _check_confirmable(self, action: str, args: dict) -> None:
         """Like `confirmation_details`: refuse what the form could not show exactly."""
@@ -211,15 +256,32 @@ class Stub:
     # ── behaviour ────────────────────────────────────────────────────────────
 
     def _run(self, action: str, args: dict):
+        if self.server in self.config.get("unreachable", []):
+            url = self._variable("URL")
+            raise ToolError(f"ERROR: {action} failed{self._on_server()} — upstream unreachable\n"
+                            f"Reason: upstream unreachable — is {url} reachable?\n"
+                            f"Hint: check that {url} is reachable and {self._variable('KEY')} is valid.\n"
+                            "Use action=status to check server health.")
         self._fault(action)
         try:
-            return self._dispatch(action, args)
+            result = self._dispatch(action, args)
+            return {"_server": self.server} | result if self.server else result
         except ValueError as error:
             self._upstream(action, str(error))
 
     def _upstream(self, action: str, reason: str):
-        raise ToolError(f"ERROR: {action} failed\nReason: {reason}\nHint: check UNRAID_API_URL and UNRAID_API_KEY.\n"
+        raise ToolError(f"ERROR: {action} failed{self._on_server()}\nReason: {reason}\n"
+                        f"Hint: check {self._variable('URL')} and {self._variable('KEY')}.\n"
                         "Use action=status to check server health.")
+
+    def _on_server(self) -> str:
+        return f" on server {self.server}" if self.server else ""
+
+    def _variable(self, field: str) -> str:
+        """The setting that belongs to this server. The first one keeps the plain names."""
+        if self.server == next(iter(self.servers), None):
+            return f"UNRAID_API_{field}"
+        return f"UNRAID_SERVER_{self.server.upper().replace('-', '_')}_API_{field}"
 
     def _fault(self, action: str) -> None:
         fault = self.config.get("faults", {}).get(action)
@@ -231,8 +293,8 @@ class Stub:
         outcome = " — outcome unknown" if write else ""
         hint = ("the operation may still be running on the server. Check the current state before retrying; a retry can "
                 "start it a second time.") if write else "the server was slow to answer. Retrying this read is safe."
-        raise ToolError(f"ERROR: {action} timed out{outcome}\nReason: no response from the Unraid API within 30s — it may "
-                        f"still be working on the request\nHint: {hint}\nUNRAID_API_TIMEOUT_SECS sets how long to wait.")
+        raise ToolError(f"ERROR: {action} timed out{self._on_server()}{outcome}\nReason: no response from the Unraid API within 30s — it may "
+                        f"still be working on the request\nHint: {hint}\n{self._variable('TIMEOUT_SECS')} sets how long to wait.")
 
     def _container(self, action: str, ident: str) -> dict:
         for container in self.data["docker"]["docker"]["containers"]:
@@ -241,6 +303,11 @@ class Stub:
         return self._upstream(action, "upstream GraphQL error — see server logs for details")
 
     def _dispatch(self, action: str, args: dict):
+        if action == "servers_configured":
+            down = self.config.get("unreachable", [])
+            rows = [{"name": name, "default": index == 0, "reachable": name not in down, "latency_ms": None if name in down else 12,
+                     "error": "connection failed" if name in down else None} for index, name in enumerate(self.servers or [None])]
+            return {"servers": rows}
         if action == "status":
             return {"status": "ok", "server": {"version": "0.0.0-stub", "pid": 1}, "counters": {}}
         if action == "help":

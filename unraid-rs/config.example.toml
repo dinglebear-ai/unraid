@@ -3,13 +3,24 @@
 # Secrets and URLs belong in .env — not here.
 # All non-secret settings live here. Env vars override values below.
 
+# Server that reads use when none is named. Without it that is the one in [unraid].
+# default_server = "tootie"
+
 [unraid]
+# Name for this server. Only needed once there are others in [servers] below.
+# name = "tootie"
 # TLS verification for the Unraid GraphQL endpoint.
 # Override with UNRAID_API_SKIP_TLS_VERIFY=true in .env if the server
 # uses a self-signed certificate.
 skip_tls_verify = false
 # Seconds to wait for one API response. UNRAID_API_TIMEOUT_SECS overrides this.
 # timeout_secs = 30
+
+# More Unraid servers, one table each, with the same settings as [unraid]. Keep the
+# address and key in .env: UNRAID_SERVER_SHART_API_URL and UNRAID_SERVER_SHART_API_KEY.
+# A server without a table can be listed in UNRAID_SERVERS instead.
+# [servers.shart]
+# timeout_secs = 60
 
 [mcp]
 # Bind address for the MCP HTTP server.
