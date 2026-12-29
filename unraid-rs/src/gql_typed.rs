@@ -325,6 +325,20 @@ pub struct ApiKeysQuery {
 #[serde(rename_all = "camelCase")]
 pub struct ApiKey {
     pub id: PrefixedID,
+    pub name: String,
+    pub description: Option<String>,
+    pub roles: Vec<Role>,
+    pub created_at: String,
+    pub permissions: Vec<Permission>,
+}
+
+/// An API key together with its secret. Selected only when creating a key, so a
+/// lookup never asks Unraid for a secret.
+#[derive(cynic::QueryFragment, serde::Serialize)]
+#[cynic(graphql_type = "ApiKey", rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
+pub struct CreatedApiKey {
+    pub id: PrefixedID,
     pub key: String,
     pub name: String,
     pub description: Option<String>,
@@ -1720,12 +1734,17 @@ pub struct DeleteApiKeyInput {
     pub ids: Vec<PrefixedID>, // [PrefixedID!]!
 }
 
+/// Leaves out what wasn't given: Unraid writes a `null` over the stored value.
 #[derive(cynic::InputObject, Debug, Clone)]
 pub struct UpdateApiKeyInput {
     pub id: PrefixedID,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub roles: Option<Vec<Role>>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub permissions: Option<Vec<AddPermissionInput>>,
 }
 
@@ -2202,6 +2221,41 @@ pub struct PreviewEffectivePermissionsVars {
 
 // --- apiKey namespace ---------------------------------------------------------
 
+/// Names of the folders and containers on Unraid's Docker page.
+#[derive(cynic::QueryFragment, serde::Serialize)]
+#[cynic(graphql_type = "Query")]
+#[serde(rename_all = "camelCase")]
+pub struct DockerOrganizerNamesQuery {
+    pub docker: Option<DockerOrganizerNames>,
+}
+
+#[derive(cynic::QueryFragment, serde::Serialize)]
+#[cynic(graphql_type = "Docker")]
+#[serde(rename_all = "camelCase")]
+pub struct DockerOrganizerNames {
+    pub organizer: DockerOrganizerViews,
+}
+
+#[derive(cynic::QueryFragment, serde::Serialize)]
+#[cynic(graphql_type = "ResolvedOrganizerV1")]
+pub struct DockerOrganizerViews {
+    pub views: Vec<DockerOrganizerView>,
+}
+
+#[derive(cynic::QueryFragment, serde::Serialize)]
+#[cynic(graphql_type = "ResolvedOrganizerView", rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
+pub struct DockerOrganizerView {
+    pub flat_entries: Vec<DockerOrganizerEntryName>,
+}
+
+#[derive(cynic::QueryFragment, serde::Serialize)]
+#[cynic(graphql_type = "FlatOrganizerEntry")]
+pub struct DockerOrganizerEntryName {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(cynic::QueryFragment, serde::Serialize)]
 #[cynic(graphql_type = "Mutation", variables = "CreateApiKeyVars")]
 #[serde(rename_all = "camelCase")]
@@ -2218,7 +2272,7 @@ pub struct ApiKeyCreateMutation {
 #[serde(rename_all = "camelCase")]
 pub struct ApiKeyCreateNs {
     #[arguments(input: $input)]
-    pub create: ApiKey,
+    pub create: CreatedApiKey,
 }
 
 #[derive(cynic::QueryFragment, serde::Serialize)]

@@ -1,6 +1,7 @@
 #![recursion_limit = "512"]
 //! Unraid GraphQL client, MCP server, CLI support, and testable service layer.
 
+mod api_key_secrets;
 pub mod app;
 pub mod apps;
 pub mod config;
