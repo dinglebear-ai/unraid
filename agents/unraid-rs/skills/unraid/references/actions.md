@@ -105,6 +105,7 @@ Folders on Unraid's Docker page. They change the layout, not the containers. No 
 
 | Action | | Arguments | What it does |
 | --- | --- | --- | --- |
+| `health_check` | R |  | One report on what's wrong, most serious first, with evidence, likely causes and what couldn't be checked |
 | `info` | R |  | OS, CPU, memory layout, Unraid and kernel versions |
 | `metrics` | R |  | CPU, memory and temperature sensors right now. `unit` is `CELSIUS`, `FAHRENHEIT`, `KELVIN` or `RANKINE` |
 | `server` | R |  | Name, addresses, online status |

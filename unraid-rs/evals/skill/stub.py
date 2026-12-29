@@ -21,6 +21,7 @@ from pathlib import Path
 import contract
 
 FIXTURES = contract.CRATE / "tests" / "fixtures" / "scenarios"
+REPLIES = Path(__file__).resolve().parent / "replies"
 MAX_RESPONSE = 40_000
 LISTS = {  # action -> (path to the array, filter parameter)
     "docker": (["docker", "containers"], "state"), "vms": (["vms", "domains"], None),
@@ -109,6 +110,9 @@ class Stub:
         self.data = json.loads((FIXTURES / "healthy.json").read_text())
         if scenario := self.config.get("scenario"):
             self.data |= json.loads((FIXTURES / f"{scenario}.json").read_text())
+        # The server works this one out itself, so it has no upstream fixture.
+        reports = json.loads((REPLIES / "health_check.json").read_text())
+        self.data["health_check"] = reports[self.config.get("health_report") or scenario or "healthy"]
         for overlay in self.config.get("overlays", []) + own_overlays:
             self.data = merge(self.data, overlay)
         self._widen_containers()

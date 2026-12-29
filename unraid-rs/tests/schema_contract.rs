@@ -58,8 +58,8 @@ impl Respond for HealthyResponder {
 }
 
 /// Drive `action` through the real dispatch against a recording mock and return
-/// the exact GraphQL query string that `graphql.rs` sent.
-async fn capture_query(action: &str, args: Value) -> String {
+/// the exact GraphQL query strings that were sent.
+async fn capture_queries(action: &str, args: Value) -> Vec<String> {
     let server = MockServer::start().await;
     Mock::given(wiremock::matchers::method("POST"))
         .respond_with(HealthyResponder {
@@ -74,9 +74,20 @@ async fn capture_query(action: &str, args: Value) -> String {
         .unwrap_or_else(|e| panic!("action {action} should dispatch: {e}"));
 
     let requests = server.received_requests().await.expect("recording enabled");
-    let last = requests.last().expect("one upstream request");
-    let body: Value = serde_json::from_slice(&last.body).expect("json body");
-    body["query"].as_str().expect("query string").to_string()
+    assert!(!requests.is_empty(), "action {action} sent no request");
+    requests
+        .iter()
+        .map(|request| {
+            let body: Value = serde_json::from_slice(&request.body).expect("json body");
+            body["query"].as_str().expect("query string").to_string()
+        })
+        .collect()
+}
+
+/// [`capture_queries`] for an action that is one query (its last, where a
+/// capability probe comes first).
+async fn capture_query(action: &str, args: Value) -> String {
+    capture_queries(action, args).await.pop().expect("a query")
 }
 
 fn load_schema() -> Valid<Schema> {
@@ -133,6 +144,39 @@ async fn every_fixture_conforms_to_the_schema() {
         "fixtures violate the Unraid schema:\n  - {}",
         errors.join("\n  - ")
     );
+}
+
+/// The health check joins several queries, and each one reads another action's
+/// fixture.
+#[tokio::test]
+async fn health_check_queries_and_fixtures_conform_to_the_schema() {
+    let schema = load_schema();
+    let mut errors = Vec::new();
+    let queries = capture_queries(
+        "health_check",
+        serde_json::json!({ "action": "health_check" }),
+    )
+    .await;
+    assert_eq!(
+        queries.len(),
+        10,
+        "a source was added or lost: {queries:#?}"
+    );
+    for query in queries {
+        let doc = ExecutableDocument::parse_and_validate(&schema, &query, "query.graphql")
+            .unwrap_or_else(|e| panic!("invalid query: {}\n{query}", e.errors));
+        let op = doc.operations.get(None).expect("one operation");
+        let key = unraid_rmcp::mock::classify_query(&query).expect("a known query");
+        for scenario in SCENARIOS {
+            let loaded = Scenario::load(scenario).unwrap();
+            let payload = loaded
+                .payload(&key)
+                .unwrap_or_else(|| panic!("{scenario} missing fixture for {key}"));
+            let where_ = format!("{scenario}/health_check/{key}");
+            check_selection_set(&schema, &op.selection_set, payload, &where_, &mut errors);
+        }
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
 // ── schema-aware response walker ────────────────────────────────────────────

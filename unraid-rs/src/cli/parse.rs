@@ -15,6 +15,7 @@ impl CliCommand {
             .collect();
 
         let cmd = match rest.as_slice() {
+            ["health-check"] | ["health"] => Self::HealthCheck,
             ["array"] => Self::Array,
             ["disks"] => Self::Disks,
             ["docker"] => Self::Docker,

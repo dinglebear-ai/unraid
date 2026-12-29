@@ -22,6 +22,7 @@ implemented. Read actions require `unraid:read`; mutating actions require
 | `src/mock.rs` | Scenario-driven offline mock + `classify_query` router (behind `test-support`) |
 | `src/api_key_secrets.rs` | Creates API keys and returns a secret only for a key that is new |
 | `src/app.rs` | `UnraidService` — thin pass-through to `UnraidClient` (no business logic) |
+| `src/health.rs`, `src/health/` | `health_check`: its queries, fixed rules and syslog reader. The one place that joins several queries |
 | `src/servers.rs` | `UnraidServers`: the configured servers, their names, and which one a call may use |
 | `src/mcp/server_selection.rs` | Takes `server` out of a tool call, picks the server, adds `server` to the tool schemas |
 | `src/mcp/tools.rs` | Dispatches JSON args to service methods, returns `Value` |
@@ -156,6 +157,7 @@ parallel atomic dispatcher or authorization list.
 | `tests/stdio_mcp.rs` | stdio child-process transport: `tools/list` then `tools/call` |
 | `tests/spike_rmcp_extensions.rs` | Axum extension propagation into tool handlers |
 | `tests/scenarios.rs` | Scenario-driven mock: every action dispatches across all scenarios (also proves `classify_query` routing) |
+| `tests/health_check.rs` | Health check rules, gaps and tool policy through the real dispatch |
 | `tests/schema_contract.rs` | Validates every `graphql.rs` query AND every fixture against the vendored Unraid SDL (`apollo-compiler`) — the drift guardrail |
 
 ## Mocking the Unraid upstream (no real server needed)
@@ -227,6 +229,7 @@ The `help` MCP action maps to `runraid --help`.
 
 | Service Method | MCP Action | CLI Command |
 |---|---|---|
+| `service.health_check()` | `unraid(action="health_check")` | `runraid health-check` |
 | `service.array()` | `unraid(action="array")` | `runraid array` |
 | `service.disks()` | `unraid(action="disks")` | `runraid disks` |
 | `service.docker()` | `unraid(action="docker")` | `runraid docker` |
