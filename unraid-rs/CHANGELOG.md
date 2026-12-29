@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1](https://github.com/dinglebear-ai/unraid/compare/unraid-rs-v0.7.0...unraid-rs-v0.7.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **unraid-rs:** restart containers before Unraid 7.4, refuse disk calls it ignores ([#593](https://github.com/dinglebear-ai/unraid/issues/593)) ([f3e1190](https://github.com/dinglebear-ai/unraid/commit/f3e1190b6e8c851e1872f8104c3c114d2e855fe1))
+
 ## [0.7.0](https://github.com/dinglebear-ai/unraid/compare/unraid-rs-v0.6.6...unraid-rs-v0.7.0) (2026-12-29)
 
 
