@@ -53,6 +53,9 @@ impl Event {
 pub(crate) struct DiskEvents {
     /// The connection dropped, reset or corrupted data on the way.
     pub link: Event,
+    /// Some of it arrived corrupted, which points at the cable. A disk that is
+    /// slow to answer gets reset too, but its data has the right checksum.
+    pub crc: bool,
     /// The disk itself couldn't read a sector.
     pub media: Event,
     /// A read or write failed, for a reason the line doesn't give.
@@ -67,6 +70,7 @@ impl DiskEvents {
         self.link.merge(other.link);
         self.media.merge(other.media);
         self.io.merge(other.io);
+        self.crc |= other.crc;
         self.before_reconnect |= other.before_reconnect;
     }
 
@@ -222,9 +226,12 @@ fn disk_line(message: &str) -> Option<(&str, DiskLine)> {
         .unwrap_or(message);
     let (name, kind) = if let Some(rest) = message.strip_prefix("critical medium error, dev ") {
         (&rest[..name_at(rest)], DiskLine::Media)
-    } else if let Some(rest) = message.strip_prefix("I/O error, dev ") {
+    } else if let Some(rest) = IO_ERRORS
+        .iter()
+        .find_map(|start| message.strip_prefix(start))
+    {
         // A drive or controller that refuses TRIM hasn't lost anything.
-        let kind = if rest.contains("(DISCARD)") {
+        let kind = if contains_any(rest, &["(DISCARD)", "(WRITE_ZEROES)"]) {
             DiskLine::Other
         } else {
             DiskLine::Io
@@ -274,14 +281,20 @@ fn nvme_controller(message: &str) -> Option<String> {
     (name.starts_with("nvme") && !name.contains(' ')).then(|| format!("{name}n1"))
 }
 
+/// How the kernel's block layer starts a line about a failed read or write.
+const IO_ERRORS: &[&str] = &[
+    "I/O error, dev ",
+    "critical target error, dev ",
+    "device offline error, dev ",
+    "timeout error, dev ",
+];
 const LINK_TEXT: &[&str] = &[
     "hard resetting link",
     "COMRESET failed",
     "limiting SATA link speed",
-    "BadCRC",
-    "ICRC",
-    "Interface CRC error",
 ];
+const CRC_TEXT: &[&str] = &["BadCRC", "ICRC", "Interface CRC error"];
+
 pub(crate) fn read(content: &str) -> Syslog {
     let mut log = Syslog::default();
     let mut ports: BTreeMap<String, DiskEvents> = BTreeMap::new();
@@ -325,6 +338,9 @@ pub(crate) fn read(content: &str) -> Syslog {
             let events = ports.entry(port.to_string()).or_default();
             if message.contains("{ UNC }") {
                 events.media.add(&line);
+            } else if contains_any(message, CRC_TEXT) {
+                events.crc = true;
+                events.link.add(&line);
             } else if contains_any(message, LINK_TEXT) {
                 events.link.add(&line);
             } else if !message.contains("exception Emask") {
@@ -355,6 +371,10 @@ pub(crate) fn read(content: &str) -> Syslog {
                     .add(&line);
             }
         } else if let Some(device) = in_parens(message, "BTRFS error")
+            .or_else(|| in_parens(message, "BTRFS: error"))
+            .or_else(|| {
+                in_parens(message, "BTRFS info").filter(|_| message.contains("forced readonly"))
+            })
             .or_else(|| in_parens(message, "BTRFS critical"))
             .or_else(|| in_parens(message, "EXT4-fs error"))
             .or_else(|| {
@@ -387,12 +407,23 @@ pub(crate) fn read(content: &str) -> Syslog {
             .strip_prefix("mce: ")
             .unwrap_or(message)
             .starts_with("CPU")
-            && message.contains("temperature above threshold")
+            && contains_any(
+                message,
+                &[
+                    "temperature above threshold",
+                    "temperature is above threshold",
+                ],
+            )
         {
             log.throttled.add(&line);
-        } else if ["BUG: ", "Oops: ", "general protection fault"]
-            .iter()
-            .any(|start| message.starts_with(start))
+        } else if [
+            "BUG: ",
+            "Oops: ",
+            "general protection fault",
+            "watchdog: BUG: soft lockup",
+        ]
+        .iter()
+        .any(|start| message.starts_with(start))
         {
             log.kernel_crash.add(&line);
         } else if let Some((disk, kind)) = disk_line(message) {

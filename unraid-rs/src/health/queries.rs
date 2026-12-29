@@ -6,8 +6,8 @@
 
 use crate::gql_typed::schema;
 use crate::gql_typed::{
-    ArrayDiskStatus, ArrayState, BigInt, ContainerState, DateTime, DiskSmartStatus, MetricsMemory,
-    MetricsReading, NotificationRead, ParityCheckStatus, SensorType, UpsDevice,
+    ArrayDiskStatus, ArrayState, BigInt, ContainerState, DateTime, MetricsMemory, MetricsReading,
+    NotificationRead, ParityCheckStatus, SensorType, UpsDevice,
 };
 
 #[derive(cynic::QueryFragment)]
@@ -40,7 +40,6 @@ pub(crate) struct ArrayDisk {
     pub fs_free: Option<BigInt>,
     pub warning: Option<i32>,
     pub critical: Option<i32>,
-    pub is_spinning: Option<bool>,
 }
 
 #[derive(cynic::QueryFragment, Clone)]
@@ -64,19 +63,6 @@ pub(crate) struct Parity {
 #[cynic(graphql_type = "Query", rename_all = "camelCase")]
 pub(crate) struct ParityHistorySource {
     pub parity_history: Vec<Parity>,
-}
-
-#[derive(cynic::QueryFragment)]
-#[cynic(graphql_type = "Query")]
-pub(crate) struct DisksSource {
-    pub disks: Vec<Disk>,
-}
-
-#[derive(cynic::QueryFragment, Clone)]
-#[cynic(rename_all = "camelCase")]
-pub(crate) struct Disk {
-    pub device: String,
-    pub smart_status: DiskSmartStatus,
 }
 
 #[derive(cynic::QueryFragment)]

@@ -4,7 +4,8 @@
 //! returns findings with the evidence behind each one. It also lists what it
 //! could not check, because "nothing found" must never read as "all is well".
 //!
-//! It only reads, and it avoids the one read that could wake a sleeping disk.
+//! It only reads, and it leaves out SMART status, because asking Unraid's API for
+//! that can wake sleeping disks.
 
 mod queries;
 mod rules;
@@ -14,6 +15,7 @@ use anyhow::Result;
 use cynic::QueryBuilder;
 use serde::Serialize;
 
+use crate::gql_typed::SensorType;
 use crate::graphql::{UnraidClient, UpstreamError};
 use rules::Readings;
 
@@ -223,22 +225,6 @@ pub(crate) async fn check(
         client,
         is_disabled,
     };
-    let array_then_disks = async {
-        let array = g.read("array", queries::ArraySource::build(())).await;
-        let disks = match &array {
-            Outcome::Read(source) => match sleeping_disk(&source.array) {
-                // Asking for SMART status runs smartctl, which can spin a disk up.
-                Some(name) => Outcome::Skipped(format!(
-                    "{name} is asleep or may be, and asking for SMART status could wake it"
-                )),
-                None => g.read("disks", queries::DisksSource::build(())).await,
-            },
-            _ => Outcome::Skipped(
-                "the array couldn't be read, so asking could wake a sleeping disk".to_string(),
-            ),
-        };
-        (array, disks)
-    };
     let ups = async {
         let config = g
             .read("ups_config", queries::UpsConfigSource::build(()))
@@ -260,7 +246,7 @@ pub(crate) async fn check(
         }),
     );
     let (
-        (array, disks),
+        array,
         parity_history,
         display,
         vars,
@@ -271,7 +257,7 @@ pub(crate) async fn check(
         (ups_config, ups),
         log,
     ) = tokio::join!(
-        array_then_disks,
+        g.read("array", queries::ArraySource::build(())),
         g.read("parity_history", queries::ParityHistorySource::build(())),
         g.read("display", queries::DisplaySource::build(())),
         g.read("vars", queries::VarsSource::build(())),
@@ -283,6 +269,13 @@ pub(crate) async fn check(
         log,
     );
 
+    // With no parity disk, Unraid may have no history to give.
+    let parity_history = match (&array, parity_history) {
+        (Outcome::Read(source), Outcome::Failed(_)) if !rules::has_parity(&source.array) => {
+            Outcome::Skipped("the array has no parity disk".to_string())
+        }
+        (_, outcome) => outcome,
+    };
     let mut seen = Coverage::default();
     let mut readings = Readings {
         array: seen
@@ -291,9 +284,6 @@ pub(crate) async fn check(
                 array,
             )
             .map(|s| s.array),
-        disks: seen
-            .take("SMART status (OK or UNKNOWN only)", disks)
-            .map(|s| s.disks),
         parity_history: seen
             .take("parity history", parity_history)
             .map(|s| s.parity_history),
@@ -358,25 +348,9 @@ pub(crate) async fn check(
         return Err(error);
     }
     note_missing_values(&readings, &mut seen);
-    if let Some(disks) = &readings.disks {
-        let unknown: Vec<&str> = disks
-            .iter()
-            .filter(|d| matches!(d.smart_status, crate::gql_typed::DiskSmartStatus::Unknown))
-            .map(|d| syslog::whole_disk(&d.device))
-            .collect();
-        if !unknown.is_empty() {
-            seen.skip(
-                "SMART health of some disks",
-                format!(
-                    "the API says UNKNOWN for {}. That can mean a failing disk, or one that doesn't report SMART",
-                    unknown.join(", ")
-                ),
-            );
-        }
-    }
     seen.skip(
-        "SMART details, such as reallocated sectors and self-test results",
-        "the Unraid API doesn't return them",
+        "SMART status and details, such as reallocated sectors",
+        "asking for the status can wake sleeping disks, and the Unraid API doesn't return the details. Each disk's page in Unraid shows both",
     );
     seen.skip(
         "errors inside ZFS and Btrfs pools",
@@ -442,28 +416,19 @@ fn note_missing_values(readings: &Readings, seen: &mut Coverage) {
         {
             seen.skip("system temperatures", "the Unraid API returned no sensors");
         }
+        let unknown = metrics
+            .temperature
+            .iter()
+            .flat_map(|t| &t.sensors)
+            .filter(|sensor| matches!(sensor.kind, SensorType::Custom))
+            .count();
+        if unknown > 0 {
+            seen.skip(
+                "sensors of no known kind",
+                format!("{unknown} may be fan speeds or voltages, not temperatures"),
+            );
+        }
     }
-}
-
-fn sleeping_disk(array: &queries::Array) -> Option<String> {
-    array
-        .parities
-        .iter()
-        .chain(&array.disks)
-        .chain(&array.caches)
-        .filter(|disk| {
-            disk.device
-                .as_deref()
-                .is_some_and(|device| !device.is_empty())
-        })
-        // Unknown counts as asleep: a wrong guess here spins a disk up.
-        .find(|disk| disk.is_spinning != Some(true) && disk.rotational != Some(false))
-        .map(|disk| {
-            disk.name
-                .clone()
-                .or_else(|| disk.device.clone())
-                .unwrap_or_else(|| "a disk".to_string())
-        })
 }
 
 /// One line, without control characters, at most [`MAX_DETAIL`] characters.

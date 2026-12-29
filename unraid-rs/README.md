@@ -276,8 +276,7 @@ one call. It only reads.
 - **`not_checked`** lists what it couldn't see and why. The Unraid API doesn't return SMART
   details or errors inside ZFS and Btrfs pools, so "no problems found" is never a full bill
   of health.
-- **Sleeping disks** stay asleep. If an array disk is spun down, it skips SMART status,
-  because asking for it could wake the disk.
+- **Sleeping disks** stay asleep. It doesn't ask for SMART status, because that can wake them.
 - **Turned-off actions** stay off. Data from an action in `UNRAID_RMCP_DISABLED_TOOLS` is left
   out of the report. An allowlist of only `health_check` still runs every check.
 

@@ -3,16 +3,14 @@
 //! No rule states a cause as certain. A cause is there only when the evidence
 //! points at one, and the evidence is always listed beside it.
 
-use std::collections::BTreeMap;
-
 use super::queries::{
-    Array, ArrayDisk, Container, Disk, Docker, Metrics, Parity, PortConflicts, Thresholds, Vars,
+    Array, ArrayDisk, Container, Docker, Metrics, Parity, PortConflicts, Thresholds, Vars,
 };
 use super::syslog::{DiskEvents, Event, Syslog, whole_disk};
 use super::{Evidence, Finding, Severity};
 use crate::gql_typed::{
-    ArrayDiskStatus, ArrayState, BigInt, ContainerState, DiskSmartStatus, NotificationImportance,
-    NotificationRead, ParityCheckStatus, SensorType, TemperatureUnit, UpsDevice,
+    ArrayDiskStatus, ArrayState, BigInt, ContainerState, NotificationImportance, NotificationRead,
+    ParityCheckStatus, SensorType, TemperatureUnit, UpsDevice,
 };
 
 /// Unraid's defaults, used when its settings can't be read.
@@ -32,7 +30,6 @@ const SSD_MAX: i32 = 70;
 pub(crate) struct Readings {
     pub array: Option<Array>,
     pub parity_history: Option<Vec<Parity>>,
-    pub disks: Option<Vec<Disk>>,
     pub thresholds: Option<Thresholds>,
     pub vars: Option<Vars>,
     pub metrics: Option<Metrics>,
@@ -49,12 +46,14 @@ pub(crate) fn findings(r: &Readings) -> Vec<Finding> {
         array_state(array, &mut out);
     }
     disk_errors(r, &mut out);
+    let disk_trouble = out.iter().any(|finding| finding.severity < Severity::Info);
     unmountable(r, &mut out);
     if let Some(array) = &r.array {
         temperatures(array, r.thresholds.as_ref(), &mut out);
         space(array, r.thresholds.as_ref(), &mut out);
     }
-    parity(r, &mut out);
+    let hardware_errors = r.syslog.as_ref().is_some_and(|log| log.hardware.count > 0);
+    parity(r, disk_trouble || hardware_errors, &mut out);
     if let Some(log) = &r.syslog {
         let boot = r
             .array
@@ -212,17 +211,18 @@ fn is_unused_parity(array: &Array, disk: &ArrayDisk) -> bool {
         && disk.device.as_deref().unwrap_or_default().is_empty()
 }
 
+pub(super) fn has_parity(array: &Array) -> bool {
+    !array
+        .parities
+        .iter()
+        .all(|disk| is_unused_parity(array, disk))
+}
+
 // ── disk errors ──────────────────────────────────────────────────────────────
 
 fn disk_errors(r: &Readings, out: &mut Vec<Finding>) {
     let none = Syslog::default();
     let log = r.syslog.as_ref().unwrap_or(&none);
-    let smart: BTreeMap<&str, DiskSmartStatus> = r
-        .disks
-        .iter()
-        .flatten()
-        .map(|disk| (whole_disk(&disk.device), disk.smart_status))
-        .collect();
     let mut reported: Vec<String> = Vec::new();
 
     let disks = r
@@ -271,12 +271,6 @@ fn disk_errors(r: &Readings, out: &mut Vec<Finding>) {
             ));
         }
         disk_log_evidence(&events, &slot_events, &mut finding.evidence);
-        if matches!(smart.get(device), Some(DiskSmartStatus::Unknown)) {
-            finding = finding.evidence(evidence(
-                "disks",
-                "SMART status is UNKNOWN. A failing disk reads this way, and so does one that doesn't report SMART.",
-            ));
-        }
         let finding = with_disk_cause(finding, disk, &events, errors, r.syslog.is_some());
         out.push(with_smart_alert(finding, r, device, &events));
     }
@@ -310,12 +304,14 @@ fn disk_errors(r: &Readings, out: &mut Vec<Finding>) {
 /// CRC errors are left out, because those come from the cable.
 fn smart_alert<'a>(r: &'a Readings, device: &str) -> Option<&'a NotificationRead> {
     r.notifications.iter().flatten().find(|alert| {
-        let text = format!("{} {} {}", alert.title, alert.subject, alert.description);
+        // Unraid's own alerts are in lower case, such as "udma crc error count is 12".
+        let text =
+            format!("{} {} {}", alert.title, alert.subject, alert.description).to_ascii_lowercase();
         let mut words = text.split(|c: char| !c.is_ascii_alphanumeric());
         !device.is_empty()
             && words.any(|word| word == device)
-            && text.contains("SMART")
-            && !text.contains("CRC")
+            && text.contains("smart")
+            && !text.contains("crc")
     })
 }
 
@@ -399,9 +395,12 @@ fn with_cause_from_log(finding: Finding, device: &str, events: &DiskEvents) -> F
         (false, true) if nvme => finding
             .cause("Likely the drive's slot, power saving or firmware, because the drive stopped answering.")
             .next("Look for a firmware update and reseat the drive before you replace it."),
-        (false, true) => finding
-            .cause("Likely the cable, power or port rather than the disk, because the connection failed and the disk reported no unreadable sectors.")
+        (false, true) if events.crc => finding
+            .cause("Likely the cable, power or port rather than the disk, because data arrived corrupted and the disk reported no unreadable sectors.")
             .next("Reseat or swap the data and power cables before you replace the disk."),
+        (false, true) => finding
+            .cause("Could be the cable, power, port or the disk itself. The connection was reset, and each of them can cause that.")
+            .next("Check that your backup is current and swap the cable first, then run an extended SMART test."),
         (true, true) => finding
             .cause("Could be the disk or its cable. The log has unreadable sectors and connection resets.")
             .next("Check that your backup is current and swap the cable, then run an extended SMART test."),
@@ -498,7 +497,7 @@ fn temperatures(array: &Array, thresholds: Option<&Thresholds>, out: &mut Vec<Fi
         .into_iter()
         .map(|(_, line)| evidence("array", line))
         .collect();
-    if array.parity_check_status.running == Some(true) {
+    if is_checking(&array.parity_check_status) {
         finding = finding
             .evidence(evidence("array", "a parity check is running"))
             .cause("Likely the parity check, which keeps every disk busy.")
@@ -601,12 +600,15 @@ fn parity_line(check: &Parity) -> String {
     )
 }
 
-fn parity(r: &Readings, out: &mut Vec<Finding>) {
+/// The API leaves `running` empty on some versions, so the status counts too.
+fn is_checking(check: &Parity) -> bool {
+    check.running == Some(true) || matches!(check.status, ParityCheckStatus::Running)
+}
+
+/// `disk_trouble`: a disk, the CPU or memory is a suspect already.
+fn parity(r: &Readings, disk_trouble: bool, out: &mut Vec<Finding>) {
     if let Some(array) = &r.array
-        && array
-            .parities
-            .iter()
-            .all(|disk| is_unused_parity(array, disk))
+        && !has_parity(array)
     {
         if !array.disks.is_empty() {
             out.push(
@@ -624,7 +626,7 @@ fn parity(r: &Readings, out: &mut Vec<Finding>) {
         .array
         .as_ref()
         .map(|a| &a.parity_check_status)
-        .filter(|check| check.running == Some(true) && check.errors.unwrap_or(0) > 0)
+        .filter(|check| is_checking(check) && check.errors.unwrap_or(0) > 0)
     {
         out.push(
             Finding::new(
@@ -664,7 +666,7 @@ fn parity(r: &Readings, out: &mut Vec<Finding>) {
         out.push(
             Finding::new(Severity::Warning, "Parity", "The last parity check failed.")
                 .evidence(evidence("parity_history", parity_line(last)))
-                .next("Look for disk errors, then run the check again."),
+                .next("Look for disk errors before you run the check again."),
         );
     }
     let Some(last) = finished.first() else {
@@ -695,7 +697,9 @@ fn parity(r: &Readings, out: &mut Vec<Finding>) {
     if let Some(previous) = previous {
         finding = finding.evidence(evidence("parity_history", parity_line(previous)));
     }
-    finding = if let Some(log) = r.syslog.as_ref().filter(|l| l.unclean_shutdown.count > 0) {
+    finding = if disk_trouble {
+        finding.next("Fix the disk or hardware problem in this report first. Until then, don't run a check that corrects errors, because it could write bad data into parity.")
+    } else if let Some(log) = r.syslog.as_ref().filter(|l| l.unclean_shutdown.count > 0) {
         event_evidence(
             "unclean shutdown",
             &log.unclean_shutdown,
@@ -710,7 +714,7 @@ fn parity(r: &Readings, out: &mut Vec<Finding>) {
             .next("Test the memory and look at each disk's errors before you run another correcting check.")
     } else {
         // A check that doesn't correct finds the same errors every time.
-        finding.next("Run a check that corrects errors, then one more. If the second finds errors too, look at memory, cables and disks.")
+        finding.next("Look at each disk's SMART values and test the memory first. If they're fine, run a check that corrects errors, then one more, which should find none.")
     };
     out.push(finding);
 }
@@ -839,46 +843,56 @@ fn log_events(log: &Syslog, boot: Option<&str>, out: &mut Vec<Finding>) {
 
 // ── sensors and memory ───────────────────────────────────────────────────────
 
+/// °C, or `None` if the value can't be a temperature in a computer. Unraid's API
+/// can report fan speeds and voltages as temperatures.
+fn celsius(value: f64, unit: TemperatureUnit) -> Option<f64> {
+    let celsius = match unit {
+        TemperatureUnit::Celsius => value,
+        TemperatureUnit::Fahrenheit => (value - 32.0) / 1.8,
+        TemperatureUnit::Kelvin => value - 273.15,
+        TemperatureUnit::Rankine => value / 1.8 - 273.15,
+    };
+    (1.0..=150.0).contains(&celsius).then_some(celsius)
+}
+
 fn sensors_and_memory(metrics: &Metrics, out: &mut Vec<Finding>) {
-    let mut severity = Severity::Info;
     let mut lines = Vec::new();
     for sensor in metrics.temperature.iter().flat_map(|t| &t.sensors) {
-        // Array disks have their own rule, with Unraid's own limits.
-        if matches!(sensor.kind, SensorType::Disk | SensorType::Nvme) {
+        // Array disks have their own rule, with Unraid's own limits, and a sensor
+        // of no known kind may not be a temperature at all.
+        if matches!(
+            sensor.kind,
+            SensorType::Disk | SensorType::Nvme | SensorType::Custom
+        ) {
             continue;
         }
-        let value = sensor.current.value;
-        let over = |limit: Option<f64>| limit.filter(|limit| *limit > 0.0 && value >= *limit);
-        let (level, limit) = match (over(sensor.critical), over(sensor.warning)) {
-            (Some(limit), _) => (Severity::Critical, limit),
-            (None, Some(limit)) => (Severity::Warning, limit),
-            (None, None) => continue,
+        let to_celsius = |value| celsius(value, sensor.current.unit);
+        let limit = sensor.critical.or(sensor.warning).and_then(to_celsius);
+        let (Some(value), Some(limit)) = (to_celsius(sensor.current.value), limit) else {
+            continue;
         };
-        severity = severity.min(level);
-        let unit = match sensor.current.unit {
-            TemperatureUnit::Celsius => "°C",
-            TemperatureUnit::Fahrenheit => "°F",
-            TemperatureUnit::Kelvin => " K",
-            TemperatureUnit::Rankine => "°R",
-        };
-        lines.push(evidence(
-            "metrics",
-            format!(
-                "{} is at {value:.0}{unit}, and its limit is {limit:.0}{unit}",
-                sensor.name
-            ),
-        ));
+        if value >= limit {
+            lines.push(evidence(
+                "metrics",
+                format!(
+                    "{} is at {value:.0}°C, and Unraid's limit for it is {limit:.0}°C",
+                    sensor.name
+                ),
+            ));
+        }
     }
     if !lines.is_empty() {
+        // Never critical: Unraid's limits are the same for every CPU, and many are
+        // made to run hotter than that under load.
         let mut finding = Finding::new(
-            severity,
+            Severity::Warning,
             "System temperature",
             &format!(
-                "{} over its limit.",
+                "{} over Unraid's limit.",
                 plural(lines.len(), "sensor is", "sensors are")
             ),
         )
-        .next("Check the fans, dust and what's using the CPU.");
+        .next("Many CPUs get this hot under load. If it stays this hot when the server is idle, check the fans, dust and cooler.");
         finding.evidence = lines;
         out.push(finding);
     }

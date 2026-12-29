@@ -118,6 +118,7 @@ fn docker(containers: Vec<Value>, lan_ports: Value) -> Value {
 
 const CABLE_LOG: &str = "\
 Dec 28 02:11:04 Tower kernel: ata3.00: exception Emask 0x10 SAct 0x40 SErr 0x280100 action 0x6 frozen
+Dec 28 02:11:04 Tower kernel: ata3: SError: { UnrecovData 10B8B BadCRC }
 Dec 28 02:11:04 Tower kernel: ata3: hard resetting link
 Dec 28 02:11:05 Tower kernel: I/O error, dev sdc, sector 1953525160 op 0x0:(READ) flags 0x0
 Dec 28 02:11:05 Tower kernel: md: disk1 read error, sector=1953525096
@@ -129,9 +130,9 @@ async fn a_healthy_server_has_no_problems_but_still_says_what_is_unknown() {
     assert!(findings(&report).is_empty(), "{report:#}");
     let summary = report["summary"].as_str().unwrap();
     assert!(summary.starts_with("No problems found in what could be checked."));
-    assert!(gaps(&report).contains("SMART details"));
+    assert!(gaps(&report).contains("SMART status and details"));
     assert!(gaps(&report).contains("ZFS and Btrfs"));
-    assert_eq!(report["checked"].as_array().unwrap().len(), 11);
+    assert_eq!(report["checked"].as_array().unwrap().len(), 10);
 }
 
 #[tokio::test]
@@ -185,7 +186,7 @@ async fn a_smart_alert_keeps_the_disk_under_suspicion() {
 async fn a_crc_alert_points_at_the_cable_like_the_log_does() {
     let mut alerts = fixture("disk-failing", "notifications");
     alerts["notifications"]["warningsAndAlerts"][0]["subject"] =
-        json!("Warning [TOWER] - udma CRC error count is 12");
+        json!("Warning [TOWER] - udma crc error count is 12");
     let report = check(
         "disk-failing",
         [("log_file", log(CABLE_LOG)), ("notifications", alerts)],
@@ -252,25 +253,12 @@ async fn when_nothing_can_be_read_it_is_an_error_not_a_clean_bill() {
 }
 
 #[tokio::test]
-async fn a_sleeping_disk_is_not_woken_for_smart_status() {
-    let mut array = fixture("healthy", "array");
-    array["array"]["disks"][1]["isSpinning"] = json!(false);
-    let (report, asked) =
-        check_with("healthy", [("array", array)], McpToolsConfig::default()).await;
-    assert!(!asked.contains(&"disks".to_string()), "{asked:?}");
-    assert!(gaps(&report.unwrap()).contains("disk2 is asleep"));
-}
-
-#[tokio::test]
-async fn smart_is_not_asked_for_when_sleep_state_is_unknown() {
-    let (report, asked) = check_with(
-        "healthy",
-        [("array", Value::Null)],
-        McpToolsConfig::default(),
-    )
-    .await;
-    assert!(!asked.contains(&"disks".to_string()), "{asked:?}");
-    assert!(gaps(&report.unwrap()).contains("could wake"));
+async fn it_never_asks_for_smart_status_because_that_can_wake_a_disk() {
+    for scenario in ["healthy", "degraded", "disk-failing", "parity-running"] {
+        let (report, asked) = check_with(scenario, [], McpToolsConfig::default()).await;
+        assert!(!asked.contains(&"disks".to_string()), "{asked:?}");
+        assert!(gaps(&report.unwrap()).contains("can wake sleeping disks"));
+    }
 }
 
 #[tokio::test]
@@ -292,7 +280,7 @@ async fn an_allowlist_with_only_the_health_check_runs_all_of_it() {
         ..McpToolsConfig::default()
     };
     let (_, asked) = check_with("healthy", [], tools).await;
-    assert_eq!(asked.len(), 12, "{asked:?}");
+    assert_eq!(asked.len(), 11, "{asked:?}");
 }
 
 #[tokio::test]
@@ -488,15 +476,17 @@ async fn an_empty_parity_slot_is_not_a_failed_disk() {
         "rotational": null, "temp": null, "numErrors": 0, "fsSize": null, "fsFree": null,
         "warning": null, "critical": null, "isSpinning": null });
     let array = array_with(|a| a["parities"] = json!([empty]));
-    let (report, asked) =
-        check_with("healthy", [("array", array)], McpToolsConfig::default()).await;
-    let report = report.unwrap();
+    let history = ("parity_history", Value::Null);
+    let report = check("healthy", [("array", array), history]).await;
+    // With no parity disk, a history that can't be read is no failed check.
+    assert!(
+        !report["summary"].to_string().contains("failed"),
+        "{report:#}"
+    );
     let parity = finding(&report, "Parity");
     assert_eq!(parity["severity"], "info");
     assert!(parity["problem"].to_string().contains("no parity disk"));
     assert_eq!(findings(&report).len(), 1, "{report:#}");
-    // An empty slot can't be woken, so it mustn't stop the SMART check.
-    assert!(asked.contains(&"disks".to_string()), "{asked:?}");
 }
 
 #[tokio::test]
@@ -504,18 +494,6 @@ async fn a_missing_data_disk_is_still_critical() {
     let array = array_with(|a| a["disks"][0]["status"] = json!("DISK_NP_DSBL"));
     let report = check("healthy", [("array", array)]).await;
     assert_eq!(finding(&report, "disk1")["severity"], "critical");
-}
-
-#[tokio::test]
-async fn a_disk_with_unknown_sleep_state_is_not_risked() {
-    let array = array_with(|a| {
-        a["disks"][0]["isSpinning"] = Value::Null;
-        a["disks"][0]["rotational"] = Value::Null;
-    });
-    let (report, asked) =
-        check_with("healthy", [("array", array)], McpToolsConfig::default()).await;
-    assert!(!asked.contains(&"disks".to_string()), "{asked:?}");
-    assert!(gaps(&report.unwrap()).contains("disk1 is asleep or may be"));
 }
 
 #[tokio::test]
@@ -565,7 +543,6 @@ async fn a_check_that_read_nothing_never_says_no_problems() {
     let tools = McpToolsConfig {
         disabled: [
             "array",
-            "disks",
             "parity_history",
             "display",
             "vars",
@@ -704,7 +681,143 @@ async fn the_hottest_disks_survive_a_cut_in_evidence() {
 #[tokio::test]
 async fn unread_older_log_lines_are_a_gap() {
     let mut syslog = log(CABLE_LOG);
-    syslog["logFile"]["totalLines"] = json!(5);
+    syslog["logFile"]["totalLines"] = json!(6);
     let report = check("disk-failing", [("log_file", syslog)]).await;
-    assert!(gaps(&report).contains("only the newest 4 of 5 lines"));
+    assert!(gaps(&report).contains("only the newest 5 of 6 lines"));
+}
+
+fn sensor(name: &str, kind: &str, value: f64) -> Value {
+    json!({ "name": name, "type": kind, "current": { "value": value, "unit": "CELSIUS" },
+        "warning": 70.0, "critical": 85.0 })
+}
+
+#[tokio::test]
+async fn fan_speeds_are_not_temperatures_and_a_busy_cpu_is_not_critical() {
+    let sensors = json!([
+        sensor("fan2", "CUSTOM", 1054.0),
+        sensor("odd", "MOTHERBOARD", 1054.0),
+        sensor("Core 0", "CPU_CORE", 86.0)
+    ]);
+    let mut metrics = fixture("healthy", "metrics");
+    metrics["metrics"]["temperature"]["sensors"] = sensors;
+    let report = check("healthy", [("metrics", metrics)]).await;
+    let hot = finding(&report, "System temperature");
+    assert_eq!(hot["severity"], "warning");
+    assert_eq!(hot["evidence"].as_array().unwrap().len(), 1, "{hot:#}");
+    assert!(hot["evidence"].to_string().contains("Core 0 is at 86"));
+    assert!(gaps(&report).contains("fan speeds"));
+}
+
+#[tokio::test]
+async fn parity_is_never_corrected_while_a_disk_is_in_trouble() {
+    let check_on = |date: &str| {
+        json!({ "date": date, "status": "COMPLETED", "errors": 12,
+        "progress": 100, "running": null, "correcting": null })
+    };
+    let history = json!({ "parityHistory": [check_on("2026-06-01T04:00:00Z")] });
+    let text =
+        "Dec 28 02:11:05 Tower kernel: critical medium error, dev sdc, sector 8 op 0x0:(READ)\n";
+    let report = check(
+        "disk-failing",
+        [("parity_history", history), ("log_file", log(text))],
+    )
+    .await;
+    let next = finding(&report, "Parity")["next_step"].to_string();
+    assert!(
+        next.contains("don't run a check that corrects errors"),
+        "{next}"
+    );
+}
+
+#[tokio::test]
+async fn a_running_parity_check_is_known_by_its_status() {
+    let array = array_with(|a| {
+        a["parityCheckStatus"]["status"] = json!("RUNNING");
+        a["parityCheckStatus"]["running"] = Value::Null;
+        a["disks"][0]["temp"] = json!(47);
+    });
+    let report = check("healthy", [("array", array)]).await;
+    let cause = finding(&report, "Disk temperature")["likely_cause"].to_string();
+    assert!(cause.contains("parity check"), "{cause}");
+}
+
+#[tokio::test]
+async fn a_reset_without_corrupted_data_blames_neither_disk_nor_cable_alone() {
+    let text = "\
+Dec 28 02:11:04 Tower kernel: ata3.00: exception Emask 0x0 SAct 0x40 SErr 0x0 action 0x6 frozen
+Dec 28 02:11:04 Tower kernel: ata3: hard resetting link
+Dec 28 02:11:05 Tower kernel: I/O error, dev sdc, sector 8 op 0x0:(READ) flags 0x0
+";
+    let quiet = fixture("healthy", "notifications");
+    let report = check(
+        "disk-failing",
+        [("log_file", log(text)), ("notifications", quiet)],
+    )
+    .await;
+    let cause = finding(&report, "disk1 (sdc)")["likely_cause"].to_string();
+    assert!(cause.contains("or the disk itself"), "{cause}");
+}
+
+#[tokio::test]
+async fn newer_kernel_messages_are_understood() {
+    for (line, subject) in [
+        (
+            "CPU3: Core temperature is above threshold, cpu clock is throttled (total events = 1)",
+            "CPU temperature",
+        ),
+        (
+            "device offline error, dev nvme0n1, sector 8 op 0x0:(READ) flags 0x0",
+            "nvme0n1",
+        ),
+        (
+            "critical target error, dev nvme0n1, sector 8 op 0x0:(READ) flags 0x0",
+            "nvme0n1",
+        ),
+        (
+            "BTRFS: error (device loop2: state A) in __btrfs_free_extent:3000: errno=-28 No space left",
+            "loop2",
+        ),
+        (
+            "watchdog: BUG: soft lockup - CPU#1 stuck for 26s! [kworker/1:1:123]",
+            "Kernel",
+        ),
+    ] {
+        let text = format!("Dec 28 02:11:04 Tower kernel: {line}\n");
+        let report = check("healthy", [("log_file", log(&text))]).await;
+        assert!(
+            report["findings"].to_string().contains(subject),
+            "{line}: {report:#}"
+        );
+    }
+    let refused = "Dec 28 02:11:04 Tower kernel: critical target error, dev sdb, sector 8 op 0x3:(DISCARD) flags 0x800\n";
+    assert!(findings(&check("healthy", [("log_file", log(refused))]).await).is_empty());
+}
+
+/// The skill evals answer `health_check` from a file, so it has to say what the
+/// server says. Run with `UPDATE_EVAL_REPLIES=1` to write it again.
+#[tokio::test]
+async fn the_skill_evals_have_this_servers_reports() {
+    let mut reports = serde_json::Map::new();
+    for scenario in ["healthy", "degraded", "disk-failing", "parity-running"] {
+        reports.insert(scenario.into(), check(scenario, []).await);
+    }
+    let quiet = fixture("healthy", "notifications");
+    let mut syslog = log(CABLE_LOG);
+    syslog["logFile"]["totalLines"] = json!(5);
+    let cable = check(
+        "disk-failing",
+        [("log_file", syslog), ("notifications", quiet)],
+    )
+    .await;
+    reports.insert("cable-fault".into(), cable);
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/evals/skill/replies/health_check.json"
+    );
+    if std::env::var_os("UPDATE_EVAL_REPLIES").is_some() {
+        let text = serde_json::to_string_pretty(&reports).unwrap();
+        std::fs::write(path, text + "\n").unwrap();
+    }
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(saved, Value::Object(reports));
 }
