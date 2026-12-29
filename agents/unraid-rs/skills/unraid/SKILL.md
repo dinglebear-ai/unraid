@@ -43,7 +43,7 @@ Reads are free. For changes, what matters is whether the user already decided.
   such as a parity check that's already running: tell them before you act.
 
 The server asks for confirmation itself before 31 actions, marked **W!** in the reference.
-Call the action and let that prompt be the question: it names the container, VM, disk or
+Call the action and let that prompt be the question: it names the container, VM or
 API key where it can, and lists every value that will be sent. Send only the parameters the
 action takes, because an unknown or mistyped one is refused before the user is asked, and so
 is a list with repeats or more than 50 values. An approval covers that exact call,
