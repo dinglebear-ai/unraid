@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0](https://github.com/dinglebear-ai/unraid/compare/unraid-rs-v0.6.6...unraid-rs-v0.7.0) (2026-12-29)
+
+
+### Features
+
+* **unraid-rs:** add a health check that says what's wrong and what it couldn't check ([#584](https://github.com/dinglebear-ai/unraid/issues/584)) ([b0e03f4](https://github.com/dinglebear-ai/unraid/commit/b0e03f4efa6d03bef00f02d9def872836de0fa63))
+* **unraid-rs:** add a host helper, with disk usage as its first feature ([#588](https://github.com/dinglebear-ai/unraid/issues/588)) ([b0d79c9](https://github.com/dinglebear-ai/unraid/commit/b0d79c9c785910db1fb58f97c85bef1c192d5945))
+* **unraid-rs:** manage several Unraid servers from one install ([#586](https://github.com/dinglebear-ai/unraid/issues/586)) ([8d9d540](https://github.com/dinglebear-ai/unraid/commit/8d9d540ce630280531eff1ec53774e27b9d00e19))
+* **unraid-rs:** search Community Applications ([#585](https://github.com/dinglebear-ai/unraid/issues/585)) ([29f9fa9](https://github.com/dinglebear-ai/unraid/commit/29f9fa9971cac890ba9bbca9052ceaf7d5cbd1d8))
+
+
+### Bug Fixes
+
+* **unraid-rs:** ask before a VM stop or a service restart, and fix calls that failed on 7.3.2 ([#591](https://github.com/dinglebear-ai/unraid/issues/591)) ([058b514](https://github.com/dinglebear-ai/unraid/commit/058b514242bc5a687b19d8dd0c98aae0779630e5))
+* **unraid-rs:** explain why Unraid 7.4 can't remove an array disk ([#592](https://github.com/dinglebear-ai/unraid/issues/592)) ([bb41676](https://github.com/dinglebear-ai/unraid/commit/bb41676d0d688161bbd777055106644c67605000))
+
 ## [0.6.6](https://github.com/dinglebear-ai/unraid/compare/unraid-rs-v0.6.5...unraid-rs-v0.6.6) (2026-12-29)
 
 
