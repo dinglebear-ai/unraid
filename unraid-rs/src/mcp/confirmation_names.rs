@@ -35,7 +35,7 @@ impl Target {
             // the given slot and ignores the ID, so its name could mislead.
             "docker_delete_entries" => (Self::DockerEntry, "entry_ids"),
             "docker_remove_container" => (Self::Container, "id"),
-            "vm_force_stop" | "vm_reset" => (Self::Vm, "id"),
+            "vm_force_stop" | "vm_reset" | "vm_stop" => (Self::Vm, "id"),
             _ => return None,
         })
     }

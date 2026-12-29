@@ -123,6 +123,9 @@ fn classify_service_error(
              Reason: {msg}\n\
              Hint: check {url} and {key}.{status_hint}"
         )),
+        Some(UpstreamError::NoParityHistory) => {
+            ToolError::Upstream(format!("ERROR: {action} failed{on_server}\nReason: {err}"))
+        }
         None => ToolError::Internal(err.context(format!("{action} failed{on_server}"))),
     }
 }

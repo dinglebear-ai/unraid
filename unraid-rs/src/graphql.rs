@@ -32,9 +32,60 @@ pub enum UpstreamError {
     /// Upstream rejected our credentials (HTTP 401/403).
     #[error("{0}")]
     Auth(String),
+    /// Unraid has no parity log yet, because no check has finished on this server.
+    #[error("no parity check has finished on this server yet")]
+    NoParityHistory,
     /// Any other upstream-side failure (5xx, GraphQL errors, malformed response).
     #[error("{0}")]
     Other(String),
+}
+
+/// Read an answer's `data` as the type its query was built from.
+fn typed<T: serde::de::DeserializeOwned>(data: Value) -> Result<T> {
+    serde_json::from_value(data).map_err(|e| {
+        tracing::error!(error = %e, "upstream response did not match the typed schema");
+        UpstreamError::Other("upstream response shape did not match the schema".to_string()).into()
+    })
+}
+
+/// Whether Unraid refused a request because its schema lacks a field we asked for.
+/// The schema differs by Unraid version, and Connect adds its own fields.
+fn is_missing_from_schema(body: &str) -> bool {
+    let Ok(body) = serde_json::from_str::<Value>(body) else {
+        return false;
+    };
+    body["errors"].as_array().is_some_and(|errors| {
+        errors
+            .iter()
+            .any(|error| error["extensions"]["code"] == "GRAPHQL_VALIDATION_FAILED")
+    })
+}
+
+fn is_missing_parity_history(errors: &Value) -> bool {
+    errors.as_array().is_some_and(|errors| {
+        !errors.is_empty()
+            && errors.iter().all(|error| {
+                error["message"]
+                    .as_str()
+                    .is_some_and(|message| message.starts_with("Parity history file not found"))
+            })
+    })
+}
+
+/// Unraid carries out a parity command, then reads its history to answer. Until a
+/// first check has finished there is no history, so it reports an error for a
+/// command that worked. Answer with the empty history instead.
+fn parity_command(command: &str, result: Result<Value>) -> Result<Value> {
+    or_no_parity_history(result, json!({ "parityCheck": { command: [] } }))
+}
+
+fn or_no_parity_history(result: Result<Value>, empty: Value) -> Result<Value> {
+    match result {
+        Err(error) if matches!(error.downcast_ref(), Some(UpstreamError::NoParityHistory)) => {
+            Ok(empty)
+        }
+        result => result,
+    }
 }
 
 /// Parse an importance string into the typed enum (optional).
@@ -199,6 +250,12 @@ impl UnraidClient {
     /// (cynic) path so both get identical auth headers, timeout, and the
     /// category-level error mapping that never leaks raw upstream bodies.
     async fn send_graphql(&self, body: Value) -> Result<Value> {
+        self.send_graphql_with(body, false).await
+    }
+
+    /// `accept_partial` keeps an answer in which Unraid could not fill every
+    /// field. Only for reads: a mutation that reports an error must fail.
+    async fn send_graphql_with(&self, body: Value, accept_partial: bool) -> Result<Value> {
         let span =
             tracing::info_span!("graphql.query", server = self.server.name(), url = %self.url);
         let _guard = span.enter();
@@ -248,6 +305,14 @@ impl UnraidClient {
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
             tracing::error!(status = %status, body = %body, "upstream returned a non-success HTTP status");
+            if is_missing_from_schema(&body) {
+                return Err(UpstreamError::Other(
+                    "the connected server's Unraid API doesn't have this action — it may need a \
+                     newer Unraid version or the Unraid Connect plugin"
+                        .to_string(),
+                )
+                .into());
+            }
             return Err(UpstreamError::Other(format!("upstream returned HTTP {status}")).into());
         }
 
@@ -268,6 +333,14 @@ impl UnraidClient {
         };
 
         if let Some(errors) = body.get("errors") {
+            if accept_partial && body.get("data").is_some_and(Value::is_object) {
+                tracing::warn!(errors = %errors, "upstream left out fields it could not read");
+                return Ok(body["data"].clone());
+            }
+            if is_missing_parity_history(errors) {
+                tracing::debug!("upstream has no parity history yet");
+                return Err(UpstreamError::NoParityHistory.into());
+            }
             // Log the full GraphQL `errors` array server-side; the caller only learns
             // that a GraphQL-level error occurred (no field names / messages leaked).
             tracing::error!(errors = %errors, "upstream returned GraphQL errors");
@@ -335,12 +408,7 @@ impl UnraidClient {
         T: serde::de::DeserializeOwned + 'static,
         V: serde::Serialize,
     {
-        let data = self.send_graphql(serde_json::to_value(&op)?).await?;
-        serde_json::from_value(data).map_err(|e| {
-            tracing::error!(error = %e, "upstream response did not match the typed schema");
-            UpstreamError::Other("upstream response shape did not match the schema".to_string())
-                .into()
-        })
+        typed(self.send_graphql(serde_json::to_value(&op)?).await?)
     }
 
     /// Typed-client spike: `flash` via cynic instead of a hand-written string.
@@ -1044,28 +1112,36 @@ impl UnraidClient {
     pub async fn parity_check_start(&self, correct: bool) -> Result<Value> {
         use crate::gql_typed::{ParityCheckStartMutation, ParityCheckStartVars};
         use cynic::MutationBuilder;
-        self.run_typed(ParityCheckStartMutation::build(ParityCheckStartVars {
-            correct,
-        }))
-        .await
+        let result = self
+            .run_typed(ParityCheckStartMutation::build(ParityCheckStartVars {
+                correct,
+            }))
+            .await;
+        parity_command("start", result)
     }
 
     pub async fn parity_check_pause(&self) -> Result<Value> {
         use cynic::MutationBuilder;
-        self.run_typed(crate::gql_typed::ParityCheckPauseMutation::build(()))
-            .await
+        let result = self
+            .run_typed(crate::gql_typed::ParityCheckPauseMutation::build(()))
+            .await;
+        parity_command("pause", result)
     }
 
     pub async fn parity_check_resume(&self) -> Result<Value> {
         use cynic::MutationBuilder;
-        self.run_typed(crate::gql_typed::ParityCheckResumeMutation::build(()))
-            .await
+        let result = self
+            .run_typed(crate::gql_typed::ParityCheckResumeMutation::build(()))
+            .await;
+        parity_command("resume", result)
     }
 
     pub async fn parity_check_cancel(&self) -> Result<Value> {
         use cynic::MutationBuilder;
-        self.run_typed(crate::gql_typed::ParityCheckCancelMutation::build(()))
-            .await
+        let result = self
+            .run_typed(crate::gql_typed::ParityCheckCancelMutation::build(()))
+            .await;
+        parity_command("cancel", result)
     }
 
     pub async fn api_key_create(
@@ -1695,8 +1771,12 @@ impl UnraidClient {
 
     pub async fn info(&self) -> Result<Value> {
         use cynic::QueryBuilder;
-        self.run_typed(crate::gql_typed::InfoReadQuery::build(()))
-            .await
+        // Unraid reports an unreadable memory speed (common inside a VM) as an
+        // error on that one field; the rest of the answer is still good.
+        let query = serde_json::to_value(crate::gql_typed::InfoReadQuery::build(()))?;
+        let data = self.send_graphql_with(query, true).await?;
+        let info: crate::gql_typed::InfoReadQuery = typed(data)?;
+        Ok(serde_json::to_value(info)?)
     }
 
     pub async fn shares(&self) -> Result<Value> {
@@ -1770,8 +1850,10 @@ impl UnraidClient {
 
     pub async fn parity_history(&self) -> Result<Value> {
         use cynic::QueryBuilder;
-        self.run_typed(crate::gql_typed::ParityHistoryQuery::build(()))
-            .await
+        let result = self
+            .run_typed(crate::gql_typed::ParityHistoryQuery::build(()))
+            .await;
+        or_no_parity_history(result, json!({ "parityHistory": [] }))
     }
 
     pub async fn vars(&self) -> Result<Value> {

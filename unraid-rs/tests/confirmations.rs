@@ -149,11 +149,13 @@ async fn no_destructive_action_reaches_unraid_before_approval() {
         "unraid_plugins_install_language",
         "unraid_plugins_install_plugin",
         "update_api_settings",
+        "update_server_identity",
         "update_settings",
         "update_ssh_settings",
         "update_system_time",
         "vm_force_stop",
         "vm_reset",
+        "vm_stop",
     ]);
     assert_eq!(asked, expected);
 }
@@ -300,4 +302,27 @@ async fn updating_a_key_sends_only_what_the_form_shows() {
         body["variables"]["input"],
         json!({"id": "abc123:key-001", "roles": ["GUEST"]})
     );
+}
+
+/// An explicit `null` makes Unraid fail a rename, and clears the thresholds that
+/// a temperature update left out.
+#[tokio::test]
+async fn left_out_options_are_not_sent_as_null() {
+    let server = upstream().await;
+    let state = state_with_upstream(&server.uri());
+    for (arguments, expected) in [
+        (
+            json!({"action": "update_server_identity", "name": "tower"}),
+            json!({"name": "tower"}),
+        ),
+        (
+            json!({"action": "update_temperature_config", "input": {"thresholds": {"cpu_warning": 71}}}),
+            json!({"input": {"thresholds": {"cpu_warning": 71}}}),
+        ),
+    ] {
+        execute_tool(&state, "unraid", arguments).await.unwrap();
+        let request = server.received_requests().await.unwrap().pop().unwrap();
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(body["variables"], expected);
+    }
 }
