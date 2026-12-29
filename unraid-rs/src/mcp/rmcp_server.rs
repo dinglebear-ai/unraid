@@ -129,6 +129,7 @@ impl ServerHandler for UnraidRmcpServer {
         };
         match require_destructive_confirmation(
             &self.confirmations,
+            &self.state,
             &context,
             guarded_call,
             request.request_state.as_deref(),

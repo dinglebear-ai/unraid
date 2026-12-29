@@ -549,7 +549,8 @@ async fn confirmed_destructive_write_over_http_dispatches_once() {
     let counters = state.counters.clone();
     let app = router(state);
     let handle = ask_to_reset_vm_1(&app).await;
-    assert_eq!(counters.snapshot().upstream_calls, 0);
+    // The form looks up the VM's name; nothing else may reach Unraid.
+    assert_eq!(counters.snapshot().upstream_calls, 1);
 
     let retry = retry_with(&handle, accepted());
     let done = post_modern_vm_reset(app.clone(), form_elicitation(), "vm-1", retry.clone()).await;
@@ -557,7 +558,7 @@ async fn confirmed_destructive_write_over_http_dispatches_once() {
         done.to_string().contains("upstream unreachable"),
         "an approved call must reach dispatch and fail only at the stub upstream; got: {done}"
     );
-    assert_eq!(counters.snapshot().upstream_calls, 1);
+    assert_eq!(counters.snapshot().upstream_calls, 2);
 
     let replay = post_modern_vm_reset(app, form_elicitation(), "vm-1", retry).await;
     assert!(
@@ -566,7 +567,7 @@ async fn confirmed_destructive_write_over_http_dispatches_once() {
             .is_some_and(|message| message.contains("requestState")),
         "a replayed approval must be rejected; got: {replay}"
     );
-    assert_eq!(counters.snapshot().upstream_calls, 1);
+    assert_eq!(counters.snapshot().upstream_calls, 2);
 }
 
 #[tokio::test]
@@ -599,7 +600,8 @@ async fn declined_or_altered_destructive_write_over_http_never_dispatches() {
             .is_some_and(|message| message.contains("different call")),
         "approval for vm-1 must not reset vm-2; got: {altered}"
     );
-    assert_eq!(counters.snapshot().upstream_calls, 0);
+    // Two forms, so two name lookups and nothing else.
+    assert_eq!(counters.snapshot().upstream_calls, 2);
 }
 
 #[tokio::test]

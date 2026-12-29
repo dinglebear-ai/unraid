@@ -1,7 +1,10 @@
 use anyhow::Result;
 use serde_json::Value;
 
-use crate::graphql::UnraidClient;
+use crate::{
+    api_key_secrets::{ApiKeyCreator, NewApiKey},
+    graphql::UnraidClient,
+};
 
 /// Thin, intentional typed seam between the CLI / MCP front-ends and
 /// [`UnraidClient`]. Each method is a verbatim pass-through to the client by
@@ -9,6 +12,7 @@ use crate::graphql::UnraidClient;
 ///
 /// Where the actual work lives:
 /// - data retrieval (GraphQL queries) → `graphql.rs`
+/// - withholding API key secrets → `api_key_secrets.rs`
 /// - pagination, argument validation, action dispatch → `mcp/tools.rs`
 ///
 /// Keeping this seam lets both front-ends share one typed `Service` surface
@@ -16,11 +20,15 @@ use crate::graphql::UnraidClient;
 #[derive(Clone)]
 pub struct UnraidService {
     client: UnraidClient,
+    api_key_creator: ApiKeyCreator,
 }
 
 impl UnraidService {
     pub fn new(client: UnraidClient) -> Self {
-        Self { client }
+        Self {
+            client,
+            api_key_creator: ApiKeyCreator::default(),
+        }
     }
 
     /// Expose raw HTTP client fields for health probing (url, api_key).
@@ -38,6 +46,11 @@ impl UnraidService {
 
     pub async fn docker(&self) -> Result<Value> {
         self.client.docker().await
+    }
+
+    /// IDs and names of the folders and containers on Unraid's Docker page.
+    pub async fn docker_organizer_names(&self) -> Result<Value> {
+        self.client.docker_organizer_names().await
     }
 
     pub async fn docker_logs(&self, id: &str, tail: Option<i64>) -> Result<Value> {
@@ -485,6 +498,7 @@ impl UnraidService {
     pub async fn parity_check_cancel(&self) -> Result<Value> {
         self.client.parity_check_cancel().await
     }
+    /// Create an API key. Only a new key comes back with its secret.
     pub async fn api_key_create(
         &self,
         name: &str,
@@ -493,9 +507,14 @@ impl UnraidService {
         permissions: &Value,
         overwrite: Option<bool>,
     ) -> Result<Value> {
-        self.client
-            .api_key_create(name, description, roles, permissions, overwrite)
-            .await
+        let key = NewApiKey {
+            name,
+            description,
+            roles,
+            permissions,
+            overwrite,
+        };
+        self.api_key_creator.create(&self.client, key).await
     }
     pub async fn api_key_add_role(&self, api_key_id: &str, role: &str) -> Result<Value> {
         self.client.api_key_add_role(api_key_id, role).await

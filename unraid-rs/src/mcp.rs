@@ -6,6 +6,7 @@ use crate::{app::UnraidService, config::McpConfig, observability::Counters};
 
 mod action_params;
 mod confirmation_details;
+mod confirmation_names;
 mod elicitation;
 pub(crate) mod host_filter;
 mod prompts;

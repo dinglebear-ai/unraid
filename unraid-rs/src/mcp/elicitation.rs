@@ -11,24 +11,31 @@ use rmcp::{
         ElicitationSchema, InputRequest, InputRequests, InputRequiredResult, InputResponses,
         ProtocolVersion,
     },
-    service::{ElicitationError, RequestContext},
+    service::{ElicitationError, ElicitationMode, RequestContext},
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::confirmation_details::confirmation_details;
+use super::{
+    AppState, confirmation_details::confirmation_details, confirmation_names::confirmation_names,
+};
 
-/// Destructive actions shared with the Python implementation's elicitation policy.
+/// Actions that need the user's explicit approval.
 ///
 /// This is deliberately narrower than the write-scoped action set. Ordinary state
 /// changes remain directly callable; only actions with destructive or
 /// security-boundary impact require an MCP elicitation round trip.
 pub(super) const DESTRUCTIVE_ACTIONS: &[&str] = &[
+    "add_plugin",
+    "api_key_add_role",
+    "api_key_create",
     "api_key_delete",
+    "api_key_update",
     "array_clear_array_disk_statistics",
     "array_remove_disk_from_array",
     "array_set_state",
+    "array_unmount_array_disk",
     "configure_ups",
     "connect_sign_in",
     "connect_sign_out",
@@ -46,6 +53,7 @@ pub(super) const DESTRUCTIVE_ACTIONS: &[&str] = &[
     "unraid_plugins_install_language",
     "unraid_plugins_install_plugin",
     "update_api_settings",
+    "update_settings",
     "update_ssh_settings",
     "update_system_time",
     "vm_force_stop",
@@ -105,10 +113,39 @@ pub(super) fn destructive_action_description(action: &str, args: &Value) -> Opti
         }
         "array_set_state" => return None,
         "array_remove_disk_from_array" => {
-            "Remove a disk from the array. The array must be stopped first.".to_string()
+            "Remove a disk from the array. Unraid removes whatever disk is in the given slot, whichever ID is sent. The array must be stopped first."
+                .to_string()
         }
         "array_clear_array_disk_statistics" => {
             "Clear all I/O statistics for a disk. This cannot be undone.".to_string()
+        }
+        "add_plugin" => {
+            "Install Unraid API plugins. Their code runs on the server with the API's full access."
+                .to_string()
+        }
+        "api_key_add_role" => {
+            "Give an API key another role. Every client using that key gains the access.".to_string()
+        }
+        "api_key_create" => {
+            let overwrite = args.get("overwrite").and_then(Value::as_bool);
+            format!(
+                "Create an Unraid API key with the roles and permissions below. The key's secret is returned once, to the client that asked.{}",
+                if overwrite.unwrap_or(false) {
+                    " If a key with this name exists, its access is replaced instead."
+                } else {
+                    " If a key with this name exists, nothing is created or changed."
+                }
+            )
+        }
+        "api_key_update" => {
+            "Change an API key. New roles and permissions apply at once to every client using it."
+                .to_string()
+        }
+        "array_unmount_array_disk" => {
+            "Unmount an array disk. Apps and shares using its files lose access to them.".to_string()
+        }
+        "update_settings" => {
+            "Change Unraid API settings, which can include sign-in and remote access.".to_string()
         }
         "api_key_delete" => {
             "Delete the selected API key(s). Clients using them will immediately lose access."
@@ -348,18 +385,20 @@ impl PendingConfirmations {
         })
     }
 
-    /// Run the multi round-trip confirmation used from protocol `2026-07-28` on.
-    fn confirm(
+    /// Settle the answer that came with a call, if it came with one. `None` means
+    /// the form still has to be shown.
+    fn settle(
         &self,
         call: GuardedCall<'_>,
-        description: &str,
         capabilities: Option<&ClientCapabilities>,
         request_state: Option<&str>,
         input_responses: Option<&InputResponses>,
         now: Instant,
-    ) -> Result<Confirmation, ErrorData> {
+    ) -> Result<Option<Confirmation>, ErrorData> {
         if !supports_form_elicitation(capabilities) {
-            return Ok(Confirmation::Refused(unsupported_message(call.action)));
+            return Ok(Some(Confirmation::Refused(unsupported_message(
+                call.action,
+            ))));
         }
         match (request_state, input_responses) {
             (None, Some(_)) => {
@@ -381,13 +420,22 @@ impl PendingConfirmations {
                             "destructive action approved via MCP elicitation"
                         );
                     }
-                    return Ok(answer);
+                    return Ok(Some(answer));
                 }
                 // Not answered, or answered too late to trust: ask again.
             }
             (None, None) => {}
         }
+        Ok(None)
+    }
 
+    /// Show the form through the multi round trip used from protocol `2026-07-28` on.
+    fn ask(
+        &self,
+        call: GuardedCall<'_>,
+        description: &str,
+        now: Instant,
+    ) -> Result<Confirmation, ErrorData> {
         let requested_schema =
             ElicitationSchema::from_type::<DestructiveConfirmation>().map_err(|error| {
                 ErrorData::internal_error(format!("confirmation schema error: {error}"), None)
@@ -504,6 +552,7 @@ fn unsupported_legacy_message(action: &str) -> String {
 /// elicitation request, which needs a connection that stays open (stdio).
 pub(super) async fn require_destructive_confirmation(
     pending: &PendingConfirmations,
+    state: &AppState,
     context: &RequestContext<RoleServer>,
     call: GuardedCall<'_>,
     request_state: Option<&str>,
@@ -513,24 +562,40 @@ pub(super) async fn require_destructive_confirmation(
         return Ok(Confirmation::Proceed);
     };
     let details = confirmation_details(call.action, call.arguments)?;
-    let description = if details.is_empty() {
-        description
-    } else {
-        format!("{description}\n\nIt will run with:{details}")
-    };
 
     let multi_round_trip = context
         .protocol_version()
         .is_some_and(|version| version >= ProtocolVersion::V_2026_07_28);
     if multi_round_trip {
-        return pending.confirm(
+        let settled = pending.settle(
             call,
-            &description,
             context.client_capabilities().as_ref(),
             request_state,
             input_responses,
             Instant::now(),
-        );
+        )?;
+        if let Some(outcome) = settled {
+            return Ok(outcome);
+        }
+    } else if !context
+        .peer
+        .supported_elicitation_modes()
+        .contains(&ElicitationMode::Form)
+    {
+        return Ok(Confirmation::Refused(unsupported_legacy_message(
+            call.action,
+        )));
+    }
+
+    let names = confirmation_names(state, call.action, call.arguments).await;
+    let mut description = description;
+    for (heading, lines) in [("It affects:", names), ("It will run with:", details)] {
+        if !lines.is_empty() {
+            description.push_str(&format!("\n\n{heading}{lines}"));
+        }
+    }
+    if multi_round_trip {
+        return pending.ask(call, &description, Instant::now());
     }
     Ok(elicit_from_peer(&context.peer, call.action, &description).await)
 }
@@ -596,7 +661,7 @@ mod tests {
     fn ordinary_mutations_do_not_elicit() {
         assert!(destructive_action_description("vm_stop", &json!({"id": "vm-1"})).is_none());
         assert!(destructive_action_description("docker_restart", &json!({"id": "c-1"})).is_none());
-        assert!(destructive_action_description("api_key_update", &json!({})).is_none());
+        assert!(destructive_action_description("api_key_remove_role", &json!({})).is_none());
     }
 
     #[test]
@@ -635,6 +700,23 @@ mod tests {
 
     fn accept() -> InputResponses {
         answer(json!({"action": "accept", "content": {"confirmed": true}}))
+    }
+
+    impl PendingConfirmations {
+        fn confirm(
+            &self,
+            call: GuardedCall<'_>,
+            description: &str,
+            capabilities: Option<&ClientCapabilities>,
+            request_state: Option<&str>,
+            input_responses: Option<&InputResponses>,
+            now: Instant,
+        ) -> Result<Confirmation, ErrorData> {
+            match self.settle(call, capabilities, request_state, input_responses, now)? {
+                Some(outcome) => Ok(outcome),
+                None => self.ask(call, description, now),
+            }
+        }
     }
 
     fn ask(pending: &PendingConfirmations, call: GuardedCall<'_>, now: Instant) -> String {

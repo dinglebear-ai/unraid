@@ -1599,6 +1599,12 @@ impl UnraidClient {
             .await
     }
 
+    pub async fn docker_organizer_names(&self) -> Result<Value> {
+        use cynic::QueryBuilder;
+        self.run_typed(crate::gql_typed::DockerOrganizerNamesQuery::build(()))
+            .await
+    }
+
     pub async fn docker_logs(&self, container_id: &str, tail: Option<i64>) -> Result<Value> {
         use crate::gql_typed::{DockerLogsReadQuery, DockerLogsVars, PrefixedID};
         use cynic::QueryBuilder;

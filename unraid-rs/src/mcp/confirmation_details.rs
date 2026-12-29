@@ -12,8 +12,11 @@ use super::{action_params::required_parameter_names, schemas::legacy_tool_defini
 /// Longest argument list a form may carry. Longer calls are rejected, because a
 /// shortened list could hide the part that matters.
 const MAX_DETAILS_CHARS: usize = 4_000;
+/// Longest list a person can be expected to check.
+const MAX_LIST_ITEMS: usize = 50;
 const HIDDEN_VALUE: &str = "(hidden, a secret was provided)";
-const SECRET_KEY_PARTS: &[&str] = &[
+/// Endings, not substrings: `tokenEndpoint` or `api_key_id` must stay visible.
+const SECRET_KEY_ENDINGS: &[&str] = &[
     "password",
     "passphrase",
     "keyfile",
@@ -45,6 +48,24 @@ pub(super) fn confirmation_details(action: &str, arguments: &Value) -> Result<St
         }
     }
 
+    for (name, items) in arguments
+        .iter()
+        .filter_map(|(name, value)| Some((name, value.as_array()?)))
+    {
+        let repeated = items
+            .iter()
+            .enumerate()
+            .any(|(index, item)| items[..index].contains(item));
+        if items.len() > MAX_LIST_ITEMS || repeated {
+            return Err(ErrorData::invalid_params(
+                format!(
+                    "\"{name}\" must list at most {MAX_LIST_ITEMS} different values for action={action}, so that each one can be shown."
+                ),
+                None,
+            ));
+        }
+    }
+
     let mut details = String::new();
     for (name, value) in arguments.iter().filter(|(name, _)| *name != "action") {
         let Some(schema) = properties.get(name) else {
@@ -57,7 +78,8 @@ pub(super) fn confirmation_details(action: &str, arguments: &Value) -> Result<St
             ));
         };
         if !value.is_null() {
-            check_type(action, name, schema, value)?;
+            let required = required_parameter_names(action).contains(&name.as_str());
+            check_type(action, name, schema, value, required)?;
         }
         details.push_str(&format!("\n- {name}: {}", shown_value(name, value)));
     }
@@ -72,30 +94,50 @@ pub(super) fn confirmation_details(action: &str, arguments: &Value) -> Result<St
     Ok(details)
 }
 
-fn check_type(action: &str, name: &str, schema: &Value, value: &Value) -> Result<(), ErrorData> {
+fn check_type(
+    action: &str,
+    name: &str,
+    schema: &Value,
+    value: &Value,
+    required: bool,
+) -> Result<(), ErrorData> {
     let expected = schema.get("type").and_then(Value::as_str);
+    let objects = schema.pointer("/items/type").and_then(Value::as_str) == Some("object");
+    // An empty optional value clears a setting. An empty required one is a mistake.
     let valid = match expected {
-        Some("string") => value.as_str().is_some_and(|text| !text.is_empty()),
+        Some("string") => value
+            .as_str()
+            .is_some_and(|text| !(required && text.is_empty())),
         Some("boolean") => value.is_boolean(),
         // The Unraid API takes 32-bit integers.
         Some("integer") => value
             .as_i64()
             .is_some_and(|number| i32::try_from(number).is_ok()),
         Some("object") => value.is_object(),
-        Some("array") => value
-            .as_array()
-            .is_some_and(|items| !items.is_empty() && items.iter().all(Value::is_string)),
+        Some("array") => value.as_array().is_some_and(|items| {
+            !(required && items.is_empty())
+                && items.iter().all(|item| {
+                    if objects {
+                        item.is_object()
+                    } else {
+                        item.is_string()
+                    }
+                })
+        }),
         _ => false,
     };
     if valid {
         return Ok(());
     }
     let expected = match expected {
-        Some("string") => "a non-empty string",
+        Some("string") if required => "a non-empty string",
+        Some("string") => "a string",
         Some("boolean") => "true or false",
         Some("integer") => "a 32-bit integer",
         Some("object") => "an object",
-        Some("array") => "a non-empty array of strings",
+        Some("array") if objects => "an array of objects",
+        Some("array") if required => "a non-empty array of strings",
+        Some("array") => "an array of strings",
         _ => "a supported value",
     };
     Err(ErrorData::invalid_params(
@@ -110,7 +152,19 @@ fn shown_value(name: &str, value: &Value) -> String {
 
 fn hide_secrets(name: &str, value: &Value) -> Value {
     let key = name.to_lowercase().replace(['_', '-'], "");
-    if !value.is_null() && SECRET_KEY_PARTS.iter().any(|part| key.contains(part)) {
+    // An empty value clears a secret, so it has to be visible.
+    let given = match value {
+        Value::Null | Value::Bool(_) => false,
+        Value::String(text) => !text.is_empty(),
+        Value::Number(_) => true,
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(map) => !map.is_empty(),
+    };
+    if given
+        && SECRET_KEY_ENDINGS
+            .iter()
+            .any(|ending| key.ends_with(ending))
+    {
         return Value::from(HIDDEN_VALUE);
     }
     match value {
@@ -126,7 +180,7 @@ fn hide_secrets(name: &str, value: &Value) -> Value {
 
 /// JSON on one line, with characters escaped that would be invisible or would
 /// reorder the text around them.
-fn visible_json(value: &Value) -> String {
+pub(super) fn visible_json(value: &Value) -> String {
     let mut shown = String::new();
     for character in value.to_string().chars() {
         if is_deceptive(character) {
@@ -174,6 +228,7 @@ mod tests {
             "integer" => json!(variant + 1),
             "object" => json!({"field": format!("value-{variant}")}),
             "array" => json!([format!("value-{variant}")]),
+            "objects" => json!([{"field": format!("value-{variant}")}]),
             other => panic!("no sample for type {other}"),
         }
     }
@@ -187,7 +242,10 @@ mod tests {
                 .iter()
                 .find(|(candidate, _)| candidate == action)
                 .map_or(&[][..], |(_, names)| *names);
-            let kind = |name: &str| properties[name]["type"].as_str().unwrap().to_owned();
+            let kind = |name: &str| match properties[name].pointer("/items/type") {
+                Some(items) if items == "object" => "objects".to_owned(),
+                _ => properties[name]["type"].as_str().unwrap().to_owned(),
+            };
             let mut arguments = json!({"action": action});
             for name in names {
                 arguments[*name] = sample(&kind(name), 0);
@@ -219,6 +277,38 @@ mod tests {
     }
 
     #[test]
+    fn only_secrets_are_hidden() {
+        let shown = confirmation_details(
+            "update_settings",
+            &json!({"input": {"sso": {"tokenEndpoint": "https://idp.example", "clientSecret": "s3cret"}}}),
+        )
+        .unwrap();
+        assert!(shown.contains("https://idp.example") && !shown.contains("s3cret"));
+        let shown = confirmation_details(
+            "update_settings",
+            &json!({"input": {"clientSecret": "", "requireToken": false}}),
+        )
+        .unwrap();
+        assert!(!shown.contains(HIDDEN_VALUE), "{shown}");
+        let shown = confirmation_details(
+            "api_key_add_role",
+            &json!({"api_key_id": "srv:key-1", "role": "ADMIN"}),
+        )
+        .unwrap();
+        assert!(shown.contains("srv:key-1"));
+    }
+
+    #[test]
+    fn an_empty_optional_value_is_allowed_because_it_clears_a_setting() {
+        let shown = confirmation_details(
+            "api_key_update",
+            &json!({"id": "srv:key-1", "description": "", "roles": []}),
+        )
+        .unwrap();
+        assert!(shown.contains("roles: []"));
+    }
+
+    #[test]
     fn calls_that_cannot_be_shown_as_they_run_are_rejected() {
         for (arguments, reason) in [
             (json!({"action": "vm_reset"}), "\"id\" is required"),
@@ -239,6 +329,14 @@ mod tests {
             (
                 json!({"action": "api_key_delete", "ids": ["a", 7]}),
                 "array of strings",
+            ),
+            (
+                json!({"action": "api_key_delete", "ids": ["a", "b", "a"]}),
+                "different values",
+            ),
+            (
+                json!({"action": "api_key_delete", "ids": (0..=MAX_LIST_ITEMS).map(|id| id.to_string()).collect::<Vec<_>>()}),
+                "at most 50",
             ),
             (
                 json!({"action": "vm_reset", "id": "x".repeat(MAX_DETAILS_CHARS)}),

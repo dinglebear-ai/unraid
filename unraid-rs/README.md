@@ -402,8 +402,11 @@ OAuth clients receive the scopes granted by the authorization flow. Hosted clien
 
 - Unraid API keys are loaded from config/env only.
 - MCP callers select actions and arguments, not upstream credentials.
+- Listing, reading, or updating Unraid API keys never returns their secrets. Creating
+  a key asks for confirmation and returns the new key's secret once.
 - Destructive actions ask the user to confirm through MCP form elicitation before
-  dispatch. The form lists every argument that will be sent, with secrets hidden.
+  dispatch. The form names the container, VM, disk, or API key an ID
+  points at, and lists every argument that will be sent, with secrets hidden.
   A decline, cancellation, malformed response, or client without elicitation
   support stops the operation before the GraphQL request is sent.
 - Over HTTP, confirmation needs a client on MCP protocol `2026-07-28` or later that
