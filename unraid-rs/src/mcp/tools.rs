@@ -10,8 +10,9 @@ use crate::token_limit::truncate_if_needed;
 use self::arg_helpers::{i64_arg, string_arg, string_array_arg, usize_arg};
 use self::paginate::paginate_array;
 use super::AppState;
+use super::host_actions::{self, is_host_action, usable_action_names};
 use super::schemas::{ACTIONS, Scope};
-use super::tool_filter::{action_is_enabled, enabled_action_names, ensure_tool_call_enabled};
+use super::tool_filter::{action_is_enabled, ensure_tool_call_enabled};
 
 /// Typed outcome of a tool dispatch, used to *route* failures at the MCP protocol
 /// boundary without matching on message prose.
@@ -39,6 +40,9 @@ pub(crate) enum ToolError {
     /// Any other upstream-side failure. In-band tool error.
     #[error("{0}")]
     Upstream(String),
+    /// The host helper refused or couldn't be reached. In-band tool error.
+    #[error("{0}")]
+    Host(String),
     /// Internal/unexpected error (e.g. serialization). In-band tool error.
     #[error("{0}")]
     Internal(#[from] anyhow::Error),
@@ -163,7 +167,7 @@ async fn dispatch(state: &AppState, args: Value) -> Result<Value, ToolError> {
     let action = match string_arg(&args, "action") {
         Some(a) => a,
         None => {
-            let enabled = enabled_action_names(&state.config.tools);
+            let enabled = usable_action_names(state).await;
             let valid = enabled.join(", ");
             let example = enabled
                 .iter()
@@ -1144,11 +1148,14 @@ async fn dispatch_action(state: &AppState, action: &str, args: &Value) -> Result
                     "pid": std::process::id(),
                 },
                 "counters": snap,
+                "host_helper": host_actions::status(state.service.host()).await,
             }))
         }
 
+        host if is_host_action(host) => host_actions::run(state.service.host(), host, args).await,
+
         "help" => {
-            let enabled_actions = enabled_action_names(&state.config.tools);
+            let enabled_actions = usable_action_names(state).await;
             Ok(json!({
                 "help": enabled_help_text(&enabled_actions),
                 "enabled_actions": enabled_actions,
@@ -1156,7 +1163,7 @@ async fn dispatch_action(state: &AppState, action: &str, args: &Value) -> Result
         }
 
         other => {
-            let valid = enabled_action_names(&state.config.tools).join(", ");
+            let valid = usable_action_names(state).await.join(", ");
             let help_hint =
                 enabled_action_hint(state, "help", "\nSee: action=help for full documentation.");
             Err(ToolError::InvalidParams(format!(

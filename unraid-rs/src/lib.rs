@@ -8,6 +8,7 @@ pub mod graphql;
 
 /// Typed GraphQL operations (cynic) — spike for compile-time query checking.
 mod gql_typed;
+pub mod host;
 pub mod logging;
 pub mod mcp;
 
@@ -149,6 +150,7 @@ pub mod testing {
             skip_tls_verify: true,
             ca_bundle: None,
             timeout_secs,
+            ..UnraidConfig::default()
         })
         .expect("stub client should build");
         AppState {

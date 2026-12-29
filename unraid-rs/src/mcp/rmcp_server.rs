@@ -24,10 +24,11 @@ use super::{
     elicitation::{
         Confirmation, GuardedCall, PendingConfirmations, require_destructive_confirmation,
     },
+    host_actions::{HOST_SCOPE, state_for, usable_action_names},
     host_filter::{allowed_hosts, allowed_origins},
     prompts,
     schemas::{ACTIONS, atomic_action_from_tool_name, projected_tool_definitions},
-    tool_filter::{enabled_action_names, ensure_tool_call_enabled, tool_is_enabled},
+    tool_filter::{ensure_tool_call_enabled, tool_is_enabled},
     tools::{execute_tool, serialize_response},
 };
 
@@ -56,8 +57,8 @@ impl ServerHandler for UnraidRmcpServer {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        require_auth_context(&self.state, &context)?;
-        let action_names = enabled_action_names(&self.state.config.tools);
+        let auth = require_auth_context(&self.state, &context)?;
+        let action_names = usable_action_names(&state_for(&self.state, auth)).await;
         let tools = rmcp_tool_definitions(&action_names, self.state.config.projection)?;
         tracing::info!(tool_count = tools.len(), "MCP tools listed");
         Ok(ListToolsResult {
@@ -174,7 +175,7 @@ impl ServerHandler for UnraidRmcpServer {
 
         // All errors become agent-readable CallToolResult::error — never Err(ErrorData).
         // This keeps the MCP session alive even when the upstream Unraid API is down.
-        match execute_tool(&self.state, "unraid", arguments).await {
+        match execute_tool(&state_for(&self.state, auth), "unraid", arguments).await {
             Ok(result) => {
                 let elapsed = started.elapsed().as_millis();
                 tracing::info!(tool = %tool_name, elapsed_ms = elapsed, "MCP tool execution completed");
@@ -233,7 +234,7 @@ impl ServerHandler for UnraidRmcpServer {
         request: ReadResourceRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
-        require_auth_context(&self.state, &context)?;
+        let auth = require_auth_context(&self.state, &context)?;
         if request.uri != SCHEMA_RESOURCE_URI {
             return Err(ErrorData::invalid_params(
                 format!("unknown resource: {}", request.uri),
@@ -246,7 +247,7 @@ impl ServerHandler for UnraidRmcpServer {
                 None,
             ));
         }
-        let action_names = enabled_action_names(&self.state.config.tools);
+        let action_names = usable_action_names(&state_for(&self.state, auth)).await;
         let schema = projected_tool_definitions(&action_names, self.state.config.projection);
         let text = serde_json::to_string_pretty(&schema)
             .map_err(|e| ErrorData::internal_error(format!("serialization error: {e}"), None))?;
@@ -263,8 +264,8 @@ impl ServerHandler for UnraidRmcpServer {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListPromptsResult, ErrorData> {
-        require_auth_context(&self.state, &context)?;
-        let action_names = enabled_action_names(&self.state.config.tools);
+        let auth = require_auth_context(&self.state, &context)?;
+        let action_names = usable_action_names(&state_for(&self.state, auth)).await;
         Ok(prompts::list_prompts_for_projection(
             &action_names,
             self.state.config.projection,
@@ -276,14 +277,14 @@ impl ServerHandler for UnraidRmcpServer {
         request: GetPromptRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<GetPromptResponse, ErrorData> {
-        require_auth_context(&self.state, &context)?;
+        let auth = require_auth_context(&self.state, &context)?;
         if !tool_is_enabled(&self.state.config.tools) {
             return Err(ErrorData::invalid_request(
                 "unraid MCP tool is disabled by server policy",
                 None,
             ));
         }
-        let action_names = enabled_action_names(&self.state.config.tools);
+        let action_names = usable_action_names(&state_for(&self.state, auth)).await;
         prompts::get_prompt_for_projection(request, &action_names, self.state.config.projection)
             .map(Into::into)
             .map_err(|e| ErrorData::invalid_params(e.to_string(), None))
@@ -477,6 +478,7 @@ fn check_scope(auth: &AuthContext, required_scope: &str, action: &str) -> Result
 /// [`ACTIONS`] list in `schemas.rs`:
 /// - a read-only action (every action except `help`) requires [`READ_SCOPE`];
 /// - `help` (the one non-read-only spec) requires no scope;
+/// - a host helper action requires [`HOST_SCOPE`], which no other scope implies;
 /// - any action not in the canonical list falls through to [`DENY_SCOPE`],
 ///   which no caller can hold, so an unmapped action is unreachable.
 fn required_scope_for(action: &str) -> Option<&'static str> {
@@ -486,6 +488,7 @@ fn required_scope_for(action: &str) -> Option<&'static str> {
             Scope::None => None,               // `help`
             Scope::Read => Some(READ_SCOPE),   // query actions + `status`
             Scope::Write => Some(WRITE_SCOPE), // mutating actions
+            Scope::Host => Some(HOST_SCOPE),   // host helper actions
         },
         None => Some(DENY_SCOPE),
     }
@@ -507,6 +510,7 @@ mod tests {
                 Scope::None => None,
                 Scope::Read => Some(READ_SCOPE),
                 Scope::Write => Some(WRITE_SCOPE),
+                Scope::Host => Some(HOST_SCOPE),
             };
             assert_eq!(got, want, "{} scope mapping", spec.name);
         }

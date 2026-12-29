@@ -1,5 +1,8 @@
 #!/bin/bash
-# emhttp event: array is up. Start the MCP server if the service is enabled.
+# emhttp event: array is up. Start the host helper if its switch is on, then the
+# MCP server if the service is enabled.
+/etc/rc.d/rc.unraid-mcp-helper start
+
 CFG="/boot/config/plugins/unraid-mcp/unraid-mcp.cfg"
 # shellcheck source=/dev/null
 [ -f "$CFG" ] && source "$CFG"

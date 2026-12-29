@@ -66,6 +66,7 @@ required=(
   usr/local/emhttp/plugins/unraid-mcp/UnraidMCPDashboard.page
   usr/local/emhttp/plugins/unraid-mcp/include/config.php
   usr/local/emhttp/plugins/unraid-mcp/scripts/rc.unraid-mcp
+  usr/local/emhttp/plugins/unraid-mcp/scripts/rc.unraid-mcp-helper
   usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-env.sh
   usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-paths.sh
   usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-update.sh
@@ -81,11 +82,11 @@ required=(
 for path in "${required[@]}"; do
   grep -Fxq "$path" "$list" || { echo "package missing required member: $path" >&2; exit 1; }
 done
-for path in usr/local/emhttp/plugins/unraid-mcp/scripts/rc.unraid-mcp usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-env.sh usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-paths.sh usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-update.sh usr/local/emhttp/plugins/unraid-mcp/event/disks_mounted usr/local/emhttp/plugins/unraid-mcp/event/unmounting_disks usr/local/emhttp/plugins/unraid-mcp/nchan/unraid_mcp usr/local/unraid-mcp/bin/runraid; do
+for path in usr/local/emhttp/plugins/unraid-mcp/scripts/rc.unraid-mcp usr/local/emhttp/plugins/unraid-mcp/scripts/rc.unraid-mcp-helper usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-env.sh usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-paths.sh usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-update.sh usr/local/emhttp/plugins/unraid-mcp/event/disks_mounted usr/local/emhttp/plugins/unraid-mcp/event/unmounting_disks usr/local/emhttp/plugins/unraid-mcp/nchan/unraid_mcp usr/local/unraid-mcp/bin/runraid; do
   [[ -x "$tree/$path" ]] || { echo "required package executable lacks execute mode: $path" >&2; exit 1; }
 done
 
-if find "$tree" -type f \( -name .env -o -name unraid-mcp.cfg \) -print -quit | grep -q .; then
+if find "$tree" -type f \( -name .env -o -name unraid-mcp.cfg -o -name host-helper.cfg \) -print -quit | grep -q .; then
   echo "package must not contain persisted Unraid MCP configuration or secrets" >&2
   exit 1
 fi

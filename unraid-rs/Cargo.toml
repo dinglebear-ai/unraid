@@ -70,6 +70,9 @@ tokio = { version = "1", features = [
   "macros",
   "net",
   "signal",
+  "io-util",
+  "sync",
+  "time",
 ] }
 
 # HTTP / MCP transport
@@ -130,6 +133,11 @@ dotenvy = "0.15.7"
 # (src/mock.rs) to classify a query by its real root field. Optional: pulled in
 # only with the `test-support` feature, never in a release build.
 graphql-parser = { version = "0.4", optional = true }
+
+# Safe wrappers for the system calls the host helper needs: openat2, so a scan
+# can't follow a link or leave a disk, and the current user.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1.1", features = ["fs", "process"] }
 
 [build-dependencies]
 # Registers the vendored Unraid SDL so cynic can type-check queries at compile time.

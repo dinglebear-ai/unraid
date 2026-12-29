@@ -25,6 +25,8 @@ const CFG_DIR = '/boot/config/plugins/unraid-mcp';
 const ENV_FILE = CFG_DIR . '/.env';
 const CFG_FILE = CFG_DIR . '/unraid-mcp.cfg';
 const RC = '/etc/rc.d/rc.unraid-mcp';
+const HELPER_RC = '/etc/rc.d/rc.unraid-mcp-helper';
+const SWITCHES_FILE = CFG_DIR . '/host-helper.cfg';
 const UPDATE_SH = '/usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-update.sh';
 const PID_FILE = '/var/run/unraid-mcp.pid';
 
@@ -66,12 +68,21 @@ const ALLOWED_KEYS = [
     'UNRAID_RMCP_PROJECTION',
     'UNRAID_RMCP_ENABLED_TOOLS',
     'UNRAID_RMCP_DISABLED_TOOLS',
+    'UNRAID_RMCP_ALLOW_HOST_ACTIONS',
     'UNRAID_RMCP_AUTH_MODE',
     'UNRAID_RMCP_PUBLIC_URL',
     'UNRAID_RMCP_GOOGLE_CLIENT_ID',
     'UNRAID_RMCP_GOOGLE_CLIENT_SECRET',
     'UNRAID_RMCP_AUTH_ADMIN_EMAIL',
     'UNRAID_RMCP_AUTH_ALLOWED_REDIRECT_URIS',
+];
+
+/** The host helper's own switches, by form field. They are kept out of the env
+ *  file on purpose: the MCP server gets that file's values, and it must have no
+ *  part in deciding what the helper may do. */
+const SWITCHES = [
+    'HOST_HELPER' => 'HELPER',
+    'HOST_HELPER_DISK_USAGE' => 'DISK_USAGE',
 ];
 
 /** Old Python-server keys accepted while installed configurations migrate. */
@@ -206,6 +217,66 @@ function write_service_state(bool $enabled): void
         fail(500, 'failed to persist service state');
     }
     @chmod(CFG_FILE, 0600);
+}
+
+/** The helper's switches as form values. Anything but "enabled" is off. */
+function read_switches(string $path): array
+{
+    $stored = read_env($path);
+    return array_map(
+        static fn (string $name): string => ($stored[$name] ?? '') === 'enabled' ? 'true' : 'false',
+        SWITCHES
+    );
+}
+
+/** @param array<string,string> $switches form field => "true" or "false" */
+function write_switches(string $path, array $switches): void
+{
+    $lines = [];
+    foreach (SWITCHES as $field => $name) {
+        $lines[] = $name . '="' . (is_true_value($switches[$field] ?? 'false') ? 'enabled' : 'disabled') . '"';
+    }
+    $tmp = $path . '.tmp';
+    if (is_link($tmp)) {
+        @unlink($tmp);
+    }
+    $old = umask(0077);
+    $ok = @file_put_contents($tmp, implode("\n", $lines) . "\n");
+    umask($old);
+    if ($ok === false || !@rename($tmp, $path)) {
+        @unlink($tmp);
+        fail(500, 'failed to save the host helper switches');
+    }
+    @chmod($path, 0600);
+}
+
+/** Split a save into env changes and helper switches, refusing anything else.
+ *  @return array{0: array<string,string>, 1: array<string,string>} */
+function split_changes(array $changes): array
+{
+    $env = [];
+    $switches = [];
+    foreach ($changes as $key => $value) {
+        $isSwitch = array_key_exists($key, SWITCHES);
+        if (!$isSwitch && !in_array($key, ALLOWED_KEYS, true)) {
+            fail(400, "key not allowed: $key");
+        }
+        if (!is_string($value)) {
+            fail(400, "value for $key must be a string");
+        }
+        if (preg_match('/[\x00\r\n]/', $value)) {
+            fail(400, "value for $key must not contain NUL or line breaks");
+        }
+        if ($isSwitch && !in_array($value, ['true', 'false'], true)) {
+            fail(400, "$key must be true or false");
+        }
+        if ($isSwitch) {
+            $switches[$key] = $value;
+        } else {
+            $env[$key] = $value;
+        }
+    }
+    return [$env, $switches];
 }
 
 function process_is_runraid_server(int $pid): bool
@@ -357,7 +428,7 @@ function validate_env(array $env): void
         fail(400, 'UNRAID_RMCP_PORT must be an integer from 1 to 65535');
     }
 
-    foreach (['UNRAID_API_SKIP_TLS_VERIFY', 'UNRAID_MCP_TAILSCALE_SERVE', 'UNRAID_RMCP_DISABLE_HTTP_AUTH', 'UNRAID_NOAUTH'] as $key) {
+    foreach (['UNRAID_API_SKIP_TLS_VERIFY', 'UNRAID_MCP_TAILSCALE_SERVE', 'UNRAID_RMCP_DISABLE_HTTP_AUTH', 'UNRAID_NOAUTH', 'UNRAID_RMCP_ALLOW_HOST_ACTIONS'] as $key) {
         validate_bool_value($env, $key);
     }
 
@@ -519,7 +590,7 @@ function current_payload(): array
                 $value = $legacy;
             }
         }
-        if (in_array($key, ['UNRAID_API_SKIP_TLS_VERIFY', 'UNRAID_MCP_TAILSCALE_SERVE', 'UNRAID_RMCP_DISABLE_HTTP_AUTH', 'UNRAID_NOAUTH'], true)) {
+        if (in_array($key, ['UNRAID_API_SKIP_TLS_VERIFY', 'UNRAID_MCP_TAILSCALE_SERVE', 'UNRAID_RMCP_DISABLE_HTTP_AUTH', 'UNRAID_NOAUTH', 'UNRAID_RMCP_ALLOW_HOST_ACTIONS'], true)) {
             $value = is_true_value($value) ? 'true' : 'false';
         }
         if ($key === 'UNRAID_RMCP_PROJECTION' && $value === '') {
@@ -542,6 +613,7 @@ function current_payload(): array
             $config[$key] = $value;
         }
     }
+    $config += read_switches(SWITCHES_FILE);
     // Anything in the file the UI doesn't manage, shown read-only (non-secret).
     $extra = [];
     $legacyKeys = array_values(LEGACY_KEYS);
@@ -561,6 +633,7 @@ function current_payload(): array
             'enabled' => ($cfg['SERVICE'] ?? 'disabled') === 'enabled',
             'running' => service_running(),
         ],
+        'helper' => ['running' => command_result(escapeshellarg(HELPER_RC) . ' status')[0] === 0],
         'tailscale' => tailscale_info(),
         'version' => version_info(),
         'process' => process_stats(),
@@ -754,18 +827,10 @@ if (!is_array($changes)) {
     fail(400, 'missing changes object');
 }
 
+[$changes, $switches] = split_changes($changes);
 $env = read_env(ENV_FILE);
 $previousEnv = $env;
 foreach ($changes as $key => $value) {
-    if (!in_array($key, ALLOWED_KEYS, true)) {
-        fail(400, "key not allowed: $key");
-    }
-    if (!is_string($value)) {
-        fail(400, "value for $key must be a string");
-    }
-    if (preg_match('/[\x00\r\n]/', $value)) {
-        fail(400, "value for $key must not contain NUL or line breaks");
-    }
     $legacy = LEGACY_KEYS[$key] ?? '';
     if ($legacy !== '') {
         unset($env[$legacy]);
@@ -785,9 +850,28 @@ if ($wasRunning) {
 } else {
     validate_env($env);
 }
+
+// The switches go first, so switching something off holds even when the MCP
+// server's own settings turn out to be unusable below.
+$previousSwitches = read_switches(SWITCHES_FILE);
+$switches += $previousSwitches;
+$switchesChanged = $switches != $previousSwitches;
+if ($switchesChanged) {
+    write_switches(SWITCHES_FILE, $switches);
+    [$helperCode, $helperOutput] = command_result(escapeshellarg(HELPER_RC) . ' restart');
+    if ($helperCode !== 0) {
+        write_switches(SWITCHES_FILE, $previousSwitches);
+        command_result(escapeshellarg(HELPER_RC) . ' restart');
+        fail(500, 'the host helper did not start, so its switches were put back'
+            . ($helperOutput !== '' ? ': ' . $helperOutput : ''));
+    }
+}
+
+$envChanged = $env != $previousEnv;
 write_env(ENV_FILE, $env);
 
-if ($wasRunning) {
+// A change to the helper's switches alone doesn't interrupt the MCP server.
+if ($wasRunning && ($envChanged || !$switchesChanged)) {
     [$restartCode, $restartOutput] = rc_result('restart');
     if ($restartCode !== 0) {
         // The new config was syntactically valid to the web layer but rejected

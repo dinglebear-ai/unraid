@@ -8,6 +8,7 @@ mod action_params;
 mod confirmation_details;
 mod confirmation_names;
 mod elicitation;
+mod host_actions;
 pub(crate) mod host_filter;
 mod prompts;
 mod rmcp_server;
@@ -20,7 +21,7 @@ pub use rmcp_server::{
     UnraidRmcpServer, rmcp_server, streamable_http_config, streamable_http_service,
 };
 pub use routes::router;
-pub use schemas::{all_action_names, data_action_names, write_action_names};
+pub use schemas::{all_action_names, data_action_names, host_action_names, write_action_names};
 pub(crate) use tool_filter::validate_tool_config;
 
 /// Authentication policy attached to [`AppState`].
@@ -64,20 +65,35 @@ pub struct AppState {
     pub counters: Arc<Counters>,
 }
 
+/// The scopes an OAuth client may ask for. `unraid:host` is offered only once the
+/// owner has allowed host actions.
+pub fn supported_scopes(allow_host_actions: bool) -> Vec<String> {
+    let mut scopes = vec!["unraid:read".to_owned(), "unraid:admin".to_owned()];
+    if allow_host_actions {
+        scopes.push(host_actions::HOST_SCOPE.to_owned());
+    }
+    scopes
+}
+
 /// Build an [`AuthLayer`] from an [`AuthPolicy`], or `None` for
 /// [`AuthPolicy::LoopbackDev`] (loopback bind is the trust boundary).
 pub fn build_auth_layer(
     policy: &AuthPolicy,
     static_token: Option<Arc<str>>,
     resource_url: Option<Arc<str>>,
+    allow_host_actions: bool,
 ) -> Option<AuthLayer> {
+    let mut static_token_scopes = vec!["unraid:admin".to_owned()];
+    if allow_host_actions {
+        static_token_scopes.push(host_actions::HOST_SCOPE.to_owned());
+    }
     match policy {
         AuthPolicy::LoopbackDev => None,
         AuthPolicy::Mounted { auth_state } => Some(
             AuthLayer::new()
                 .with_static_token(static_token)
                 .with_auth_state(auth_state.clone())
-                .with_static_token_scopes(vec!["unraid:admin".into()])
+                .with_static_token_scopes(static_token_scopes)
                 .with_resource_url(resource_url)
                 .with_allow_session_cookie(false),
         ),

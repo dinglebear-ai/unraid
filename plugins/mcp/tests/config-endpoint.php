@@ -64,6 +64,11 @@ if ($case === 'invalid-host-wildcard') {
 ");
     exit(1);
 }
+if ($case === 'invalid-switch') {
+    split_changes(['HOST_HELPER' => 'enabled"; id']);
+    fwrite(STDERR, "invalid helper switch was accepted" . PHP_EOL);
+    exit(1);
+}
 if ($case === 'invalid-redirect') {
     validate_env([
         'UNRAID_API_URL' => 'http://127.0.0.1/graphql',
@@ -165,5 +170,26 @@ expect_same(
 );
 expect_same('{"action":"save"}', request_body_json([], '{"action":"save"}'), 'raw JSON body must remain accepted');
 expect_same('raw', request_body_json(['payload' => ['nested']], 'raw'), 'non-string payload must fall back to the raw body');
+
+// The host helper's switches live in a file of their own.
+$switchFile = tempnam(sys_get_temp_dir(), 'unraid-mcp-switches-');
+if ($switchFile === false) {
+    throw new RuntimeException('could not create temp switches file');
+}
+$allOff = ['HOST_HELPER' => 'false', 'HOST_HELPER_DISK_USAGE' => 'false'];
+expect_same($allOff, read_switches($switchFile . '.missing'), 'missing switches must read as off');
+write_switches($switchFile, ['HOST_HELPER' => 'true', 'HOST_HELPER_DISK_USAGE' => 'false']);
+expect_same("HELPER=\"enabled\"\nDISK_USAGE=\"disabled\"\n", file_get_contents($switchFile), 'switches were not written as the helper reads them');
+expect_same(['HOST_HELPER' => 'true', 'HOST_HELPER_DISK_USAGE' => 'false'], read_switches($switchFile), 'switches did not round-trip');
+expect_same('0600', substr(sprintf('%o', fileperms($switchFile)), -4), 'switches must be private to root');
+file_put_contents($switchFile, 'HELPER="yes"' . PHP_EOL . 'DISK_USAGE="true"' . PHP_EOL);
+expect_same($allOff, read_switches($switchFile), 'only the exact word may switch something on');
+@unlink($switchFile);
+expect_same(
+    [['UNRAID_RMCP_ALLOW_HOST_ACTIONS' => 'true'], ['HOST_HELPER' => 'true']],
+    split_changes(['UNRAID_RMCP_ALLOW_HOST_ACTIONS' => 'true', 'HOST_HELPER' => 'true']),
+    'helper switches must never reach the MCP server settings',
+);
+expect_same([], array_intersect(array_keys(SWITCHES), ALLOWED_KEYS), 'a helper switch is also an MCP server setting');
 
 echo "Unraid MCP config endpoint tests passed\n";

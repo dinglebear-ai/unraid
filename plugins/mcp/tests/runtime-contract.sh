@@ -4,6 +4,7 @@ set -euo pipefail
 plugin_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 env_script="$plugin_dir/source/usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-env.sh"
 rc_script="$plugin_dir/source/usr/local/emhttp/plugins/unraid-mcp/scripts/rc.unraid-mcp"
+helper_rc="$plugin_dir/source/usr/local/emhttp/plugins/unraid-mcp/scripts/rc.unraid-mcp-helper"
 update_script="$plugin_dir/source/usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-update.sh"
 paths_script="$plugin_dir/source/usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-paths.sh"
 nchan_script="$plugin_dir/source/usr/local/emhttp/plugins/unraid-mcp/nchan/unraid_mcp"
@@ -52,6 +53,9 @@ grep -Fq 'UNRAID_API_KEY is required before the service can start' <<<"$api_key_
 projection_output="$(php "$plugin_dir/tests/config-endpoint.php" invalid-projection)"
 grep -Fq 'UNRAID_RMCP_PROJECTION must be legacy, atomic, or both' <<<"$projection_output"
 
+switch_output="$(php "$plugin_dir/tests/config-endpoint.php" invalid-switch)"
+grep -Fq 'HOST_HELPER must be true or false' <<<"$switch_output"
+
 # Sourcing the environment must select the exact persistent directory without
 # creating /mnt/user paths merely for status/stop operations.
 appdata=/mnt/user/appdata/unraid-mcp
@@ -61,7 +65,7 @@ existed=false
     unset UNRAID_HOME HOME
     # shellcheck source=/dev/null
     source "$env_script"
-    test "$UNRAID_HOME" = "$appdata"
+    test "$UNRAID_HOME" = "$appdata/state"
     unraid_mcp_is_true yes
     unraid_mcp_is_true 1
     unraid_mcp_is_false no
@@ -81,7 +85,7 @@ printf "UNRAID_MCP_APPDATA_DIR='%s'\n" "${override_tmp}/custom" >"${override_tmp
     export UNRAID_MCP_CONFIG_DIR="${override_tmp}"
     # shellcheck source=/dev/null
     source "$env_script"
-    test "$UNRAID_HOME" = "${override_tmp}/custom"
+    test "$UNRAID_HOME" = "${override_tmp}/custom/state"
     test "$UNRAID_MCP_APPDATA_DIR" = "${override_tmp}/custom"
 )
 rm -rf "$override_tmp"
@@ -147,6 +151,91 @@ test_persistent_path_preparation() {
     rm -rf "${fixture}"
 }
 test_persistent_path_preparation
+
+# The server's own user gets a folder of its own, and root's side stays root's.
+test_state_folder() {
+    local appdata me group outside
+    appdata="$(mktemp -d)"
+    outside="$(mktemp -d)"
+    me="$(id -u)"
+    group="$(id -g)"
+    printf db >"${appdata}/auth.db"
+    printf key >"${appdata}/auth-jwt.pem"
+    ln -s "${outside}" "${appdata}/.env"
+    unraid_mcp_prepare_state "${appdata}" "${me}" "${group}"
+    # Copied, so an older release still finds them, and never through a link.
+    test "$(cat "${appdata}/state/auth.db")" = db
+    test "$(cat "${appdata}/auth.db")" = db
+    test ! -e "${appdata}/state/.env"
+    test "$(stat -c %a "${appdata}/state")" = 700
+    # A later start keeps what the server has written since.
+    printf newer >"${appdata}/state/auth.db"
+    unraid_mcp_prepare_state "${appdata}" "${me}" "${group}"
+    test "$(cat "${appdata}/state/auth.db")" = newer
+
+    if [ "${me}" = 0 ]; then
+        # The server could plant names for files that aren't its own. None of
+        # them may be handed to it.
+        printf secret >"${outside}/file"
+        ln "${outside}/file" "${appdata}/state/second-name" 2>/dev/null || cp "${outside}/file" "${outside}/other"
+        ln -s "${outside}/file" "${appdata}/state/link"
+        unraid_mcp_prepare_state "${appdata}" 40010 40010
+        test "$(stat -c %u "${appdata}/state/auth.db")" = 40010
+        test "$(stat -c %u "${outside}/file")" = 0
+        test "$(stat -c %u "${outside}")" = 0
+    fi
+
+    rm -rf "${appdata}/state"
+    ln -s "${outside}" "${appdata}/state"
+    if unraid_mcp_prepare_state "${appdata}" "${me}" "${group}" 2>/dev/null; then
+        echo "a linked state folder was accepted" >&2
+        return 1
+    fi
+    rm -rf "${appdata}" "${outside}"
+}
+test_state_folder
+
+# The helper is off without its switch, and only the exact word turns it on.
+test_helper_switch() {
+    local fixture
+    fixture="$(mktemp -d)"
+    eval "$(sed -n '/^switched_on() {/,/^}/p' "$helper_rc")"
+    # Read by the function above.
+    # shellcheck disable=SC2034
+    local SWITCHES_FILE="${fixture}/host-helper.cfg"
+    if switched_on; then
+        echo "the helper was on with no switches file" >&2
+        return 1
+    fi
+    printf 'HELPER="enabled"\r\nDISK_USAGE="disabled"\r\n' >"${SWITCHES_FILE}"
+    switched_on
+    local off
+    for off in 'HELPER="disabled"' 'HELPER="true"' '#HELPER="enabled"' 'DISK_USAGE="enabled"' \
+        $'HELPER="enabled"\nHELPER="disabled"' 'HELPER="$(echo enabled)"'; do
+        printf '%s\n' "${off}" >"${SWITCHES_FILE}"
+        if switched_on; then
+            echo "the helper was switched on by: ${off}" >&2
+            return 1
+        fi
+    done
+    rm -rf "${fixture}"
+}
+test_helper_switch
+
+# Root must run the packaged binary only, with nothing taken from the MCP
+# server's settings.
+if grep -Eq 'unraid-mcp-env\.sh|OVERLAY|appdata/' "$helper_rc"; then
+    echo "the helper's script reaches for the MCP server's settings or binary" >&2
+    exit 1
+fi
+grep -Fq -- '--bounding-set=-all,+dac_read_search' "$helper_rc"
+grep -Fq 'env -i' "$helper_rc"
+grep -Fq 'host-helper.cfg' "$verifier"
+grep -Fq 'rc.unraid-mcp-helper' "$verifier"
+if grep -q 'host-helper.cfg' "$rc_script" "$env_script" "$update_script"; then
+    echo "the MCP server's scripts touch the helper's switches" >&2
+    exit 1
+fi
 
 # Both runtime entry points must use the shared boundary and the same override.
 grep -Fq 'APPDATA_DIR="${UNRAID_MCP_APPDATA_DIR}"' "$rc_script"

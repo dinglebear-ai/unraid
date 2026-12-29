@@ -47,6 +47,7 @@ export interface ConfigPayload {
   config: Record<string, string | boolean>;
   extra: Record<string, string>;
   service: ServiceState;
+  helper?: { running: boolean };
   tailscale?: TailscaleState;
   version?: VersionState;
   process?: ProcessState;

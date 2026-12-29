@@ -43,6 +43,7 @@ pub fn router(state: AppState) -> Router {
         &state.auth_policy,
         state.config.api_token.as_deref().map(Arc::<str>::from),
         resource_url,
+        state.config.allow_host_actions,
     ) {
         protected.layer(layer)
     } else {

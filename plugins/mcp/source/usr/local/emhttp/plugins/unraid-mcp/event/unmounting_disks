@@ -1,4 +1,6 @@
 #!/bin/bash
-# emhttp event: array is going down. Stop the MCP server first.
+# emhttp event: array is going down. Stop the MCP server first, then the helper,
+# whose scan would otherwise keep a disk busy.
 /etc/rc.d/rc.unraid-mcp stop
+/etc/rc.d/rc.unraid-mcp-helper stop
 exit 0

@@ -145,6 +145,12 @@ pub(super) const ACTION_PARAMETERS: &[(&str, &[&str])] = &[
         "notify_if_unique",
         &["title", "subject", "description", "importance", "link"],
     ),
+    (
+        "disk_usage",
+        &["shares", "disks", "wake_disks", "max_minutes", "dry_run"],
+    ),
+    ("disk_usage_result", &["id", "share", "depth", "limit"]),
+    ("disk_usage_cancel", &["id"]),
 ];
 
 /// Parameters that the dispatcher rejects when omitted for a canonical action.
@@ -269,7 +275,7 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
-    use crate::mcp::schemas::ACTIONS;
+    use crate::mcp::{host_actions::is_host_action, schemas::ACTIONS};
 
     fn scan_call_keys(compact: &str) -> HashSet<String> {
         let mut keys = HashSet::new();
@@ -486,6 +492,11 @@ mod tests {
             );
         }
         for (action, expected) in &catalog {
+            // The host helper's request type checks these, and a test beside
+            // that code compares the two.
+            if is_host_action(action) {
+                continue;
+            }
             assert_eq!(
                 dispatcher.get(action),
                 Some(expected),
