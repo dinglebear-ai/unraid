@@ -1039,6 +1039,7 @@ pub struct NotificationData {
     pub subject: String,
     pub description: String,
     pub importance: NotificationImportance,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
 }
 
@@ -1255,6 +1256,7 @@ pub struct DockerIdVars {
 #[derive(cynic::QueryVariables)]
 pub struct DockerRemoveVars {
     pub id: PrefixedID,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub with_image: Option<bool>,
 }
 
@@ -1487,9 +1489,11 @@ pub struct ArrayDiskRef {
 pub struct ArrayStateInput {
     pub desired_state: ArrayStateInputState,
     /// Optional password used to unlock encrypted array disks when starting the array.
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub decryption_password: Option<String>,
     /// Optional keyfile contents (data URL or raw base64) used to unlock encrypted
     /// array disks when starting the array.
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub decryption_keyfile: Option<String>,
 }
 
@@ -1497,6 +1501,7 @@ pub struct ArrayStateInput {
 #[cynic(rename_all = "camelCase")]
 pub struct ArrayDiskInput {
     pub id: PrefixedID,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub slot: Option<i32>,
 }
 
@@ -1716,9 +1721,13 @@ pub struct AddPermissionInput {
 #[derive(cynic::InputObject, Debug, Clone)]
 pub struct CreateApiKeyInput {
     pub name: String,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub roles: Option<Vec<Role>>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub permissions: Option<Vec<AddPermissionInput>>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub overwrite: Option<bool>,
 }
 
@@ -1771,7 +1780,9 @@ pub struct DeleteRCloneRemoteInput {
 #[derive(cynic::InputObject, Debug, Clone)]
 pub struct InstallPluginInput {
     pub url: String,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub forced: Option<bool>,
 }
 
@@ -1788,6 +1799,7 @@ pub struct ConnectUserInfoInput {
     #[cynic(rename = "preferred_username")]
     pub preferred_username: String,
     pub email: String,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub avatar: Option<String>,
 }
 
@@ -1795,6 +1807,7 @@ pub struct ConnectUserInfoInput {
 #[cynic(rename_all = "camelCase")]
 pub struct ConnectSignInInput {
     pub api_key: String,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub user_info: Option<ConnectUserInfoInput>,
 }
 
@@ -1802,7 +1815,9 @@ pub struct ConnectSignInInput {
 #[cynic(rename_all = "camelCase")]
 pub struct SetupRemoteAccessInput {
     pub access_type: WanAccessType,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub forward_type: Option<WanForwardType>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub port: Option<i32>,
 }
 
@@ -1811,8 +1826,11 @@ pub struct SetupRemoteAccessInput {
 pub struct AccessUrlInput {
     #[cynic(rename = "type")]
     pub r#type: UrlType,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub ipv4: Option<Url>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub ipv6: Option<Url>,
 }
 
@@ -1826,8 +1844,11 @@ pub struct EnableDynamicRemoteAccessInput {
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 #[cynic(rename_all = "camelCase")]
 pub struct ConnectSettingsInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub access_type: Option<WanAccessType>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub forward_type: Option<WanForwardType>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub port: Option<i32>,
 }
 
@@ -1844,6 +1865,7 @@ pub struct InitiateFlashBackupInput {
     pub remote_name: String,
     pub source_path: String,
     pub destination_path: String,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub options: Option<Json>,
 }
 
@@ -1852,6 +1874,7 @@ pub struct InitiateFlashBackupInput {
 pub struct DockerAutostartEntryInput {
     pub id: PrefixedID,
     pub auto_start: bool,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub wait: Option<i32>,
 }
 
@@ -1866,77 +1889,120 @@ pub struct PartnerLinkInput {
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 #[cynic(rename_all = "camelCase")]
 pub struct PartnerConfigInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub hardware_specs_url: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub manual_url: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub support_url: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub extra_links: Option<Vec<PartnerLinkInput>>,
 }
 
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 #[cynic(rename_all = "camelCase")]
 pub struct BrandingConfigInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub header: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub headermetacolor: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub show_banner_gradient: Option<bool>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub banner_image: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub case_model: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub case_model_image: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub partner_logo_light_url: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub partner_logo_dark_url: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub has_partner_logo: Option<bool>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub onboarding_title: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub onboarding_subtitle: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub onboarding_title_fresh_install: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub onboarding_subtitle_fresh_install: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub onboarding_title_upgrade: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub onboarding_subtitle_upgrade: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub onboarding_title_downgrade: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub onboarding_subtitle_downgrade: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub onboarding_title_incomplete: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub onboarding_subtitle_incomplete: Option<String>,
 }
 
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 #[cynic(rename_all = "camelCase")]
 pub struct SystemConfigInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub server_name: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
 }
 
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 pub struct ActivationCodeOverrideInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub partner: Option<PartnerConfigInput>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub branding: Option<BrandingConfigInput>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub system: Option<SystemConfigInput>,
 }
 
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 #[cynic(rename_all = "camelCase")]
 pub struct PartnerInfoOverrideInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub partner: Option<PartnerConfigInput>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub branding: Option<BrandingConfigInput>,
 }
 
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 #[cynic(rename_all = "camelCase")]
 pub struct OnboardingOverrideCompletionInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub completed: Option<bool>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub completed_at_version: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub force_open: Option<bool>,
 }
 
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 #[cynic(rename_all = "camelCase")]
 pub struct OnboardingOverrideInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub onboarding: Option<OnboardingOverrideCompletionInput>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub activation_code: Option<ActivationCodeOverrideInput>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub partner_info: Option<PartnerInfoOverrideInput>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub registration_state: Option<RegistrationState>,
 }
 
@@ -1947,6 +2013,7 @@ pub struct CreateInternalBootPoolInput {
     pub devices: Vec<String>,
     pub boot_size_mi_b: i32,
     pub update_bios: bool,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub reboot: Option<bool>,
 }
 
@@ -2135,18 +2202,24 @@ pub struct SetThemeVars {
 #[derive(cynic::QueryVariables)]
 pub struct CreateDockerFolderVars {
     pub name: String,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub children_ids: Option<Vec<String>>,
 }
 #[derive(cynic::QueryVariables)]
 pub struct CreateDockerFolderWithItemsVars {
     pub name: String,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub source_entry_ids: Option<Vec<String>>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub position: Option<f64>,
 }
 #[derive(cynic::QueryVariables)]
 pub struct SetDockerFolderChildrenVars {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<String>,
     pub children_ids: Vec<String>,
 }
@@ -2172,12 +2245,14 @@ pub struct RenameDockerFolderVars {
 }
 #[derive(cynic::QueryVariables)]
 pub struct UpdateDockerViewPreferencesVars {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub view_id: Option<String>,
     pub prefs: Json,
 }
 #[derive(cynic::QueryVariables)]
 pub struct UpdateAutostartConfigurationVars {
     pub entries: Vec<DockerAutostartEntryInput>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub persist_user_preferences: Option<bool>,
 }
 #[derive(cynic::QueryVariables)]
@@ -2222,7 +2297,9 @@ pub struct CreateInternalBootPoolVars {
 }
 #[derive(cynic::QueryVariables)]
 pub struct PreviewEffectivePermissionsVars {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub roles: Option<Vec<Role>>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub permissions: Option<Vec<AddPermissionInput>>,
 }
 
@@ -2478,15 +2555,25 @@ pub struct OnboardingResetNs {
 // SDL fields are camelCase → cynic default mapping is correct.
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 pub struct UPSConfigInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub service: Option<UpsServiceState>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub ups_cable: Option<UpsCableType>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub custom_ups_cable: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub ups_type: Option<UpsType>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub override_ups_capacity: Option<i32>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub battery_level: Option<i32>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub minutes: Option<i32>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub timeout: Option<i32>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub kill_ups: Option<UpsKillPower>,
 }
 
@@ -2494,9 +2581,13 @@ pub struct UPSConfigInput {
 // SDL fields camelCase → default mapping.
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 pub struct UpdateSystemTimeInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub time_zone: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub use_ntp: Option<bool>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub ntp_servers: Option<Vec<String>>, // [String!]
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub manual_date_time: Option<String>,
 }
 
@@ -2505,56 +2596,78 @@ pub struct UpdateSystemTimeInput {
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 #[cynic(rename_all = "snake_case")]
 pub struct TemperatureConfigInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub polling_interval: Option<i32>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub default_unit: Option<TemperatureUnit>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub sensors: Option<TemperatureSensorsConfigInput>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub thresholds: Option<TemperatureThresholdsConfigInput>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub history: Option<TemperatureHistoryConfigInput>,
 }
 
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 #[cynic(rename_all = "snake_case")]
 pub struct TemperatureSensorsConfigInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub lm_sensors: Option<LmSensorsConfigInput>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub smartctl: Option<SensorConfigInput>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub ipmi: Option<IpmiConfigInput>,
 }
 
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 #[cynic(rename_all = "snake_case")]
 pub struct LmSensorsConfigInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub config_path: Option<String>,
 }
 
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 pub struct SensorConfigInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
 }
 
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 #[cynic(rename_all = "snake_case")]
 pub struct IpmiConfigInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub args: Option<Vec<String>>, // [String!]
 }
 
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 #[cynic(rename_all = "snake_case")]
 pub struct TemperatureThresholdsConfigInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub cpu_warning: Option<i32>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub cpu_critical: Option<i32>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub disk_warning: Option<i32>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub disk_critical: Option<i32>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub warning: Option<i32>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub critical: Option<i32>,
 }
 
 #[derive(cynic::InputObject, Debug, Clone, serde::Deserialize)]
 #[cynic(rename_all = "snake_case")]
 pub struct TemperatureHistoryConfigInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub max_readings: Option<i32>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub retention_ms: Option<i32>,
 }
 
@@ -2622,6 +2735,7 @@ pub struct UnreadNotificationMutation {
 #[derive(cynic::QueryVariables)]
 pub struct NotificationImportanceVars {
     // shared with unarchive_all
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub importance: Option<NotificationImportance>,
 }
 
@@ -2652,7 +2766,9 @@ pub struct UnarchiveAllMutation {
 #[derive(cynic::QueryVariables)]
 pub struct UpdateServerIdentityVars {
     pub name: String,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub sys_model: Option<String>,
 }
 
@@ -3311,6 +3427,7 @@ pub struct ContainerPortRead {
 #[derive(cynic::QueryVariables)]
 pub struct DockerLogsVars {
     pub id: PrefixedID,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub tail: Option<i32>,
 }
 
@@ -3762,7 +3879,9 @@ pub struct LogFileRead {
 #[derive(cynic::QueryVariables)]
 pub struct LogFileVars {
     pub path: String,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub lines: Option<i32>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub start_line: Option<i32>, // serialized as $startLine via #[arguments] below
 }
 

@@ -211,6 +211,51 @@ async fn http_500_body_is_not_relayed_to_caller() {
     );
 }
 
+/// Older Unraid versions, and boxes without Connect, lack some fields.
+#[tokio::test]
+async fn a_field_missing_from_the_schema_is_named_as_such() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+            "errors": [{
+                "message": "Cannot query field \"restart\" on type \"DockerMutations\".",
+                "extensions": { "code": "GRAPHQL_VALIDATION_FAILED" }
+            }]
+        })))
+        .mount(&server)
+        .await;
+    let state = state_with_upstream(&server.uri());
+    let error = execute_tool(
+        &state,
+        "unraid",
+        json!({ "action": "docker_restart", "id": "a1" }),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("doesn't have this action"), "{error}");
+    assert!(!error.contains("DockerMutations"), "{error}");
+}
+
+/// Unraid can't always read the memory speed, and says so on that one field.
+#[tokio::test]
+async fn info_survives_one_unreadable_field() {
+    let scenario = unraid_rmcp::mock::Scenario::load("healthy").unwrap();
+    let mut answer =
+        scenario.respond("query InfoReadQuery { info { memory { layout { size } } } }");
+    assert!(answer["data"]["info"].is_object(), "{answer}");
+    answer["errors"] = json!([{ "message": "Int cannot represent non-integer value: NaN",
+        "path": ["info", "memory", "layout", 0, "clockSpeed"] }]);
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+        .mount(&server)
+        .await;
+    let state = state_with_upstream(&server.uri());
+    let result = execute_tool(&state, "unraid", json!({ "action": "info" })).await;
+    assert!(result.is_ok(), "{result:?}");
+}
+
 #[tokio::test]
 async fn graphql_errors_array_is_not_relayed_to_caller() {
     let server = MockServer::start().await;

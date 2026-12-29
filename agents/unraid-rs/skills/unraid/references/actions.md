@@ -50,7 +50,7 @@ Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk
 | `docker_logs` | R | **`id`**, `tail` | Log lines, last 100 unless `tail` says otherwise |
 | `docker_start` | W | **`id`** | Start |
 | `docker_stop` | W | **`id`** | Stop |
-| `docker_restart` | W | **`id`** | Restart |
+| `docker_restart` | W | **`id`** | Restart. Unraid 7.3.2 and older don't have it: use `docker_stop`, then `docker_start` |
 | `docker_pause` | W | **`id`** | Pause |
 | `docker_unpause` | W | **`id`** | Resume a paused container |
 | `docker_update_container` | W | **`id`** | Pull and apply the update for one container. Can take longer than the 30 second timeout |
@@ -85,10 +85,10 @@ Folders on Unraid's Docker page. They change the layout, not the containers. No 
 | --- | --- | --- | --- |
 | `vms` | R | `limit`, `offset` | All VMs and their state |
 | `vm_start` | W | **`id`** | Start |
-| `vm_stop` | W | **`id`** | Ask the guest to shut down |
+| `vm_stop` | W! | **`id`** | Ask the guest to shut down. Unraid cuts its power if it is still running after about 10 seconds, so for a slow guest have the user shut it down from inside |
 | `vm_pause` | W | **`id`** | Pause |
 | `vm_resume` | W | **`id`** | Resume |
-| `vm_reboot` | W | **`id`** | Ask the guest to reboot |
+| `vm_reboot` | W | **`id`** | Ask the guest to shut down, then start it. Fails, leaving the VM as it is, if the guest takes longer than about 10 seconds |
 | `vm_force_stop` | W! | **`id`** | Cut the power; unsaved data is lost |
 | `vm_reset` | W! | **`id`** | Press the reset button; unsaved data is lost |
 
@@ -135,7 +135,7 @@ Folders on Unraid's Docker page. They change the layout, not the containers. No 
 | `settings` | R |  | Unified settings, with the schema of their keys |
 | `system_time` | R |  | Time, time zone, NTP |
 | `time_zone_options` | R |  | Valid time zones |
-| `update_server_identity` | W | **`name`**, `comment`, `sys_model` | Change the name, comment or model. `name` is always required, so pass the current one to keep it |
+| `update_server_identity` | W! | **`name`**, `comment`, `sys_model` | Change the name, comment or model. `name` is always required, so pass the current one to keep it. Unraid restarts its services: every container and VM stops, and only those set to autostart come back |
 | `update_system_time` | W! | `input` | Time zone, NTP or manual time; shape in SKILL.md |
 | `update_temperature_config` | W | `input` | `input` keys, all optional: `enabled`, `polling_interval`, `default_unit`, `sensors` {`lm_sensors` {`enabled`, `config_path`}, `smartctl` {`enabled`}, `ipmi` {`enabled`, `args`}}, `thresholds` {`cpu_warning`, `cpu_critical`, `disk_warning`, `disk_critical`, `warning`, `critical`}, `history` {`max_readings`, `retention_ms`} |
 | `update_settings` | W! | **`input`** | `input` is a JSON object of settings. Read `settings` first for the keys, and send only what changes |
@@ -166,7 +166,7 @@ Folders on Unraid's Docker page. They change the layout, not the containers. No 
 | `unraid_plugins_install_language` | W! | `name`, **`url`**, `forced` | The same for a language pack |
 | `plugin_install_operations` | R |  | Running and finished installs |
 | `plugin_install_operation` | R | **`id`** | One install and its output |
-| `add_plugin` | W! | `input` | Add Unraid API modules by package name; shape in SKILL.md |
+| `add_plugin` | W! | `input` | Add Unraid API modules by package name; shape in SKILL.md. `unraid-api-plugin-connect` stays only if the Unraid Connect plugin is installed |
 | `remove_plugin` | W! | `input` | Remove Unraid API modules. It can't uninstall a `.plg` plugin, and no action does |
 
 ## API keys and permissions

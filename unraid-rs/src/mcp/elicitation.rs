@@ -54,11 +54,13 @@ pub(super) const DESTRUCTIVE_ACTIONS: &[&str] = &[
     "unraid_plugins_install_language",
     "unraid_plugins_install_plugin",
     "update_api_settings",
+    "update_server_identity",
     "update_settings",
     "update_ssh_settings",
     "update_system_time",
     "vm_force_stop",
     "vm_reset",
+    "vm_stop",
 ];
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -87,6 +89,10 @@ pub(super) fn destructive_action_description(action: &str, args: &Value) -> Opti
 
     let description = match action {
         "vm_force_stop" => "Force stop a VM. Unsaved data may be lost.".to_string(),
+        "vm_stop" => {
+            "Shut down a VM. Unraid asks its guest first, then cuts the power if it is still running after about 10 seconds. Unsaved data may be lost."
+                .to_string()
+        }
         "vm_reset" => "Hard reset a VM. Unsaved data may be lost.".to_string(),
         "docker_remove_container" => {
             let image = args
@@ -180,6 +186,10 @@ pub(super) fn destructive_action_description(action: &str, args: &Value) -> Opti
         }
         "configure_ups" => {
             "Overwrite the current UPS monitoring and daemon configuration.".to_string()
+        }
+        "update_server_identity" => {
+            "Change the server's name, comment or model. Unraid restarts its services to apply it: every container and VM stops, and only those set to autostart come back."
+                .to_string()
         }
         "update_ssh_settings" => {
             "Update the SSH daemon settings. Disabling SSH or changing its port can cut off remote shell access."
@@ -678,7 +688,7 @@ mod tests {
 
     #[test]
     fn ordinary_mutations_do_not_elicit() {
-        assert!(destructive_action_description("vm_stop", &json!({"id": "vm-1"})).is_none());
+        assert!(destructive_action_description("vm_pause", &json!({"id": "vm-1"})).is_none());
         assert!(destructive_action_description("docker_restart", &json!({"id": "c-1"})).is_none());
         assert!(destructive_action_description("api_key_remove_role", &json!({})).is_none());
     }

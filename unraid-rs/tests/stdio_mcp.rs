@@ -857,7 +857,7 @@ async fn ordinary_mutation_does_not_elicit() {
     let result = service
         .call_tool(
             CallToolRequestParams::new("unraid").with_arguments(
-                json!({"action": "vm_stop", "id": "vm-1"})
+                json!({"action": "vm_pause", "id": "vm-1"})
                     .as_object()
                     .unwrap()
                     .clone(),
