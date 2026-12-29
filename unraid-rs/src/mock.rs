@@ -108,6 +108,7 @@ pub fn classify_query(query: &str) -> Option<std::borrow::Cow<'static, str>> {
 
     Some(match root {
         "docker" if subfields.contains(&"logs") => Cow::Borrowed("docker_logs"),
+        "docker" if subfields.contains(&"organizer") => Cow::Borrowed("docker_organizer_names"),
         "upsDevices" => Cow::Borrowed("ups"),
         "upsConfiguration" => Cow::Borrowed("ups_config"),
         other => Cow::Owned(to_snake_case(other)),
@@ -205,6 +206,11 @@ impl Scenario {
     /// The `data` payload for a fixture key, if present.
     pub fn payload(&self, key: &str) -> Option<&Value> {
         self.payloads.get(key)
+    }
+
+    /// Replace the `data` payload for one fixture key.
+    pub fn set_payload(&mut self, key: &str, payload: Value) {
+        self.payloads.insert(key.to_owned(), payload);
     }
 
     /// Resolve a raw GraphQL query directly to a full response body
