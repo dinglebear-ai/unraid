@@ -7,6 +7,7 @@ use super::{
         enabled_actions_for_parameter, required_parameter_names, visible_parameter_names,
     },
     elicitation::DESTRUCTIVE_ACTIONS,
+    host_actions::{HOST_ACTIONS_THAT_CHANGE, is_host_action},
     server_selection::LOCAL_ACTIONS,
 };
 
@@ -33,6 +34,9 @@ pub(super) enum Scope {
     Read,
     /// `unraid:admin` — mutating actions that change server state.
     Write,
+    /// `unraid:host` — actions the host helper runs on the box itself. No other
+    /// scope implies it, `unraid:admin` included.
+    Host,
 }
 
 /// The canonical action list. Order is preserved in the JSON Schema enum and the
@@ -615,6 +619,18 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
         scope: Scope::Write,
     },
     ActionSpec {
+        name: "disk_usage",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "disk_usage_result",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "disk_usage_cancel",
+        scope: Scope::Host,
+    },
+    ActionSpec {
         name: "servers_configured",
         scope: Scope::Read,
     },
@@ -662,15 +678,30 @@ pub fn write_action_names() -> Vec<&'static str> {
         .collect()
 }
 
+/// The actions the host helper runs. A client sees them only while it can use
+/// them, so they are absent from the surface a plain install offers.
+pub fn host_action_names() -> Vec<&'static str> {
+    ACTIONS
+        .iter()
+        .filter(|a| a.scope == Scope::Host)
+        .map(|a| a.name)
+        .collect()
+}
+
 pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
     let help_hint = if action_names.contains(&"help") {
         " Use action=help for documentation."
     } else {
         ""
     };
+    let host_hint = if action_names.iter().any(|name| is_host_action(name)) {
+        " Host helper actions, such as disk_usage, need unraid:host."
+    } else {
+        ""
+    };
     let description = format!(
         "Query and manage the Unraid server via its GraphQL API. Read actions need scope \
-         unraid:read; mutating actions need unraid:admin.{help_hint}"
+         unraid:read; mutating actions need unraid:admin.{host_hint}{help_hint}"
     );
     let visible_parameters = visible_parameter_names(action_names);
     let mut properties = json!({
@@ -786,7 +817,14 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 "devices": { "type": "array", "items": { "type": "string" }, "description": "Device paths (onboarding_create_internal_boot_pool)." },
                 "boot_size_mib": { "type": "integer", "description": "Boot partition size in MiB (onboarding_create_internal_boot_pool)." },
                 "update_bios": { "type": "boolean", "description": "Whether to update BIOS boot order (onboarding_create_internal_boot_pool)." },
-                "reboot": { "type": "boolean", "description": "Whether to reboot after creating the pool (onboarding_create_internal_boot_pool)." }
+                "reboot": { "type": "boolean", "description": "Whether to reboot after creating the pool (onboarding_create_internal_boot_pool)." },
+                "shares": { "type": "array", "items": { "type": "string" }, "description": "Share names, or omit for all (disk_usage)." },
+                "disks": { "type": "array", "items": { "type": "string" }, "description": "Array disk and pool names, or omit for all (disk_usage)." },
+                "wake_disks": { "type": "boolean", "description": "Also read sleeping disks, which wakes them (disk_usage)." },
+                "max_minutes": { "type": "integer", "description": "Stop the scan after this long, 1-240, default 30 (disk_usage)." },
+                "dry_run": { "type": "boolean", "description": "Only say what a scan would read (disk_usage)." },
+                "share": { "type": "string", "description": "Show one share (disk_usage_result)." },
+                "depth": { "type": "integer", "description": "Folder levels to show, 1-3, default 2 (disk_usage_result)." }
     })
     .as_object()
     .expect("tool properties must be a JSON object")
@@ -869,8 +907,10 @@ fn atomic_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 Scope::None => "no OAuth scope",
                 Scope::Read => "scope unraid:read",
                 Scope::Write => "scope unraid:admin",
+                Scope::Host => "scope unraid:host",
             };
-            let read_only = spec.scope != Scope::Write;
+            let read_only =
+                spec.scope != Scope::Write && !HOST_ACTIONS_THAT_CHANGE.contains(action);
             let destructive = DESTRUCTIVE_ACTIONS.contains(action);
 
             json!({
@@ -1004,7 +1044,8 @@ const NON_IDEMPOTENT_WRITE_ACTIONS: &[&str] = &[
 
 fn idempotent_hint(spec: &ActionSpec) -> bool {
     match spec.scope {
-        Scope::None | Scope::Read => true,
+        // Asking for a scan twice doesn't start a second one.
+        Scope::None | Scope::Read | Scope::Host => true,
         Scope::Write => {
             if IDEMPOTENT_WRITE_ACTIONS.contains(&spec.name) {
                 true
@@ -1042,18 +1083,14 @@ mod tests {
             .collect()
     }
 
-    /// `help` is the only unscoped action; query actions are read-scoped and
-    /// mutating actions are write-scoped. Guards against silently flipping scope.
+    /// `help` is the only unscoped action; query actions are read-scoped,
+    /// mutating actions are write-scoped and host helper actions host-scoped. Guards against silently flipping scope.
     #[test]
     fn only_help_is_unscoped() {
         for spec in ACTIONS {
             match spec.name {
                 "help" => assert!(spec.scope == Scope::None, "help must be unscoped"),
-                _ => assert!(
-                    spec.scope == Scope::Read || spec.scope == Scope::Write,
-                    "{} must be read- or write-scoped",
-                    spec.name
-                ),
+                _ => assert!(spec.scope != Scope::None, "{} must need a scope", spec.name),
             }
         }
     }
@@ -1233,7 +1270,7 @@ mod tests {
                 .unwrap();
             assert_eq!(
                 tool["annotations"]["readOnlyHint"],
-                json!(spec.scope != Scope::Write),
+                json!(spec.scope != Scope::Write && !HOST_ACTIONS_THAT_CHANGE.contains(&spec.name)),
                 "{} readOnlyHint",
                 spec.name
             );

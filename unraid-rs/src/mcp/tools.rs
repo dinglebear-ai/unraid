@@ -13,6 +13,7 @@ use crate::token_limit::truncate_if_needed;
 use self::arg_helpers::{i64_arg, string_arg, string_array_arg, usize_arg};
 use self::paginate::paginate_array;
 use super::AppState;
+use super::host_actions::{self, is_host_action, usable_action_names};
 use super::schemas::{ACTIONS, Scope};
 #[cfg(any(test, feature = "test-support"))]
 use super::server_selection::take_target;
@@ -46,6 +47,9 @@ pub(crate) enum ToolError {
     /// Any other upstream-side failure. In-band tool error.
     #[error("{0}")]
     Upstream(String),
+    /// The host helper refused or couldn't be reached. In-band tool error.
+    #[error("{0}")]
+    Host(String),
     /// Internal/unexpected error (e.g. serialization). In-band tool error.
     #[error("{0}")]
     Internal(#[from] anyhow::Error),
@@ -200,7 +204,7 @@ async fn dispatch(state: &AppState, target: Target<'_>, args: Value) -> Result<V
     let action = match string_arg(&args, "action") {
         Some(a) => a,
         None => {
-            let enabled = enabled_action_names(&state.config.tools);
+            let enabled = usable_action_names(state).await;
             let valid = enabled.join(", ");
             let example = enabled
                 .iter()
@@ -236,8 +240,8 @@ async fn dispatch(state: &AppState, target: Target<'_>, args: Value) -> Result<V
     }
 }
 
-fn unknown_action(tools: &McpToolsConfig, action: &str) -> ToolError {
-    let valid = enabled_action_names(tools).join(", ");
+fn unknown_action(tools: &McpToolsConfig, valid: &[&str], action: &str) -> ToolError {
+    let valid = valid.join(", ");
     let help_hint =
         enabled_action_hint(tools, "help", "\nSee: action=help for full documentation.");
     ToolError::InvalidParams(format!(
@@ -1200,7 +1204,25 @@ async fn dispatch_action(
             ))
         }
 
-        other => Err(unknown_action(&state.config.tools, other)),
+        host if is_host_action(host) => {
+            let request = host_actions::parse(host, args)?;
+            let helper = state.service.host();
+            // Ask Unraid nothing for a call that the helper would never see.
+            helper
+                .caller()
+                .map_err(|error| host_actions::failed(host, error))?;
+            let boxes = svc!(state.service.box_ids())?;
+            helper
+                .request(request, boxes)
+                .await
+                .map_err(|error| host_actions::failed(host, error))
+        }
+
+        other => Err(unknown_action(
+            &state.config.tools,
+            &enabled_action_names(&state.config.tools),
+            other,
+        )),
     }
 }
 
@@ -1233,18 +1255,23 @@ async fn dispatch_local(state: &AppState, action: &str, args: &Value) -> Result<
                     "pid": std::process::id(),
                 },
                 "counters": snap,
+                "host_helper": host_actions::status(state.servers.host()).await,
             }))
         }
 
         "help" => {
-            let enabled_actions = enabled_action_names(&state.config.tools);
+            let enabled_actions = usable_action_names(state).await;
             Ok(json!({
                 "help": enabled_help_text(&enabled_actions),
                 "enabled_actions": enabled_actions,
             }))
         }
 
-        other => Err(unknown_action(&state.config.tools, other)),
+        other => Err(unknown_action(
+            &state.config.tools,
+            &usable_action_names(state).await,
+            other,
+        )),
     }
 }
 

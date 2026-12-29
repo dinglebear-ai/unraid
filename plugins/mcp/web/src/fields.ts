@@ -159,6 +159,30 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
+    title: "Host helper",
+    col: "a",
+    fields: [
+      {
+        key: "HOST_HELPER",
+        label: "Run the host helper",
+        help: "A small root process that does what the Unraid API can't. It listens on this server only, never on the network, and does nothing until a switch below is on. The MCP server can't change these switches.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_DISK_USAGE",
+        label: "Disk usage",
+        help: "Lets the helper add up what fills your disks. It only reads, and it skips sleeping disks unless a request asks for them. Results include share names and the top two levels of folder names in each share.",
+        kind: "toggle",
+      },
+      {
+        key: "UNRAID_RMCP_ALLOW_HOST_ACTIONS",
+        label: "Let MCP clients use it",
+        help: "Adds the unraid:host scope to the bearer token above and lets OAuth clients ask for it. Off, no client can reach the helper. It has no effect while HTTP auth is disabled or the server is bound to loopback.",
+        kind: "toggle",
+      },
+    ],
+  },
+  {
     title: "Google OAuth",
     col: "c",
     gated: true,

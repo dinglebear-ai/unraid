@@ -107,7 +107,9 @@ pub(super) fn take_target<'a>(
 fn access(scope: Scope) -> Access {
     match scope {
         Scope::Write => Access::Change,
-        Scope::Read | Scope::None => Access::Read,
+        // The host helper refuses a call that isn't for its own box, so leaving the
+        // name out can't make a host action land on the wrong one.
+        Scope::Read | Scope::Host | Scope::None => Access::Read,
     }
 }
 

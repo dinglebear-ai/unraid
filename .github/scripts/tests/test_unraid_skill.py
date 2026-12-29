@@ -17,7 +17,7 @@ import run  # noqa: E402
 import stub  # noqa: E402
 
 SPEC = contract.load()
-ROW = re.compile(r"^\| `(\w+)` \| (R|W!?) \| (.*?) \| .+ \|$", re.MULTILINE)
+ROW = re.compile(r"^\| `(\w+)` \| (R|W!?|H) \| (.*?) \| .+ \|$", re.MULTILINE)
 
 
 class SkillTests(unittest.TestCase):
@@ -29,7 +29,7 @@ class SkillTests(unittest.TestCase):
 
     def test_reference_marks_writes_and_server_prompts(self):
         for name, mark, _ in self.rows():
-            expected = "W!" if name in SPEC.destructive else "W" if SPEC.is_write(name) else "R"
+            expected = "W!" if name in SPEC.destructive else {"Write": "W", "Host": "H"}.get(SPEC.scopes[name], "R")
             self.assertEqual(mark, expected, name)
 
     def test_reference_parameters_match_the_server(self):

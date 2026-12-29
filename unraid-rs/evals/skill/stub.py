@@ -49,6 +49,10 @@ TYPES = {"string": str, "boolean": bool, "integer": int, "object": dict, "array"
 ACCESS = {"access_type": ["DYNAMIC", "ALWAYS", "DISABLED"], "forward_type": ["UPNP", "STATIC"]}
 
 
+HELPER_OFF = ("Host actions are off for this server. The owner of the Unraid box can turn them on in "
+              "Settings > Unraid MCP, under Host helper.")
+
+
 class InvalidParams(Exception):
     """Protocol error: the caller can fix the request."""
 
@@ -92,6 +96,9 @@ class Stub:
         disabled = set(self.config.get("disabled", []))
         allowed = self.config.get("enabled") or self.contract.actions
         self.enabled = [a for a in self.contract.actions if a in allowed and a not in disabled]
+        self.host = [a for a in self.contract.actions if self.contract.scopes[a] == "Host"]
+        if not self.config.get("host_helper"):  # off, as on a fresh install: its actions aren't listed
+            self.enabled = [a for a in self.enabled if a not in self.host]
         self.projection = self.config.get("projection", "legacy")
         # Server name -> its own overlays. The first is the default. Without it, one unnamed server.
         self.servers: dict[str, list] = self.config.get("servers", {})
@@ -195,6 +202,8 @@ class Stub:
         if (tool == "unraid") == (self.projection == "atomic"):
             raise InvalidParams(f'unknown MCP tool "{tool}" in {self.projection} projection')
         if action not in self.enabled:
+            if action in self.host:
+                raise InvalidParams("forbidden: requires scope: unraid:host")
             if action in self.contract.scopes:
                 raise InvalidParams(f"MCP action unraid.{action} is disabled by server policy")
             raise InvalidParams(f'unknown unraid action: "{action}"\nValid actions: {", ".join(self.enabled)}\n'
@@ -314,7 +323,12 @@ class Stub:
                      "error": "connection failed" if name in down else None} for index, name in enumerate(self.servers or [None])]
             return {"servers": rows}
         if action == "status":
-            return {"status": "ok", "server": {"version": "0.0.0-stub", "pid": 1}, "counters": {}}
+            on = bool(self.config.get("host_helper"))
+            helper = {"state": "running" if on else "not_allowed", "unavailable_actions": [] if on else self.host,
+                      "explanation": "The host helper is running." if on else HELPER_OFF}
+            return {"status": "ok", "server": {"version": "0.0.0-stub", "pid": 1}, "counters": {}, "host_helper": helper}
+        if action in self.host:
+            return self._disk_usage(action, args)
         if action == "help":
             names = "\n".join(f"- `{name}`" for name in self.enabled)
             return {"help": f"# unraid MCP Tool\n\nEnabled actions on this server:\n{names}\n\nUse the tools/list schema for "
@@ -384,6 +398,43 @@ class Stub:
             self.data["array"]["array"]["state"] = state
             return {"array": {"setState": {"id": "array/1", "state": state}}}
         return self.data[action]
+
+    def _disk_usage(self, action: str, args: dict):
+        """One finished scan of two disks, with a third asleep."""
+        unknown = set(args) - set(self.contract.parameters[action])
+        if unknown:
+            raise InvalidParams(f"{action}: unknown field `{sorted(unknown)[0]}`")
+        if action != "disk_usage" and "scan" not in self.data:
+            raise InvalidParams("There is no scan to show. Start one with disk_usage.")
+        woken = self.data.get("scan", {})
+        job = {"id": "scan-1798500000-1", "state": "running", "disks_total": 2}
+        if action == "disk_usage":
+            wake = bool(args.get("wake_disks"))
+            plan = {"reads": [{"disk": "disk1", "kind": "array"}, {"disk": "cache", "kind": "pool"}],
+                    "skips": [] if wake else [{"disk": "disk2", "reason": "asleep"}], "shares": args.get("shares") or "all",
+                    "stops_after": {"minutes": 30, "files_and_folders": 50_000_000}, "warnings": []}
+            if args.get("dry_run"):
+                return {"started": False, "dry_run": True, "plan": plan}
+            if "scan" in self.data:
+                return {"started": False, "message": "A scan is already running, and only one runs at a time.", "job": job}
+            self.data["scan"] = {"wake": wake}
+            return {"started": True, "job": job, "plan": plan}
+        if action == "disk_usage_cancel":
+            return {"cancelling": False, "message": "That scan had already finished, so nothing changed.", "job": job}
+        gib = 1 << 30
+        rows = [("media", 5200 * gib, 5120, {"disk1": 5200 * gib}), ("downloads", 235 * gib, 880, {"cache": 235 * gib}),
+                ("appdata", 96 * gib, 412_000, {"cache": 96 * gib})]
+        folders = [("media/films", 3900 * gib, 1400, {"disk1": 3900 * gib}), ("media/shows", 1300 * gib, 3720, {"disk1": 1300 * gib}),
+                   ("appdata/plex", 71 * gib, 390_000, {"cache": 71 * gib}), ("appdata/postgres", 9 * gib, 2100, {"cache": 9 * gib})]
+        keep = lambda path: args.get("share") in (None, path.split("/")[0])  # noqa: E731
+        row = lambda r: {"path": r[0], "bytes": r[1], "files": r[2], "on": r[3]}  # noqa: E731
+        return {"job": job | {"state": "finished"}, "complete": bool(woken.get("wake")),
+                "not_counted": [] if woken.get("wake") else ["disk2 was skipped because it is asleep."],
+                "shares": {"largest": [row(r) for r in rows if keep(r[0])], "not_shown": 0},
+                "folders": {"largest": [row(r) for r in folders if keep(r[0])], "not_shown": 0},
+                "stuck_files": {"shares": [{"share": "downloads", "disk": "cache", "bytes": 235 * gib, "files": 880,
+                                            "why": "The share is set to the array only, and the mover skips it."}]
+                                if keep("downloads") else [], "not_shown": 0}}
 
     def _api_key(self, action: str, args: dict):
         """Keys as the server returns them: a secret only for a key that is new."""

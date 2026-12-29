@@ -35,6 +35,8 @@ implemented. Read actions require `unraid:read`; mutating actions require
 | `src/mcp/routes.rs` | Axum router: `/mcp`, `/health`, OAuth discovery routes |
 | `src/mcp/prompts.rs` | MCP prompts (`server_summary`) |
 | `src/mcp.rs` | `AppState`, `AuthPolicy`, `build_auth_layer` |
+| `src/host.rs`, `src/host/` | Host helper: the root process (`runraid host-helper`), its protocol, and the server's client for it |
+| `src/mcp/host_actions.rs` | Maps `unraid:host` actions to helper requests and hides them while they can't be used |
 | `src/config.rs` | Config structs, env loading, TOML parsing |
 | `src/cli.rs` | CLI arg parsing, human-readable formatters |
 | `src/main.rs` | Mode dispatch: HTTP server / stdio / CLI |
@@ -55,6 +57,8 @@ implemented. Read actions require `unraid:read`; mutating actions require
 **cynic gotchas** (learned the hard way): `ID!` → `cynic::Id` (not `String`); `BigInt` → string scalar, `Float`/`Int` → numbers; a Rust-keyword field (`type`, `virtual`) needs `r#type` + `#[cynic(rename = "...")]`; a GraphQL **argument** named after a keyword (`type:`) can't be expressed — `delete_notification` is omitted for this reason; enums whose SDL name differs in case (`UPSServiceState`) or whose values are lowercase (`ThemeName`) / double-underscored (`CONNECT__REMOTE_ACCESS`) need hand-written `#[cynic(graphql_type/rename)]`; namespaced mutations map to a selection — `mutation { vm { start } }` needs paired `Mutation`-root + `VmMutations`-namespace structs.
 
 **Scope model (`schemas.rs::Scope`).** `ActionSpec.scope` is `Scope::None` (only `help`), `Scope::Read` (`unraid:read` — queries + `status`), or `Scope::Write` (`unraid:admin` — mutations). `unraid:admin` satisfies `unraid:read`, so a read-scoped token can't reach a mutation. `required_scope_for` derives gating from this single source.
+
+**Host helper actions.** `Scope::Host` (`unraid:host`) is satisfied by no other scope. These actions go to the helper over a local socket, not to GraphQL. To add one, extend `HostRequest` in `src/host/protocol.rs`, handle it in `src/host/helper.rs` behind a switch in `Features`, and add it to `HOST_ACTIONS`. A request may carry names that the helper looks up in Unraid's own lists. It must never carry a path or a command. The helper refuses a request whose `boxes` don't match its own GUIDs, so keep that check ahead of anything new. Rights the feature needs go in the capability list in the plugin's `rc.unraid-mcp-helper`. An action that changes something also needs the destructive confirmation below.
 
 **Adding an action.** Extend `ACTIONS` in `schemas.rs` with its scope and `action_params.rs` with the action's parameter contract. Add the typed operation, client method, service pass-through, shared dispatch arm, applicable CLI handling, and scenario fixtures. Review the mock router and catalog-derived test lists rather than assuming every new operation is covered automatically. Run the affected schema, projection, selector, scope, and destructive-confirmation tests so legacy and atomic tools retain the same behavior.
 
@@ -80,6 +84,8 @@ UNRAID_RMCP_PORT               Bind port (default 40010)
 UNRAID_RMCP_PROJECTION         Tool projection: legacy (default), atomic, or both
 UNRAID_RMCP_ENABLED_TOOLS      Comma-separated MCP tool/action allowlist
 UNRAID_RMCP_DISABLED_TOOLS     Comma-separated MCP tool/action denylist
+UNRAID_RMCP_ALLOW_HOST_ACTIONS Let this server grant unraid:host (default false)
+UNRAID_HELPER_SOCKET          Host helper socket; set by the Unraid plugin
 UNRAID_RMCP_TOKEN              Static bearer token for /mcp
 UNRAID_RMCP_DISABLE_HTTP_AUTH  Disable MCP auth entirely (1/true/yes)
 UNRAID_RMCP_NO_AUTH            Alias that disables MCP auth entirely (1/true/yes)
@@ -151,6 +157,7 @@ parallel atomic dispatcher or authorization list.
 |------|---------------|
 | `tests/auth_modes.rs` | Auth middleware: LoopbackDev, bearer, OAuth; `/health`, `/mcp`, well-known routes |
 | `tests/confirmations.rs` | Nothing destructive reaches Unraid before approval, names in the form, API key secrets |
+| `tests/host_helper.rs` | Who can reach the host helper through the server, with a stand-in helper |
 | `tests/cli_help.rs` | `--help` and `--version` flags |
 | `tests/oauth_flow.rs` | RS256 JWT acceptance/rejection, scope checks, expired/wrong-issuer tokens |
 | `tests/rmcp_compat.rs` | RMCP stateless JSON-response mode, SSE negotiation |

@@ -37,6 +37,41 @@ prepare_appdata() {
         log "FATAL: ${error}"
         return 1
     fi
+    if ! error="$(unraid_mcp_prepare_state "${APPDATA_DIR}" 2>&1 \
+        && unraid_mcp_prepare_runtime_dir 2>&1)"; then
+        log "FATAL: ${error}"
+        return 1
+    fi
+}
+
+# Fill RUN_AS with the command prefix that starts the server as its own user,
+# with no rights beyond that user's. When that can't work on this box, the server
+# starts as root, as every earlier release did, and the host helper refuses it.
+RUN_AS=()
+choose_server_user() {
+    local bin="$1" caps="-all"
+    if [ "$(plugin_port)" -lt 1024 ] 2>/dev/null; then
+        caps="-all,+net_bind_service"
+    fi
+    RUN_AS=(setpriv "--reuid=${UNRAID_MCP_SERVER_UID}" "--regid=${UNRAID_MCP_SERVER_GID}"
+        --clear-groups --no-new-privs
+        "--inh-caps=${caps}" "--ambient-caps=${caps}" "--bounding-set=${caps}" --)
+    if ! (cd / && "${RUN_AS[@]}" test -x "${bin}" -a -w "${UNRAID_HOME}") 2>/dev/null; then
+        log "WARNING: the server's own user can't use ${bin} or ${UNRAID_HOME}, so the server runs as root and host actions stay off. Check the permissions on the appdata share."
+        RUN_AS=()
+    fi
+}
+
+# The CA bundle usually sits on the flash drive, which only root can read.
+publish_ca_bundle() {
+    local copy="${UNRAID_MCP_RUNTIME_DIR}/ca-bundle.pem"
+    rm -f "${copy}"
+    [ -n "${UNRAID_API_CA_BUNDLE:-}" ] || return 0
+    if ! install -m 0640 "${UNRAID_API_CA_BUNDLE}" "${copy}"; then
+        log "FATAL: UNRAID_API_CA_BUNDLE is not readable: ${UNRAID_API_CA_BUNDLE}"
+        return 1
+    fi
+    export UNRAID_API_CA_BUNDLE="${copy}"
 }
 
 pid_matches() {
@@ -211,9 +246,16 @@ start() {
         return 1
     fi
 
+    publish_ca_bundle || return 1
+    choose_server_user "${bin}"
+    # Set here and not in the settings, so no setting can point it elsewhere.
+    export UNRAID_HELPER_SOCKET="${UNRAID_MCP_RUNTIME_DIR}/host-helper.sock"
+
     rotate_log
     log "starting $("${bin}" --version 2>/dev/null || echo runraid)"
-    setsid "${bin}" serve >>"${LOG_FILE}" 2>&1 &
+    # From /, because the server looks for a config.toml where it starts, and the
+    # folder this script was called from may be one that only root can enter.
+    (cd / && exec setsid "${RUN_AS[@]}" "${bin}" serve) >>"${LOG_FILE}" 2>&1 &
     pid=$!
     printf '%s\n' "${pid}" >"${PID_FILE}"
     url="$(health_url)"

@@ -54,6 +54,12 @@ if [ ! -f "&plugin;/unraid-mcp.cfg" ]; then
 fi
 chmod 600 "&plugin;/unraid-mcp.cfg" 2>/dev/null || true
 
+# Host helper switches — all off until the user turns them on in Settings.
+if [ ! -f "&plugin;/host-helper.cfg" ]; then
+  printf 'HELPER="disabled"\nDISK_USAGE="disabled"\n' > "&plugin;/host-helper.cfg"
+fi
+chmod 600 "&plugin;/host-helper.cfg" 2>/dev/null || true
+
 # Bootstrap the env file ONLY if absent — never clobber user config.
 if [ ! -f "&plugin;/.env" ]; then
   touch "&plugin;/.env"
@@ -97,14 +103,19 @@ if [ ! -f "&plugin;/.env" ]; then
 fi
 
 # Wire the service + event scripts (rootfs is RAM — re-done every install/boot).
-chmod +x "&emhttp;/scripts/"*.sh "&emhttp;/scripts/rc.unraid-mcp" "&emhttp;/event/"* "&emhttp;/nchan/"* 2>/dev/null || true
+chmod +x "&emhttp;/scripts/"*.sh "&emhttp;/scripts/rc.unraid-mcp" "&emhttp;/scripts/rc.unraid-mcp-helper" "&emhttp;/event/"* "&emhttp;/nchan/"* 2>/dev/null || true
 ln -sf "&emhttp;/scripts/rc.unraid-mcp" /etc/rc.d/rc.unraid-mcp
+ln -sf "&emhttp;/scripts/rc.unraid-mcp-helper" /etc/rc.d/rc.unraid-mcp-helper
 
 # If the array is already mounted (plugin installed on a running system) and
-# the service is enabled, start now instead of waiting for the next boot.
+# the service is enabled, start now instead of waiting for the next boot. After
+# an upgrade that means a restart, or the old release would keep running.
 source "&plugin;/unraid-mcp.cfg" 2>/dev/null || true
-if [ "$SERVICE" = "enabled" ] &amp;&amp; /usr/bin/pgrep -f emhttpd >/dev/null 2>&amp;1 &amp;&amp; mount | grep -q '/mnt/user'; then
-  /etc/rc.d/rc.unraid-mcp start || true
+if /usr/bin/pgrep -f emhttpd >/dev/null 2>&amp;1 &amp;&amp; mount | grep -q '/mnt/user'; then
+  /etc/rc.d/rc.unraid-mcp-helper restart || true
+  if [ "$SERVICE" = "enabled" ]; then
+    /etc/rc.d/rc.unraid-mcp restart || true
+  fi
 fi
 
 echo ""
@@ -121,7 +132,9 @@ echo ""
 <FILE Run="/bin/bash" Method="remove">
 <INLINE>
 /etc/rc.d/rc.unraid-mcp stop 2>/dev/null || true
-rm -f /etc/rc.d/rc.unraid-mcp
+/etc/rc.d/rc.unraid-mcp-helper stop 2>/dev/null || true
+rm -f /etc/rc.d/rc.unraid-mcp /etc/rc.d/rc.unraid-mcp-helper
+rm -rf /var/run/&name;
 removepkg &name; 2>/dev/null || true
 rm -rf "&emhttp;" /usr/local/&name;
 echo "unraid-mcp removed. Config (including tokens) kept at &plugin;."

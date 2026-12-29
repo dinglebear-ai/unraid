@@ -1,0 +1,135 @@
+#!/bin/bash
+# rc.unraid-mcp-helper — service control for the Unraid MCP host helper.
+#
+# The helper is a root process that does the few things the Unraid API can't. It
+# listens on a local socket only, and it runs only while its switch is on in
+# Settings -> Unraid MCP. Symlinked to /etc/rc.d/ by the .plg install script.
+
+PLUGIN_NAME="unraid-mcp"
+EMHTTP_DIR="/usr/local/emhttp/plugins/${PLUGIN_NAME}"
+# Always the binary from the package, which the plugin manager checked. The
+# self-updated one lives in appdata, where containers and shares can reach.
+HELPER_BIN="/usr/local/${PLUGIN_NAME}/bin/runraid"
+SWITCHES_FILE="/boot/config/plugins/${PLUGIN_NAME}/host-helper.cfg"
+PID_FILE="/var/run/${PLUGIN_NAME}-helper.pid"
+LOG_DIR="/var/log/${PLUGIN_NAME}"
+LOG_FILE="${LOG_DIR}/host-helper.log"
+LOG_MAX_BYTES=$((5 * 1024 * 1024))
+
+# shellcheck source=unraid-mcp-paths.sh
+source "${EMHTTP_DIR}/scripts/unraid-mcp-paths.sh"
+
+SOCKET="${UNRAID_MCP_RUNTIME_DIR}/host-helper.sock"
+
+log() {
+    mkdir -p "${LOG_DIR}" 2>/dev/null || true
+    echo "$(date '+%Y-%m-%d %H:%M:%S') rc.${PLUGIN_NAME}-helper: $*" >>"${LOG_FILE}" 2>/dev/null
+    echo "rc.${PLUGIN_NAME}-helper: $*"
+}
+
+# The last assignment wins, and only the exact word counts, as in the helper.
+switched_on() {
+    [ -f "${SWITCHES_FILE}" ] && [ ! -L "${SWITCHES_FILE}" ] || return 1
+    [ "$(tr -d '\r' <"${SWITCHES_FILE}" | sed -n 's/^[[:space:]]*HELPER="\{0,1\}\([a-z]*\)"\{0,1\}[[:space:]]*$/\1/p' | tail -n1)" = "enabled" ]
+}
+
+pid_matches() {
+    local pid="$1"
+    [ -n "${pid}" ] && [ -d "/proc/${pid}" ] || return 1
+    tr '\0' ' ' <"/proc/${pid}/cmdline" 2>/dev/null | grep -qE '(^|/)runraid host-helper '
+}
+
+is_running() {
+    pid_matches "$(cat "${PID_FILE}" 2>/dev/null)"
+}
+
+start() {
+    if ! switched_on; then
+        # Off is the normal state, so it isn't an error and isn't logged.
+        stop_quietly
+        return 0
+    fi
+    if is_running; then
+        log "already running (pid $(cat "${PID_FILE}"))"
+        return 0
+    fi
+    if ! command -v setpriv >/dev/null 2>&1; then
+        log "FATAL: setpriv is missing, so the helper's rights can't be limited"
+        return 1
+    fi
+    if [ ! -x "${HELPER_BIN}" ]; then
+        log "FATAL: runraid binary missing at ${HELPER_BIN}"
+        return 1
+    fi
+    local error pid
+    if ! error="$(unraid_mcp_prepare_runtime_dir 2>&1)"; then
+        log "FATAL: ${error}"
+        return 1
+    fi
+    # After a boot this runs before the MCP server has made the folder.
+    mkdir -p "${LOG_DIR}"
+    if [ -f "${LOG_FILE}" ] && [ "$(stat -c%s "${LOG_FILE}" 2>/dev/null || echo 0)" -ge "${LOG_MAX_BYTES}" ]; then
+        mv -f "${LOG_FILE}" "${LOG_FILE}.1"
+    fi
+
+    # Root in name, with the one right its features need: reading any folder.
+    # It can't change what other users own, mount, load a module or trace a
+    # process. A feature that needs more has to add it here. The low priority
+    # keeps a scan out of the way of everything else.
+    (
+        cd / || exit 1
+        exec setsid env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+            nice -n 10 ionice -c 2 -n 7 \
+            setpriv --inh-caps=-all --bounding-set=-all,+dac_read_search --clear-groups --no-new-privs -- \
+            "${HELPER_BIN}" host-helper --server-uid "${UNRAID_MCP_SERVER_UID}" >>"${LOG_FILE}" 2>&1
+    ) &
+    pid=$!
+    printf '%s\n' "${pid}" >"${PID_FILE}"
+    for _ in $(seq 1 25); do
+        if [ ! -d "/proc/${pid}" ]; then
+            break
+        fi
+        if pid_matches "${pid}" && [ -S "${SOCKET}" ]; then
+            log "started (pid ${pid})"
+            return 0
+        fi
+        sleep 0.2
+    done
+    log "FATAL: the helper didn't start — check ${LOG_FILE}"
+    kill -9 "${pid}" 2>/dev/null || true
+    rm -f "${PID_FILE}"
+    return 1
+}
+
+stop_quietly() {
+    local pid
+    pid="$(cat "${PID_FILE}" 2>/dev/null)"
+    if pid_matches "${pid}"; then
+        kill "${pid}" 2>/dev/null || true
+        for _ in $(seq 1 25); do
+            pid_matches "${pid}" || break
+            sleep 0.2
+        done
+        # The array may be waiting for this, and a scan only reads.
+        pid_matches "${pid}" && kill -9 "${pid}" 2>/dev/null
+        log "stopped (pid ${pid})"
+    fi
+    rm -f "${PID_FILE}" "${SOCKET}"
+}
+
+status() {
+    if is_running; then
+        echo "running (pid $(cat "${PID_FILE}"))"
+        return 0
+    fi
+    echo "stopped"
+    return 1
+}
+
+case "${1:-}" in
+    start) start ;;
+    stop) stop_quietly ;;
+    restart) stop_quietly && start ;;
+    status) status ;;
+    *) echo "usage: $0 start|stop|restart|status"; exit 1 ;;
+esac

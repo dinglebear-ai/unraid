@@ -354,7 +354,8 @@ async fn stdio_can_disable_the_entire_mcp_tool() {
 
 /// The agent plugin's `.mcp.json` passes `""` for both policy env vars by
 /// default. Empty MUST behave as unset — the server starts and exposes the
-/// full canonical action enum. Breaking this bricks default plugin installs.
+/// full canonical action enum, less the host helper actions this install can't
+/// run. Breaking this bricks default plugin installs.
 #[tokio::test]
 async fn stdio_empty_policy_env_vars_expose_the_full_action_enum() {
     let temp = TempDir::new().unwrap();
@@ -370,9 +371,12 @@ async fn stdio_empty_policy_env_vars_expose_the_full_action_enum() {
     let tools = service.list_tools(Default::default()).await.unwrap();
     assert_eq!(tools.tools.len(), 1);
     let tool = serde_json::to_value(&tools.tools[0]).unwrap();
+    let host_actions = unraid_rmcp::mcp::host_action_names();
+    let mut expected = unraid_rmcp::mcp::all_action_names();
+    expected.retain(|name| !host_actions.contains(name));
     assert_eq!(
         tool["inputSchema"]["properties"]["action"]["enum"],
-        serde_json::to_value(unraid_rmcp::mcp::all_action_names()).unwrap()
+        serde_json::to_value(expected).unwrap()
     );
 
     cancel_and_drain(service, stderr).await;

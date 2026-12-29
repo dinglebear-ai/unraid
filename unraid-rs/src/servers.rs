@@ -18,6 +18,7 @@ use crate::{
     app::UnraidService,
     config::{Config, UnraidConfig},
     graphql::UnraidClient,
+    host::client::{HelperConfig, HostClient},
     observability::{UpstreamHealth, probe_upstream},
 };
 
@@ -111,6 +112,12 @@ pub(crate) fn validate_servers(config: &Config) -> Result<()> {
         if api.name.is_some() {
             bail!(
                 "[servers.{name}] must not set `name`: the table's own name is the server's name"
+            );
+        }
+        if api.helper != HelperConfig::default() {
+            bail!(
+                "[servers.{name}] must not set `helper`: there is one host helper, on the box this \
+                 program runs on, and its place is in [unraid]"
             );
         }
     }
@@ -247,6 +254,7 @@ impl UnraidServers {
                 service: UnraidService::new(client),
             });
         }
+        let host = HostClient::new(&config.unraid.helper, config.mcp.allow_host_actions);
         let default = match &config.default_server {
             Some(name) => servers
                 .iter()
@@ -256,7 +264,28 @@ impl UnraidServers {
         Ok(Self {
             servers: servers.into(),
             default,
-        })
+        }
+        .with_host(&host))
+    }
+
+    /// Give every server the client for the host helper on this box. Only one of
+    /// them can be this box, and the helper works out which: it refuses a request
+    /// for any other.
+    #[must_use]
+    pub fn with_host(&self, host: &HostClient) -> Self {
+        let servers = self.iter().map(|server| UnraidServer {
+            identity: server.identity.clone(),
+            service: server.service.clone().with_host(host.clone()),
+        });
+        Self {
+            servers: servers.collect(),
+            default: self.default,
+        }
+    }
+
+    /// The client for the host helper on this box, the same for every server.
+    pub fn host(&self) -> &HostClient {
+        self.servers[0].service.host()
     }
 
     /// The single unnamed server, for callers that already have a service.

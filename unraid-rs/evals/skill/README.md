@@ -7,7 +7,7 @@ against an offline stand-in for the server, never a real one.
 
 | File | What it is |
 | --- | --- |
-| `cases.json` | 28 requests with the checks a good run must pass |
+| `cases.json` | 32 requests with the checks a good run must pass |
 | `triggers.json` | 24 messages, half of which should load the skill |
 | `contract.py` | Reads actions, parameters, required parameters and destructive actions from `src/mcp` |
 | `stub.py` | Stand-in for the MCP server and the `runraid` CLI. Replies come from `tests/fixtures/scenarios` |
@@ -163,3 +163,14 @@ notifications after the report, so `health_check` gave it a better start but did
 
 `app_search` was added, with guidance and one case. `app-search-same-name` passes 3 of 3 runs with
 the updated skill. The other cases weren't run again for it.
+
+### Seventh round, 29 December 2026
+
+The host helper and its first feature, disk usage, came with four new cases. Each was run
+three times, and `disabled-by-policy`, `failing-disk` and `mover-not-available`, which sit
+closest to the new text, once each. The other cases weren't run again.
+
+15 of 15 runs pass. The three runs of `disk-usage-names-skipped-disks` failed at first,
+because the case counted a dry run as a second scan. A dry run reads nothing and is good
+practice, so the case was changed and the same runs graded again. The stub's sizes were
+adjusted afterwards to add up to the disks' own figures, and no check depends on them.

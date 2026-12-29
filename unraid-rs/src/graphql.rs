@@ -1780,6 +1780,21 @@ impl UnraidClient {
             .await
     }
 
+    /// The GUIDs of this server's flash drive and of its license. Together they say
+    /// which box it is, whatever address it was reached at.
+    pub async fn box_ids(&self) -> Result<Vec<String>> {
+        use cynic::QueryBuilder;
+        let reply = self
+            .run_typed(crate::gql_typed::BoxIdsQuery::build(()))
+            .await?;
+        Ok(["flashGuid", "regGuid"]
+            .iter()
+            .filter_map(|key| reply["vars"][key].as_str())
+            .filter(|guid| !guid.is_empty())
+            .map(str::to_owned)
+            .collect())
+    }
+
     pub async fn registration(&self) -> Result<Value> {
         use cynic::QueryBuilder;
         self.run_typed(crate::gql_typed::RegistrationReadQuery::build(()))

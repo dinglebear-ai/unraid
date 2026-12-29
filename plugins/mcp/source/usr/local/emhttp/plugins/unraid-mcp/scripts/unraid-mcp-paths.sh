@@ -54,6 +54,64 @@ unraid_mcp_prepare_persistent_paths() {
             return 1
         fi
         chown 0:0 "${path}" 2>/dev/null || true
-        chmod 700 "${path}" 2>/dev/null || true
+        # Others may pass through but not list: the server's own user has to reach
+        # the state folder, and the binary when it has been self-updated.
+        chmod 711 "${path}" 2>/dev/null || true
     done
+}
+
+# ── the server's own user ─────────────────────────────────────────────────────
+#
+# The server faces the network, so it runs as a user that owns nothing on the
+# box. It is a bare number with no account: nothing can log in as it, and the
+# Users page doesn't list it.
+# shellcheck disable=SC2034 # read by the scripts that source this file
+UNRAID_MCP_SERVER_UID=40010
+UNRAID_MCP_SERVER_GID=40010
+# The helper has this path built in, so it isn't a setting.
+UNRAID_MCP_RUNTIME_DIR="/var/run/unraid-mcp"
+
+# The folder the server may write to. Its parent stays root's, because the binary
+# that root starts lives beside it, in bin.
+unraid_mcp_prepare_state() {
+    local appdata_dir="$1" uid="${2:-${UNRAID_MCP_SERVER_UID}}" gid="${3:-${UNRAID_MCP_SERVER_GID}}"
+    local state="${appdata_dir}/state" fresh="${appdata_dir}/state.new" name
+    if [ -L "${state}" ] || { [ -e "${state}" ] && [ ! -d "${state}" ]; }; then
+        echo "refusing unsafe state folder ${state}" >&2
+        return 1
+    fi
+    if [ ! -d "${state}" ]; then
+        # Earlier releases ran as root and kept these in the parent. They are
+        # copied, not moved, so going back to such a release still works.
+        rm -rf "${fresh}"
+        mkdir -m 700 "${fresh}" || return 1
+        for name in auth.db auth.db-wal auth.db-shm auth-jwt.pem .env; do
+            [ -f "${appdata_dir}/${name}" ] && [ ! -L "${appdata_dir}/${name}" ] || continue
+            chmod 600 "${appdata_dir}/${name}"
+            cp -p "${appdata_dir}/${name}" "${fresh}/${name}" || return 1
+        done
+        mv -T "${fresh}" "${state}" || return 1
+    fi
+    # Earlier releases closed the folder of a self-updated binary to everyone but
+    # root, and the server's user has to be able to run it.
+    if [ -d "${appdata_dir}/bin" ] && [ ! -L "${appdata_dir}/bin" ]; then
+        chmod 711 "${appdata_dir}/bin"
+    fi
+    # Tools that reset permissions on appdata take these files away from the
+    # server. Files with a second name are left alone, because giving one of
+    # those away could give away a file somewhere else.
+    find "${state}" -xdev \( -type d -o \( -type f -links 1 \) \) ! -user "${uid}" \
+        -exec chown -h "${uid}:${gid}" {} +
+    chmod 700 "${state}"
+}
+
+# Holds the helper's socket. Root owns it, the server's group may enter it, and
+# the setgid bit gives the socket that group.
+unraid_mcp_prepare_runtime_dir() {
+    local dir="${1:-${UNRAID_MCP_RUNTIME_DIR}}" gid="${2:-${UNRAID_MCP_SERVER_GID}}"
+    if [ -L "${dir}" ]; then
+        echo "refusing symlinked runtime folder ${dir}" >&2
+        return 1
+    fi
+    mkdir -p "${dir}" && chown "0:${gid}" "${dir}" && chmod 2750 "${dir}"
 }

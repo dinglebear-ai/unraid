@@ -7,8 +7,9 @@ takes `server`, and every change requires it.
 - **R**: read, needs `unraid:read`
 - **W**: change, needs `unraid:admin`
 - **W!**: change that the server confirms with the user first
+- **H**: runs in the host helper, needs `unraid:host`, and is listed only while the owner has it switched on
 
-Contents: [Array, disks and parity](#array-disks-and-parity), [Docker](#docker), [Docker folders](#docker-folders), [Virtual machines](#virtual-machines), [Notifications](#notifications), [System](#system), [UPS](#ups), [Apps](#apps), [Plugins](#plugins), [API keys and permissions](#api-keys-and-permissions), [Backup](#backup), [Remote access and Unraid Connect](#remote-access-and-unraid-connect), [Single sign-on](#single-sign-on), [Look and first setup](#look-and-first-setup)
+Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk-usage), [Docker](#docker), [Docker folders](#docker-folders), [Virtual machines](#virtual-machines), [Notifications](#notifications), [System](#system), [UPS](#ups), [Apps](#apps), [Plugins](#plugins), [API keys and permissions](#api-keys-and-permissions), [Backup](#backup), [Remote access and Unraid Connect](#remote-access-and-unraid-connect), [Single sign-on](#single-sign-on), [Look and first setup](#look-and-first-setup)
 
 ## Array, disks and parity
 
@@ -30,6 +31,14 @@ Contents: [Array, disks and parity](#array-disks-and-parity), [Docker](#docker),
 | `parity_check_pause` | W |  | Pause the running check |
 | `parity_check_resume` | W |  | Resume a paused check |
 | `parity_check_cancel` | W |  | Cancel the running check; its progress is lost |
+
+## Disk usage
+
+| Action | | Arguments | What it does |
+| --- | --- | --- | --- |
+| `disk_usage` | H | `shares`, `disks`, `wake_disks`, `max_minutes`, `dry_run` | Start a background scan. The reply's `plan` says which disks it reads and skips. `dry_run=true` only returns the plan |
+| `disk_usage_result` | H | `id`, `share`, `depth`, `limit` | Progress, or totals in bytes by disk, share and folder. The newest scan if `id` is left out. `depth` is 1 (shares) to 3, `limit` up to 100 |
+| `disk_usage_cancel` | H | `id` | Stop the scan and keep what it has counted |
 
 ## Docker
 

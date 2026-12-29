@@ -409,6 +409,8 @@ inherit persisted `.env` values instead of clearing them. A present but malforme
 | `UNRAID_RMCP_PROJECTION` | `legacy` | MCP tool projection: `legacy`, `atomic`, or `both`. |
 | `UNRAID_RMCP_ENABLED_TOOLS` | unset | Comma-separated MCP tool/action allowlist; empty means all. |
 | `UNRAID_RMCP_DISABLED_TOOLS` | unset | Comma-separated MCP tool/action denylist; deny rules win. |
+| `UNRAID_RMCP_ALLOW_HOST_ACTIONS` | `false` | Let this server grant `unraid:host`, which the [host helper](#host-helper) actions need. |
+| `UNRAID_HELPER_SOCKET` | unset | Local socket of the host helper. The Unraid plugin sets it. |
 | `UNRAID_RMCP_SERVER_NAME` | `unraid-rmcp` | Advertised MCP server name. |
 | `UNRAID_RMCP_TOKEN` | unset | Static bearer token for HTTP MCP. |
 | `UNRAID_RMCP_NO_AUTH` | `false` | Disable auth only for loopback development. |
@@ -494,9 +496,54 @@ HTTP MCP auth policy:
 | Mounted OAuth | `UNRAID_RMCP_AUTH_MODE=oauth` | Uses Google OAuth/JWT through `lab-auth`. |
 | Trusted gateway | `UNRAID_NOAUTH=true` | Assumes a reverse proxy or gateway already enforced auth. |
 
-Read actions require `unraid:read`; mutating actions require `unraid:admin`.
+Read actions require `unraid:read`; mutating actions require `unraid:admin`. Host
+helper actions require `unraid:host`, which neither of the others includes.
 Configured static bearer tokens are operator credentials and receive admin scope.
+They also receive `unraid:host` once `UNRAID_RMCP_ALLOW_HOST_ACTIONS` is on, and only
+then can an OAuth client ask for it.
 OAuth clients receive the scopes granted by the authorization flow. Hosted clients that use dynamic client registration must register an HTTPS callback present in `UNRAID_RMCP_AUTH_ALLOWED_REDIRECT_URIS`; loopback HTTP callbacks are accepted automatically. Prefer exact callback URLs, for example `https://grok.com/connectors/oauth/callback`, and use wildcard patterns only when the client requires them.
+
+## Host Helper
+
+A few things can't be done through the Unraid API. On installs from the Unraid
+plugin, a small root process called the host helper does them. It listens on a
+local socket, never on the network, and answers only the MCP server's own user.
+
+It is off until you switch it on in **Settings > Unraid MCP**, under **Host
+helper**. Three switches have to be on:
+
+1. **Run the host helper** starts the process.
+2. **Disk usage** allows that group of actions. The MCP server can't change this
+   or the first switch.
+3. **Let MCP clients use it** lets this server grant the `unraid:host` scope.
+
+Host actions also need sign-in, so they are unavailable over stdio, with HTTP auth
+disabled, and on a loopback bind. While they can't be used they are left out of the
+tool list, and `status` says why. Everything else works the same without the helper.
+
+The helper works only for the box it runs on. With [several servers](#several-unraid-servers),
+name that box's server: a call for any other is refused. The helper compares its own
+GUIDs with the ones that server's Unraid API reports, so it doesn't matter which
+address you use, and host actions need that API to answer.
+
+### Disk usage
+
+| Action | What it does | Optional arguments |
+|---|---|---|
+| `disk_usage` | Starts a background scan and says which disks it reads and skips | `shares`, `disks`, `wake_disks`, `max_minutes` (1 to 240, default 30), `dry_run` |
+| `disk_usage_result` | Progress, or totals by disk, share and folder once the scan ends | `id`, `share`, `depth` (1 to 3, default 2), `limit` (1 to 100, default 20) |
+| `disk_usage_cancel` | Stops the scan and keeps what it has counted | `id` |
+
+- A scan reads the array disks and pools themselves and never `/mnt/user`, so a file
+  counts once. It doesn't follow symlinks or leave the disk it is on.
+- Sleeping disks are skipped and named. `wake_disks: true` reads them, which wakes them.
+- One scan runs at a time. The last three results stay in memory until the helper
+  restarts.
+- Results name shares and the top two folder levels in each, never files.
+- `stuck_files` lists files on a disk where the share's setting means the mover will
+  leave them.
+- Snapshots and copies that share blocks aren't told apart, so a disk's own used figure
+  can differ. The result shows both.
 
 ## Safety And Trust Model
 
@@ -521,6 +568,10 @@ OAuth clients receive the scopes granted by the authorization flow. Hosted clien
   the tool policy.
 - Ordinary mutations remain directly available after `unraid:admin` authorization;
   the server does not add a second confirmation parameter or disable writes.
+- The host helper takes a fixed set of typed requests. None carries a command or a
+  path, and names are checked against the disks and shares Unraid lists.
+- The helper limits what an agent can do, not what a stolen Unraid API key can. An
+  admin key can install a plugin through the Unraid API, and plugins run as root.
 - `log_file` reads through the Unraid GraphQL API, not arbitrary local files.
 - Non-loopback HTTP deployments must use bearer auth, OAuth, or a trusted
   authenticated gateway.

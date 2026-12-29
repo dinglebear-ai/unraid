@@ -10,6 +10,7 @@ pub mod graphql;
 /// Typed GraphQL operations (cynic) — spike for compile-time query checking.
 mod gql_typed;
 pub mod health;
+pub mod host;
 pub mod logging;
 pub mod mcp;
 

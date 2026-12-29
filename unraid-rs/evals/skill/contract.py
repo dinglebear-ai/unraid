@@ -16,7 +16,7 @@ CRATE = Path(__file__).resolve().parents[2]
 
 @dataclass(frozen=True)
 class Contract:
-    scopes: dict[str, str]  # action -> "None" | "Read" | "Write", in catalog order
+    scopes: dict[str, str]  # action -> "None" | "Read" | "Write" | "Host", in catalog order
     parameters: dict[str, list[str]]
     required: dict[str, list[str]]
     destructive: set[str]
@@ -53,6 +53,8 @@ class Contract:
         if projection == "atomic":
             return [self._atomic(action) for action in enabled]
         hint = " Use action=help for documentation." if "help" in enabled else ""
+        if any(self.scopes[action] == "Host" for action in enabled):
+            hint = " Host helper actions, such as disk_usage, need unraid:host." + hint
         properties = {"action": {"type": "string", "description": "Operation to perform.", "enum": enabled}}
         properties |= self._visible(enabled)
         return [{
@@ -72,7 +74,8 @@ class Contract:
         return out
 
     def _atomic(self, action: str) -> dict:
-        scope = {"None": "no OAuth scope", "Read": "scope unraid:read", "Write": "scope unraid:admin"}
+        scope = {"None": "no OAuth scope", "Read": "scope unraid:read", "Write": "scope unraid:admin",
+                 "Host": "scope unraid:host"}
         return {
             "name": f"unraid_{action}",
             "description": f"Run the Unraid {action} action. Requires {scope[self.scopes[action]]}. "

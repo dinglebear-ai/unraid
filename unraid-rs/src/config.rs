@@ -3,7 +3,10 @@ use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
 
-use crate::servers::{ServerIdentity, validate_servers};
+use crate::{
+    host::client::HelperConfig,
+    servers::{ServerIdentity, validate_servers},
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
@@ -48,6 +51,9 @@ pub struct UnraidConfig {
     /// a slow mutation returns our own "may still be running" error instead of
     /// the client's generic one. Raise both together to wait out image pulls.
     pub timeout_secs: NonZeroU64,
+    /// The helper on the box this program runs on (UNRAID_HELPER_SOCKET). Only
+    /// `[unraid]` takes it, whichever server that box is.
+    pub helper: HelperConfig,
 }
 
 impl std::fmt::Debug for UnraidConfig {
@@ -77,6 +83,7 @@ impl Default for UnraidConfig {
             skip_tls_verify: false,
             ca_bundle: None,
             timeout_secs: default_api_timeout_secs(),
+            helper: HelperConfig::default(),
         }
     }
 }
@@ -101,6 +108,11 @@ pub struct McpConfig {
     pub projection: McpProjectionMode,
     /// Granular MCP tool/action exposure policy.
     pub tools: McpToolsConfig,
+    /// Let this server grant the `unraid:host` scope, which host helper actions
+    /// need (UNRAID_RMCP_ALLOW_HOST_ACTIONS). The static bearer token then
+    /// carries it, and an OAuth client may ask for it. Off by default, so a
+    /// token issued before the owner turned this on gains nothing.
+    pub allow_host_actions: bool,
     pub auth: AuthConfig,
 }
 
@@ -345,6 +357,7 @@ impl Default for McpConfig {
             allowed_origins: Vec::new(),
             projection: McpProjectionMode::default(),
             tools: McpToolsConfig::default(),
+            allow_host_actions: false,
             auth: AuthConfig::default(),
         }
     }
@@ -403,6 +416,10 @@ impl Config {
         }
         env_tool_selector_list("UNRAID_RMCP_ENABLED_TOOLS", &mut config.mcp.tools.enabled)?;
         env_tool_selector_list("UNRAID_RMCP_DISABLED_TOOLS", &mut config.mcp.tools.disabled)?;
+        env_bool(
+            "UNRAID_RMCP_ALLOW_HOST_ACTIONS",
+            &mut config.mcp.allow_host_actions,
+        )?;
         env_opt_str("UNRAID_RMCP_PUBLIC_URL", &mut config.mcp.auth.public_url);
         env_str(
             "UNRAID_RMCP_AUTH_ADMIN_EMAIL",
@@ -460,6 +477,11 @@ impl Config {
         env_opt_str("UNRAID_DEFAULT_SERVER", &mut config.default_server);
         config.default_server.take_if(|name| name.is_empty());
         env_servers(&mut config.servers)?;
+        if let Some(socket) = std::env::var_os("UNRAID_HELPER_SOCKET")
+            && !socket.is_empty()
+        {
+            config.unraid.helper.socket = Some(socket.into());
+        }
         validate_servers(&config)?;
 
         // Honour UNRAID_RMCP_DISABLE_HTTP_AUTH from the existing .env

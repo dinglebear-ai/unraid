@@ -27,6 +27,17 @@ async fn main() -> Result<()> {
             println!("unraid-rmcp {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
+        // Root, and started by the Unraid plugin alone. It comes before anything
+        // that reads the MCP server's settings, because it must not trust them.
+        #[cfg(target_os = "linux")]
+        [f, rest @ ..] if f == "host-helper" => {
+            tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::INFO)
+                .with_writer(std::io::stderr)
+                .with_ansi(false)
+                .init();
+            return unraid_rmcp::host::helper::run(rest).await;
+        }
         _ => {}
     }
 
@@ -312,7 +323,7 @@ async fn build_auth_policy(config: &Config) -> Result<AuthPolicy> {
             .env_prefix("UNRAID_RMCP")
             .default_data_dir(unraid_rmcp::config::default_data_dir())
             .session_cookie_name("unraid_rmcp_session")
-            .scopes_supported(vec!["unraid:read".into(), "unraid:admin".into()])
+            .scopes_supported(mcp::supported_scopes(config.mcp.allow_host_actions))
             .default_scope("unraid:read")
             .resource_path("/mcp")
             .enable_dynamic_registration(true)

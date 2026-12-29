@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use unraid_rmcp::{
     config::{Config, McpProjectionMode, UnraidConfig},
-    mcp::{all_action_names, router, write_action_names},
+    mcp::{all_action_names, host_action_names, router, write_action_names},
     mock::{SCENARIOS, Scenario},
     testing::{
         execute_tool, mutation_action_calls, state_with_servers, state_with_upstream,
@@ -535,7 +535,9 @@ async fn the_schemas_say_which_actions_need_a_server() {
     let local = BTreeSet::from(["app_search", "servers_configured", "status", "help"]);
     let writes: BTreeSet<_> = write_action_names().into_iter().collect();
     let listed = tools(&pair.app).await;
-    assert_eq!(listed.len(), all_action_names().len() + 1);
+    // This install has no host helper, so its actions aren't offered.
+    let offered = all_action_names().len() - host_action_names().len();
+    assert_eq!(listed.len(), offered + 1);
     for tool in listed {
         let name = tool["name"].as_str().unwrap();
         let property = &tool["inputSchema"]["properties"]["server"];

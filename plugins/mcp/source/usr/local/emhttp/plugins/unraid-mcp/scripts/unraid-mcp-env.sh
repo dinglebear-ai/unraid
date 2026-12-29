@@ -70,8 +70,10 @@ fi
 # Assign this after dotenv loading so a persistent appdata override cannot
 # split the directory prepared by rc.unraid-mcp from runraid's data directory.
 # runraid honors UNRAID_HOME as its exact data directory, avoiding the former
-# accidental /mnt/user/appdata/unraid-mcp/.unraid nesting.
-export UNRAID_HOME="${UNRAID_MCP_APPDATA_DIR}"
+# accidental /mnt/user/appdata/unraid-mcp/.unraid nesting. It is a folder of its
+# own because the server may write to it, and must not be able to write next to
+# the binary that root starts.
+export UNRAID_HOME="${UNRAID_MCP_APPDATA_DIR}/state"
 
 # Preserve existing installations while the settings page migrates from the
 # Python server's UNRAID_MCP_* names to runraid's UNRAID_RMCP_* contract.

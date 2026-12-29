@@ -1,6 +1,8 @@
 use anyhow::Result;
 use serde_json::Value;
 
+use crate::host::client::HostClient;
+
 use crate::{
     api_key_secrets::{ApiKeyCreator, NewApiKey},
     graphql::UnraidClient,
@@ -21,6 +23,7 @@ use crate::{
 pub struct UnraidService {
     client: UnraidClient,
     api_key_creator: ApiKeyCreator,
+    host: HostClient,
 }
 
 impl UnraidService {
@@ -28,7 +31,18 @@ impl UnraidService {
         Self {
             client,
             api_key_creator: ApiKeyCreator::default(),
+            host: HostClient::default(),
         }
+    }
+
+    /// Reach this box's host helper too. Without it every host action is refused.
+    #[must_use]
+    pub fn with_host(self, host: HostClient) -> Self {
+        Self { host, ..self }
+    }
+
+    pub fn host(&self) -> &HostClient {
+        &self.host
     }
 
     /// Expose raw HTTP client fields for health probing (url, api_key).
@@ -129,6 +143,11 @@ impl UnraidService {
 
     pub async fn vars(&self) -> Result<Value> {
         self.client.vars().await
+    }
+
+    /// The GUIDs that say which Unraid box this server is.
+    pub async fn box_ids(&self) -> Result<Vec<String>> {
+        self.client.box_ids().await
     }
 
     pub async fn registration(&self) -> Result<Value> {

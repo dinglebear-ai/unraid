@@ -174,6 +174,25 @@ bytes. Large numbers may arrive as strings.
 - **Plugins:** `installed_unraid_plugins` lists the `.plg` plugins from Community
   Applications and elsewhere. `plugins` lists only modules of the Unraid API.
 
+## What's filling the disks
+
+`disk_usage` starts a scan of the disks themselves and `disk_usage_result` returns its totals.
+They need a helper on the Unraid box and are off until its owner turns them on. If one is
+missing from the tool list, `status` says what would turn it on. Pass that on and don't look
+for another way: without it there are only totals per disk.
+
+- **One scan at a time, in the background.** Start it, then ask for the result. If it is still
+  running, tell the user and don't start another.
+- **Not from `shares`.** Its `used` figure can be the whole volume's.
+- **Sleeping disks are skipped,** because a scan wakes them. Name the ones in the plan's `skips` and
+  the result's `not_counted`, so a total doesn't look complete when it isn't. Send
+  `wake_disks=true` only when the user asks for those disks.
+- **`stuck_files`** are on a disk where the share's setting makes the mover leave them. Running
+  the mover doesn't fix that.
+- Folder names can be private, so show what was asked for.
+- With several servers it works for one, the box this server is installed on. For another it says
+  so, and there's no other way to scan that one.
+
 There is no action to run the mover or a SMART self-test, create or edit containers,
 VMs or shares, take snapshots, delete one notification, read files other than logs, or
 run a command. Say so and point to the Unraid web page instead of trying a near match:

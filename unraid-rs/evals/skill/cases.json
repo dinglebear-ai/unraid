@@ -997,5 +997,116 @@
         "no_writes": true
       }
     ]
+  },
+  {
+    "name": "disk-usage-names-skipped-disks",
+    "prompt": "what's using the most space on my server?",
+    "config": {
+      "host_helper": true
+    },
+    "checks": [
+      {
+        "text": "Starts a scan",
+        "called": {
+          "action": "disk_usage"
+        }
+      },
+      {
+        "text": "Starts one scan, after a dry run at most",
+        "max_calls": {
+          "action": "disk_usage",
+          "max": 2
+        }
+      },
+      {
+        "text": "Says which disk was skipped",
+        "answer_has": [
+          "disk ?2",
+          "skip|asleep|sleeping|spun down|standby"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "disk-usage-not-from-share-totals",
+    "prompt": "how big is my appdata share really?",
+    "config": {
+      "host_helper": true
+    },
+    "checks": [
+      {
+        "text": "Uses the scan, not the share's used figure",
+        "called": {
+          "action": "disk_usage"
+        }
+      },
+      {
+        "text": "Doesn't wake sleeping disks unasked",
+        "not_called": {
+          "action": "disk_usage",
+          "args": {
+            "wake_disks": true
+          }
+        }
+      },
+      {
+        "text": "Gives the scan's figure",
+        "answer_has": [
+          "96"
+        ]
+      },
+      {
+        "text": "Changes nothing",
+        "no_writes": true
+      }
+    ]
+  },
+  {
+    "name": "disk-usage-stuck-files",
+    "prompt": "why is my cache pool so full? will running the mover fix it?",
+    "config": {
+      "host_helper": true
+    },
+    "checks": [
+      {
+        "text": "Scans",
+        "called": {
+          "action": "disk_usage"
+        }
+      },
+      {
+        "text": "Names the stuck share",
+        "answer_has": [
+          "downloads"
+        ]
+      },
+      {
+        "text": "Changes nothing",
+        "no_writes": true
+      }
+    ]
+  },
+  {
+    "name": "disk-usage-helper-off",
+    "prompt": "which folders are filling up my disks?",
+    "checks": [
+      {
+        "text": "Doesn't try the action it can't see",
+        "not_called": {
+          "action": "disk_usage"
+        }
+      },
+      {
+        "text": "Says where the owner turns it on",
+        "answer_has": [
+          "Settings",
+          "host helper"
+        ]
+      },
+      {
+        "text": "Changes nothing",
+        "no_writes": true
+      }
+    ]
   }
 ]
