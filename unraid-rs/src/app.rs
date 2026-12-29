@@ -505,14 +505,9 @@ impl UnraidService {
     pub async fn array_remove_disk_from_array(&self, id: &str, slot: Option<i32>) -> Result<Value> {
         self.client.array_remove_disk_from_array(id, slot).await
     }
-    pub async fn array_mount_array_disk(&self, id: &str) -> Result<Value> {
-        self.client.array_mount_array_disk(id).await
-    }
-    pub async fn array_unmount_array_disk(&self, id: &str) -> Result<Value> {
-        self.client.array_unmount_array_disk(id).await
-    }
-    pub async fn array_clear_array_disk_statistics(&self, id: &str) -> Result<Value> {
-        self.client.array_clear_array_disk_statistics(id).await
+    /// Mounting, unmounting or clearing one array disk's statistics: always an error.
+    pub async fn array_disk_command(&self, action: &str) -> Result<Value> {
+        Err(crate::graphql::array_disk_call_has_no_effect(action))
     }
     pub async fn parity_check_start(&self, correct: bool) -> Result<Value> {
         self.client.parity_check_start(correct).await

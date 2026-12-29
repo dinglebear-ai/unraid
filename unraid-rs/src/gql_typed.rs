@@ -1457,9 +1457,8 @@ pub struct DockerUpdateAllContainersNs {
 // `ArrayMutations`-typed namespace struct selecting the op with #[arguments(...)].
 // setState/addDiskToArray return UnraidArray! -> UnraidArrayRef (minimal
 // { id state }); the legacy removeDiskFromArray compatibility path is raw GraphQL
-// because the field no longer exists in the current vendored SDL. mount/unmount
-// return ArrayDisk! -> ArrayDiskRef
-// ({ id name status }); clearArrayDiskStatistics returns Boolean! -> bool.
+// because the field no longer exists in the current vendored SDL. mountArrayDisk,
+// unmountArrayDisk and clearArrayDiskStatistics are left out: Unraid ignores them.
 
 /// Minimal `UnraidArray` selection for mutation results ({ id state }).
 /// Distinct from the read-path `UnraidArray` struct because a cynic struct maps
@@ -1470,16 +1469,6 @@ pub struct DockerUpdateAllContainersNs {
 pub struct UnraidArrayRef {
     pub id: PrefixedID,
     pub state: ArrayState,
-}
-
-/// Minimal `ArrayDisk` selection for mount/unmount results ({ id name status }).
-#[derive(cynic::QueryFragment, serde::Serialize)]
-#[cynic(graphql_type = "ArrayDisk", rename_all = "camelCase")]
-#[serde(rename_all = "camelCase")]
-pub struct ArrayDiskRef {
-    pub id: PrefixedID,
-    pub name: Option<String>,
-    pub status: Option<ArrayDiskStatus>,
 }
 
 // input objects
@@ -1515,11 +1504,6 @@ pub struct ArrayStateInputVars {
 #[derive(cynic::QueryVariables)]
 pub struct ArrayDiskInputVars {
     pub input: ArrayDiskInput,
-}
-
-#[derive(cynic::QueryVariables)]
-pub struct ArrayDiskIdVars {
-    pub id: PrefixedID,
 }
 
 // setState(input: ArrayStateInput!): UnraidArray!
@@ -1562,69 +1546,6 @@ pub struct ArrayAddDiskToArrayMutation {
 pub struct ArrayAddDiskToArrayNs {
     #[arguments(input: $input)]
     pub add_disk_to_array: UnraidArrayRef,
-}
-
-// mountArrayDisk(id: PrefixedID!): ArrayDisk!
-
-#[derive(cynic::QueryFragment, serde::Serialize)]
-#[cynic(graphql_type = "Mutation", variables = "ArrayDiskIdVars")]
-#[serde(rename_all = "camelCase")]
-pub struct ArrayMountArrayDiskMutation {
-    pub array: ArrayMountArrayDiskNs,
-}
-
-#[derive(cynic::QueryFragment, serde::Serialize)]
-#[cynic(
-    graphql_type = "ArrayMutations",
-    variables = "ArrayDiskIdVars",
-    rename_all = "camelCase"
-)]
-#[serde(rename_all = "camelCase")]
-pub struct ArrayMountArrayDiskNs {
-    #[arguments(id: $id)]
-    pub mount_array_disk: ArrayDiskRef,
-}
-
-// unmountArrayDisk(id: PrefixedID!): ArrayDisk!
-
-#[derive(cynic::QueryFragment, serde::Serialize)]
-#[cynic(graphql_type = "Mutation", variables = "ArrayDiskIdVars")]
-#[serde(rename_all = "camelCase")]
-pub struct ArrayUnmountArrayDiskMutation {
-    pub array: ArrayUnmountArrayDiskNs,
-}
-
-#[derive(cynic::QueryFragment, serde::Serialize)]
-#[cynic(
-    graphql_type = "ArrayMutations",
-    variables = "ArrayDiskIdVars",
-    rename_all = "camelCase"
-)]
-#[serde(rename_all = "camelCase")]
-pub struct ArrayUnmountArrayDiskNs {
-    #[arguments(id: $id)]
-    pub unmount_array_disk: ArrayDiskRef,
-}
-
-// clearArrayDiskStatistics(id: PrefixedID!): Boolean!
-
-#[derive(cynic::QueryFragment, serde::Serialize)]
-#[cynic(graphql_type = "Mutation", variables = "ArrayDiskIdVars")]
-#[serde(rename_all = "camelCase")]
-pub struct ArrayClearArrayDiskStatisticsMutation {
-    pub array: ArrayClearArrayDiskStatisticsNs,
-}
-
-#[derive(cynic::QueryFragment, serde::Serialize)]
-#[cynic(
-    graphql_type = "ArrayMutations",
-    variables = "ArrayDiskIdVars",
-    rename_all = "camelCase"
-)]
-#[serde(rename_all = "camelCase")]
-pub struct ArrayClearArrayDiskStatisticsNs {
-    #[arguments(id: $id)]
-    pub clear_array_disk_statistics: bool,
 }
 
 // ── mutations: parityCheck namespace ─────────────────────────────────────────

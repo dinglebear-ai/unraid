@@ -17,7 +17,7 @@ use unraid_rmcp::{
     mock::{SCENARIOS, Scenario},
     testing::{
         execute_tool, mutation_action_calls, state_with_servers, state_with_upstream,
-        upstream_action_calls,
+        upstream_action_calls, upstream_mutation_action_calls,
     },
 };
 use wiremock::{Mock, MockServer, Respond, ResponseTemplate, matchers::method};
@@ -233,7 +233,7 @@ async fn every_action_reaches_only_the_server_it_names() {
     for (name, own_key) in [("tootie", TOOTIE_KEY), ("shart", SHART_KEY)] {
         for (action, arguments) in upstream_action_calls()
             .into_iter()
-            .chain(mutation_action_calls())
+            .chain(upstream_mutation_action_calls())
             .chain([("health_check", json!({"action": "health_check"}))])
         {
             let (tootie_before, shart_before) = pair.received().await;

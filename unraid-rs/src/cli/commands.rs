@@ -132,9 +132,8 @@ pub enum CliCommand {
     ArraySetState(String),
     ArrayAddDiskToArray(String),
     ArrayRemoveDiskFromArray(String),
-    ArrayMountArrayDisk(String),
-    ArrayUnmountArrayDisk(String),
-    ArrayClearArrayDiskStatistics(String),
+    /// Mount, unmount or clear statistics: Unraid ignores all three, so these only explain.
+    ArrayDiskCommand(&'static str),
     ParityCheckStart(bool),
     ParityCheckPause,
     ParityCheckResume,

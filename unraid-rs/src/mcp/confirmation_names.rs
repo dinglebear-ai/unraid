@@ -18,7 +18,6 @@ const MAX_NAME_CHARS: usize = 120;
 enum Target {
     ApiKey,
     Container,
-    Disk,
     DockerEntry,
     Vm,
 }
@@ -30,7 +29,6 @@ impl Target {
             "api_key_add_role" => (Self::ApiKey, "api_key_id"),
             "api_key_delete" => (Self::ApiKey, "ids"),
             "api_key_update" => (Self::ApiKey, "id"),
-            "array_clear_array_disk_statistics" | "array_unmount_array_disk" => (Self::Disk, "id"),
             // array_remove_disk_from_array is left out: Unraid removes whatever is in
             // the given slot and ignores the ID, so its name could mislead.
             "docker_delete_entries" => (Self::DockerEntry, "entry_ids"),
@@ -44,7 +42,6 @@ impl Target {
         match self {
             Self::ApiKey => "API key",
             Self::Container => "container",
-            Self::Disk => "disk",
             Self::DockerEntry => "Docker page entry",
             Self::Vm => "VM",
         }
@@ -54,7 +51,6 @@ impl Target {
         match self {
             Self::ApiKey => state.service.api_keys().await,
             Self::Container => state.service.docker().await,
-            Self::Disk => state.service.array().await,
             Self::DockerEntry => state.service.docker_organizer_names().await,
             Self::Vm => state.service.vms().await,
         }
@@ -110,7 +106,6 @@ fn describe(target: Target, ids: &[&str], list: Option<&Value>) -> String {
 struct Candidate<'a> {
     id: &'a str,
     name: &'a str,
-    device: Option<&'a str>,
 }
 
 fn collect<'a>(value: &'a Value, found: &mut Vec<Candidate<'a>>) {
@@ -124,7 +119,6 @@ fn collect<'a>(value: &'a Value, found: &mut Vec<Candidate<'a>>) {
                 found.push(Candidate {
                     id,
                     name: name.trim_start_matches('/'),
-                    device: map.get("device").and_then(Value::as_str),
                 });
             }
             map.values().for_each(|child| collect(child, found));
@@ -147,7 +141,7 @@ fn resolve(target: Target, candidates: &[Candidate<'_>], id: &str) -> Option<Str
     let rules: &[&dyn Fn(&Candidate<'_>) -> bool] = match target {
         Target::Container => &[&exact, &unprefixed, &named, &abbreviated],
         Target::DockerEntry => &[&exact],
-        Target::ApiKey | Target::Disk | Target::Vm => &[&exact, &unprefixed],
+        Target::ApiKey | Target::Vm => &[&exact, &unprefixed],
     };
     for rule in rules {
         let mut matches: Vec<_> = candidates
@@ -175,11 +169,7 @@ fn render(candidate: &Candidate<'_>) -> String {
     if name.len() < candidate.name.len() {
         name.push('…');
     }
-    let mut shown = visible_json(&Value::from(name));
-    if let Some(device) = candidate.device {
-        shown.push_str(&format!(", device {}", visible_json(&Value::from(device))));
-    }
-    shown
+    visible_json(&Value::from(name))
 }
 
 #[cfg(test)]
@@ -226,13 +216,6 @@ mod tests {
                 "\n- container \"sonarr\""
             );
         }
-        let disks = json!({"array": {"id": "srv:array", "disks": [
-            {"id": "srv:SERIAL", "name": "disk1", "device": "sdb"},
-        ]}});
-        assert_eq!(
-            describe(Target::Disk, &["srv:SERIAL"], Some(&disks)),
-            "\n- disk \"disk1\", device \"sdb\""
-        );
     }
 
     #[test]
@@ -274,17 +257,17 @@ mod tests {
             describe(Target::DockerEntry, &["Old"], Some(&folders)),
             "\n- Docker page entry \"Old\""
         );
-        let disks = json!([
-            {"id": "srv:A:0", "name": "disk1"},
-            {"id": "srv:B:0", "name": "disk2"},
-            {"id": "x:0", "name": "disk3"},
-            {"id": "y:0", "name": "disk4"},
+        let vms = json!([
+            {"id": "srv:A:0", "name": "vm1"},
+            {"id": "srv:B:0", "name": "vm2"},
+            {"id": "x:0", "name": "vm3"},
+            {"id": "y:0", "name": "vm4"},
         ]);
         assert_eq!(
-            describe(Target::Disk, &["srv:B:0"], Some(&disks)),
-            "\n- disk \"disk2\""
+            describe(Target::Vm, &["srv:B:0"], Some(&vms)),
+            "\n- VM \"vm2\""
         );
-        assert!(describe(Target::Disk, &["z:0"], Some(&disks)).contains("no clear match"));
+        assert!(describe(Target::Vm, &["z:0"], Some(&vms)).contains("no clear match"));
     }
 
     #[test]

@@ -41,7 +41,7 @@ async fn mock_server_for(scenario: &str) -> MockServer {
 /// action registry. Write actions only mutate the in-memory mock responses.
 fn all_action_calls() -> Vec<(&'static str, Value)> {
     let mut calls = unraid_rmcp::testing::upstream_action_calls();
-    calls.extend(unraid_rmcp::testing::mutation_action_calls());
+    calls.extend(unraid_rmcp::testing::upstream_mutation_action_calls());
     calls
 }
 

@@ -42,7 +42,7 @@ Reads are free. For changes, what matters is whether the user already decided.
 - **They asked, but you found something they may not know** that changes the picture,
   such as a parity check that's already running: tell them before you act.
 
-The server asks for confirmation itself before 33 actions, marked **W!** in the reference.
+The server asks for confirmation itself before 31 actions, marked **W!** in the reference.
 Call the action and let that prompt be the question: it names the container, VM, disk or
 API key where it can, and lists every value that will be sent. Send only the parameters the
 action takes, because an unknown or mistyped one is refused before the user is asked, and so

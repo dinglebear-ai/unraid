@@ -228,7 +228,7 @@ async fn a_field_missing_from_the_schema_is_named_as_such() {
     let state = state_with_upstream(&server.uri());
     for (args, expected) in [
         (
-            json!({ "action": "docker_restart", "id": "a1" }),
+            json!({ "action": "docker_pause", "id": "a1" }),
             "doesn't have this action",
         ),
         (

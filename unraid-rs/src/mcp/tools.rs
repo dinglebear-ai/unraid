@@ -785,16 +785,16 @@ async fn dispatch_action(
             ))
         }
         "array_mount_array_disk" => {
-            let id = require_id(args, "array_mount_array_disk")?;
-            svc!(state.service.array_mount_array_disk(&id))
+            require_id(args, "array_mount_array_disk")?;
+            svc!(state.service.array_disk_command(action))
         }
         "array_unmount_array_disk" => {
-            let id = require_id(args, "array_unmount_array_disk")?;
-            svc!(state.service.array_unmount_array_disk(&id))
+            require_id(args, "array_unmount_array_disk")?;
+            svc!(state.service.array_disk_command(action))
         }
         "array_clear_array_disk_statistics" => {
-            let id = require_id(args, "array_clear_array_disk_statistics")?;
-            svc!(state.service.array_clear_array_disk_statistics(&id))
+            require_id(args, "array_clear_array_disk_statistics")?;
+            svc!(state.service.array_disk_command(action))
         }
         "parity_check_start" => {
             let correct = args

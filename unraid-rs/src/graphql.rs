@@ -51,6 +51,19 @@ fn typed<T: serde::de::DeserializeOwned>(data: Value) -> Result<T> {
     })
 }
 
+/// Unraid's API has calls to mount, unmount and clear the statistics of one array
+/// disk. They report success and do nothing, seen up to 7.4.1, so none is sent.
+pub(crate) fn array_disk_call_has_no_effect(action: &str) -> anyhow::Error {
+    UpstreamError::MissingAction(if action == "array_clear_array_disk_statistics" {
+        "Unraid's API reports success for this but does nothing (seen up to 7.4.1), so nothing \
+         was sent. Clear Stats on Unraid's Main page clears the counters of every disk"
+    } else {
+        "Unraid's API reports success for this but does nothing (seen up to 7.4.1), so nothing \
+         was sent. Unraid mounts and unmounts array disks only as it starts and stops the array"
+    })
+    .into()
+}
+
 /// Whether Unraid refused a request because its schema lacks a field we asked for.
 /// The schema differs by Unraid version, and Connect adds its own fields.
 fn is_missing_from_schema(body: &str) -> bool {
@@ -370,7 +383,7 @@ impl UnraidClient {
     /// back through the cynic type and re-emit it as `Value` (so dispatch /
     /// formatters / MCP are unchanged). cynic checks the query against the SDL at
     /// compile time; this validates the *response* round-trips through that type.
-    async fn run_typed<T, V>(&self, op: cynic::Operation<T, V>) -> Result<Value>
+    pub(crate) async fn run_typed<T, V>(&self, op: cynic::Operation<T, V>) -> Result<Value>
     where
         T: serde::Serialize + serde::de::DeserializeOwned + 'static,
         V: serde::Serialize,
@@ -761,15 +774,6 @@ impl UnraidClient {
         .await
     }
 
-    pub async fn docker_restart(&self, id: &str) -> Result<Value> {
-        use crate::gql_typed::{DockerIdVars, DockerRestartMutation, PrefixedID};
-        use cynic::MutationBuilder;
-        self.run_typed(DockerRestartMutation::build(DockerIdVars {
-            id: PrefixedID(id.to_string()),
-        }))
-        .await
-    }
-
     pub async fn docker_create_folder(
         &self,
         name: &str,
@@ -1052,37 +1056,6 @@ impl UnraidClient {
             .into(),
             _ => error,
         })
-    }
-
-    pub async fn array_mount_array_disk(&self, id: &str) -> Result<Value> {
-        use crate::gql_typed::{ArrayDiskIdVars, ArrayMountArrayDiskMutation, PrefixedID};
-        use cynic::MutationBuilder;
-        self.run_typed(ArrayMountArrayDiskMutation::build(ArrayDiskIdVars {
-            id: PrefixedID(id.to_string()),
-        }))
-        .await
-    }
-
-    pub async fn array_unmount_array_disk(&self, id: &str) -> Result<Value> {
-        use crate::gql_typed::{ArrayDiskIdVars, ArrayUnmountArrayDiskMutation, PrefixedID};
-        use cynic::MutationBuilder;
-        self.run_typed(ArrayUnmountArrayDiskMutation::build(ArrayDiskIdVars {
-            id: PrefixedID(id.to_string()),
-        }))
-        .await
-    }
-
-    pub async fn array_clear_array_disk_statistics(&self, id: &str) -> Result<Value> {
-        use crate::gql_typed::{
-            ArrayClearArrayDiskStatisticsMutation, ArrayDiskIdVars, PrefixedID,
-        };
-        use cynic::MutationBuilder;
-        self.run_typed(ArrayClearArrayDiskStatisticsMutation::build(
-            ArrayDiskIdVars {
-                id: PrefixedID(id.to_string()),
-            },
-        ))
-        .await
     }
 
     pub async fn parity_check_start(&self, correct: bool) -> Result<Value> {
