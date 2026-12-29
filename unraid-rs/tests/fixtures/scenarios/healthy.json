@@ -247,6 +247,26 @@
       }
     }
   },
+  "docker_organizer_names": {
+    "docker": {
+      "organizer": {
+        "views": [
+          {
+            "flatEntries": [
+              {
+                "id": "folder-1",
+                "name": "Media"
+              },
+              {
+                "id": "/plex",
+                "name": "plex"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
   "docker_logs": {
     "docker": {
       "logs": {

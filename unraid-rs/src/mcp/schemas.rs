@@ -653,7 +653,7 @@ pub fn write_action_names() -> Vec<&'static str> {
         .collect()
 }
 
-fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
+pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
     let help_hint = if action_names.contains(&"help") {
         " Use action=help for documentation."
     } else {
