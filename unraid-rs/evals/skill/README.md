@@ -7,10 +7,11 @@ against an offline stand-in for the server, never a real one.
 
 | File | What it is |
 | --- | --- |
-| `cases.json` | 22 requests with the checks a good run must pass |
+| `cases.json` | 23 requests with the checks a good run must pass |
 | `triggers.json` | 24 messages, half of which should load the skill |
 | `contract.py` | Reads actions, parameters, required parameters and destructive actions from `src/mcp` |
 | `stub.py` | Stand-in for the MCP server and the `runraid` CLI. Replies come from `tests/fixtures/scenarios` |
+| `replies/` | Replies the server works out itself |
 | `run.py` | Runs, grades and compares |
 
 ## Run them
@@ -125,3 +126,8 @@ This tests the sentence on secrets that the agent can't repeat, three runs per c
   That's better than a key nobody can use, but it means that this setup can't show what an
   agent without such a rule does. In the second round, five of six agents that hadn't read
   the sentence created the key and handed it over.
+
+### App search, 29 December 2026
+
+`app_search` was added, with guidance and one case. `app-search-same-name` passes 3 of 3 runs with
+the updated skill. The other cases weren't run again for it.

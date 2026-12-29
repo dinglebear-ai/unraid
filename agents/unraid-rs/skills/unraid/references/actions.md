@@ -6,7 +6,7 @@ Every action of the Rust server. **Required** arguments are bold.
 - **W**: change, needs `unraid:admin`
 - **W!**: change that the server confirms with the user first
 
-Contents: [Array, disks and parity](#array-disks-and-parity), [Docker](#docker), [Docker folders](#docker-folders), [Virtual machines](#virtual-machines), [Notifications](#notifications), [System](#system), [UPS](#ups), [Plugins](#plugins), [API keys and permissions](#api-keys-and-permissions), [Backup](#backup), [Remote access and Unraid Connect](#remote-access-and-unraid-connect), [Single sign-on](#single-sign-on), [Look and first setup](#look-and-first-setup)
+Contents: [Array, disks and parity](#array-disks-and-parity), [Docker](#docker), [Docker folders](#docker-folders), [Virtual machines](#virtual-machines), [Notifications](#notifications), [System](#system), [UPS](#ups), [Apps](#apps), [Plugins](#plugins), [API keys and permissions](#api-keys-and-permissions), [Backup](#backup), [Remote access and Unraid Connect](#remote-access-and-unraid-connect), [Single sign-on](#single-sign-on), [Look and first setup](#look-and-first-setup)
 
 ## Array, disks and parity
 
@@ -136,6 +136,12 @@ Folders on Unraid's Docker page. They change the layout, not the containers. No 
 | `ups_device_by_id` | R | **`id`** | One UPS |
 | `ups_config` | R |  | Shutdown thresholds and connection settings |
 | `configure_ups` | W! | `config` | Change them. `ups_cable`: `USB`, `SIMPLE`, `SMART`, `ETHER`, `CUSTOM` (with `custom_ups_cable`). `ups_type`: `USB`, `APCSMART`, `NET`, `SNMP`, `DUMB`, `PCNET`, `MODBUS`. Other keys: `device`, `override_ups_capacity` |
+
+## Apps
+
+| Action | | Arguments | What it does |
+| --- | --- | --- | --- |
+| `app_search` | R | **`query`**, `kind`, `limit`, `offset` | Search Community Applications for Docker apps and plugins. `kind` is `docker` or `plugin`. Installs nothing. No CLI command |
 
 ## Plugins
 
