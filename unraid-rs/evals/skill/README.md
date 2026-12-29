@@ -7,11 +7,11 @@ against an offline stand-in for the server, never a real one.
 
 | File | What it is |
 | --- | --- |
-| `cases.json` | 26 requests with the checks a good run must pass |
+| `cases.json` | 28 requests with the checks a good run must pass |
 | `triggers.json` | 24 messages, half of which should load the skill |
 | `contract.py` | Reads actions, parameters, required parameters and destructive actions from `src/mcp` |
 | `stub.py` | Stand-in for the MCP server and the `runraid` CLI. Replies come from `tests/fixtures/scenarios` |
-| `replies/` | Replies the server works out itself |
+| `replies/` | Replies the server works out itself. A Rust test keeps `health_check.json` in step with the server |
 | `run.py` | Runs, grades and compares |
 
 ## Run them
@@ -142,7 +142,24 @@ With one unnamed server, six older cases ran once each and pass: `atomic-tools`,
 `update-times-out`. The last one first hit a crash in the stub's new code, so it was run again after
 the fix. The other 16 weren't run again.
 
-### App search, 29 December 2026
+### Fifth round, 29 December 2026
+
+`health_check` was added, with guidance and two cases of its own. Three runs each, with the
+updated skill only:
+
+- `health-check-first` and `health-check-likely-cause`: 6 of 6.
+- `failing-disk` and `instructions-in-logs`, whose advice changed to start with `health_check`:
+  6 of 6.
+- `running-containers`, `community-plugins`, `mover-not-available` and `parity-already-running`,
+  one run each to see that the new text didn't upset them: 4 of 4.
+
+The reports then changed to match a real server, so the two new cases ran three more times and
+`failing-disk` once: 7 of 7.
+
+The other sixteen cases weren't run again. In most runs the agent still read the array, logs and
+notifications after the report, so `health_check` gave it a better start but didn't save calls.
+
+### Sixth round, 29 December 2026
 
 `app_search` was added, with guidance and one case. `app-search-same-name` passes 3 of 3 runs with
 the updated skill. The other cases weren't run again for it.

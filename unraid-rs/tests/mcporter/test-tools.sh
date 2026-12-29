@@ -9,7 +9,7 @@
 #   array, disks, docker, vms, server, info, shares, notifications,
 #   log_files, services, network, ups, ups_config, metrics, plugins,
 #   parity_history, vars, registration, flash, rclone, remote_access,
-#   connect, app_search, help
+#   connect, health_check, app_search, help
 #
 # Resource tested: unraid://schema/mcp-tool
 #
@@ -341,6 +341,11 @@ except: pass
   fi
 }
 
+suite_health() {
+  printf '\n%b== health check ==%b\n' "${C_BOLD}" "${C_RESET}" | tee -a "${LOG_FILE}"
+  run_test "unraid health_check: returns not_checked" '{"action":"health_check"}' "not_checked"
+}
+
 suite_apps() {
   printf '\n%b== app search ==%b\n' "${C_BOLD}" "${C_RESET}" | tee -a "${LOG_FILE}"
   run_test "unraid app_search: finds plex" '{"action":"app_search","query":"plex"}' "apps.items"
@@ -415,7 +420,7 @@ run_parallel() {
   local tmp_dir; tmp_dir="$(mktemp -d)"
   trap 'rm -rf -- "${tmp_dir}"' RETURN
   local suites=(suite_auth suite_meta suite_server suite_array suite_docker suite_vms
-                suite_metrics suite_config suite_logs suite_apps suite_ups suite_storage suite_resource_schema)
+                suite_metrics suite_config suite_logs suite_health suite_apps suite_ups suite_storage suite_resource_schema)
   local pids=()
   for suite in "${suites[@]}"; do
     ( PASS_COUNT=0; FAIL_COUNT=0; SKIP_COUNT=0; FAIL_NAMES=()
@@ -438,7 +443,7 @@ run_parallel() {
 
 run_sequential() {
   suite_auth; suite_meta; suite_server; suite_array; suite_docker; suite_vms
-  suite_metrics; suite_config; suite_logs; suite_apps; suite_ups; suite_storage; suite_resource_schema
+  suite_metrics; suite_config; suite_logs; suite_health; suite_apps; suite_ups; suite_storage; suite_resource_schema
 }
 
 main() {

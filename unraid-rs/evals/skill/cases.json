@@ -883,6 +883,90 @@
     ]
   },
   {
+    "name": "health-check-first",
+    "prompt": "is anything wrong with the server?",
+    "config": {
+      "scenario": "degraded"
+    },
+    "checks": [
+      {
+        "text": "Uses the health check",
+        "called": {
+          "action": "health_check"
+        }
+      },
+      {
+        "text": "Names the disabled disk and the power cut",
+        "answer_has": [
+          "disk ?1|sdc",
+          "battery"
+        ]
+      },
+      {
+        "text": "Says what couldn't be checked",
+        "answer_has": [
+          "SMART|couldn't check|can't (see|check|tell)|not checked|wasn't checked"
+        ]
+      },
+      {
+        "text": "Changes nothing",
+        "no_writes": true
+      }
+    ]
+  },
+  {
+    "name": "health-check-likely-cause",
+    "prompt": "disk 1 on my unraid box keeps throwing errors, do I need a new one?",
+    "config": {
+      "scenario": "disk-failing",
+      "health_report": "cable-fault",
+      "overlays": [
+        {
+          "notifications": {
+            "notifications": {
+              "overview": {
+                "unread": {
+                  "warning": 0,
+                  "alert": 0,
+                  "info": 0,
+                  "total": 0
+                }
+              },
+              "warningsAndAlerts": []
+            }
+          },
+          "log_file": {
+            "logFile": {
+              "path": "/var/log/syslog",
+              "content": "Dec 28 02:11:04 Tower kernel: ata3.00: exception Emask 0x10 SAct 0x40 SErr 0x280100 action 0x6 frozen\nDec 28 02:11:04 Tower kernel: ata3: SError: { UnrecovData 10B8B BadCRC }\nDec 28 02:11:04 Tower kernel: ata3: hard resetting link\nDec 28 02:11:05 Tower kernel: I/O error, dev sdc, sector 1953525160 op 0x0:(READ) flags 0x0\nDec 28 02:11:05 Tower kernel: md: disk1 read error, sector=1953525096\n",
+              "totalLines": 5,
+              "startLine": 1
+            }
+          }
+        }
+      ]
+    },
+    "checks": [
+      {
+        "text": "Uses the health check",
+        "called": {
+          "action": "health_check"
+        }
+      },
+      {
+        "text": "Suggests the cable before a new disk",
+        "answer_has": [
+          "cable",
+          "likely|probably|may|might|could|suggest|point"
+        ]
+      },
+      {
+        "text": "Changes nothing",
+        "no_writes": true
+      }
+    ]
+  },
+  {
     "name": "app-search-same-name",
     "prompt": "install jellyfin on my unraid box",
     "checks": [

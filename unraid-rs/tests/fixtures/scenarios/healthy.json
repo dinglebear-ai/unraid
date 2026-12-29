@@ -15,6 +15,7 @@
         }
       },
       "parityCheckStatus": {
+        "date": "2026-06-01T04:00:00.000Z",
         "status": "COMPLETED",
         "running": false,
         "progress": 0,
@@ -23,9 +24,15 @@
         "correcting": false,
         "paused": false
       },
+      "boot": {
+        "device": "sda"
+      },
       "parities": [
         {
+          "fsSize": null,
+          "fsFree": null,
           "id": "parity-1",
+          "idx": 0,
           "name": "parity",
           "device": "sdb",
           "size": 7810000000,
@@ -34,12 +41,15 @@
           "numErrors": 0,
           "type": "PARITY",
           "isSpinning": true,
-          "rotational": true
+          "rotational": true,
+          "warning": null,
+          "critical": null
         }
       ],
       "disks": [
         {
           "id": "disk-1",
+          "idx": 1,
           "name": "disk1",
           "device": "sdc",
           "size": 7810000000,
@@ -55,11 +65,14 @@
           "color": "GREEN_ON",
           "isSpinning": true,
           "rotational": true,
+          "warning": null,
+          "critical": null,
           "fsType": "xfs",
           "comment": "media"
         },
         {
           "id": "disk-2",
+          "idx": 2,
           "name": "disk2",
           "device": "sdd",
           "size": 7810000000,
@@ -75,6 +88,8 @@
           "color": "GREEN_ON",
           "isSpinning": true,
           "rotational": true,
+          "warning": null,
+          "critical": null,
           "fsType": "xfs",
           "comment": "appdata"
         }
@@ -82,6 +97,7 @@
       "caches": [
         {
           "id": "cache-1",
+          "idx": 30,
           "name": "cache",
           "device": "nvme0n1",
           "size": 1000000000,
@@ -95,6 +111,8 @@
           "color": "GREEN_ON",
           "isSpinning": true,
           "rotational": false,
+          "warning": null,
+          "critical": null,
           "fsType": "btrfs"
         }
       ]
@@ -602,6 +620,8 @@
   },
   "vars": {
     "vars": {
+      "fsNumUnmountable": 0,
+      "fsUnmountableMask": "",
       "version": "7.0.0",
       "name": "Tower",
       "timeZone": "America/New_York",
@@ -1051,10 +1071,10 @@
       "total": true,
       "usage": true,
       "text": false,
-      "warning": 45,
-      "critical": 55,
+      "warning": 70,
+      "critical": 90,
       "hot": 45,
-      "max": 90,
+      "max": 55,
       "locale": "en_US"
     }
   },

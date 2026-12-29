@@ -14,7 +14,7 @@
 /// The schema module the cynic derives resolve types against. Backed by the SDL
 /// registered as `"unraid"` in `build.rs`.
 #[cynic::schema("unraid")]
-mod schema {}
+pub(crate) mod schema {}
 
 // ── custom scalars (serialise transparently to their inner JSON type) ────────
 
@@ -48,6 +48,13 @@ impl<'de> serde::Deserialize<'de> for BigIntValue {
 /// representations and normalize to a string so downstream output stays stable.
 #[derive(cynic::Scalar, Clone, Debug)]
 pub struct BigInt(BigIntValue);
+
+impl BigInt {
+    /// The value as a float, for thresholds and ratios. `None` if it isn't a number.
+    pub(crate) fn as_f64(&self) -> Option<f64> {
+        self.0.0.parse().ok()
+    }
+}
 
 #[derive(cynic::Scalar, Clone, Debug)]
 pub struct PrefixedID(pub String);

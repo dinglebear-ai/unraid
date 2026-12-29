@@ -110,7 +110,9 @@ class Stub:
         self.data = json.loads((FIXTURES / "healthy.json").read_text())
         if scenario := self.config.get("scenario"):
             self.data |= json.loads((FIXTURES / f"{scenario}.json").read_text())
-        # The server works this out itself, so it has no upstream fixture.
+        # The server works these two out itself, so they have no upstream fixture.
+        reports = json.loads((REPLIES / "health_check.json").read_text())
+        self.data["health_check"] = reports[self.config.get("health_report") or scenario or "healthy"]
         self.data["app_search"] = json.loads((REPLIES / "app_search.json").read_text())
         for overlay in self.config.get("overlays", []) + own_overlays:
             self.data = merge(self.data, overlay)

@@ -1,5 +1,6 @@
 mod app_search;
 pub(crate) mod arg_helpers;
+mod health_check;
 pub(crate) mod paginate;
 
 use serde_json::{Value, json};
@@ -287,6 +288,7 @@ async fn dispatch_action(
     }
 
     match action {
+        "health_check" => health_check::run(state).await,
         "array" => svc!(state.service.array()),
         "disks" => svc!(state.service.disks()),
 

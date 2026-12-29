@@ -234,6 +234,7 @@ async fn every_action_reaches_only_the_server_it_names() {
         for (action, arguments) in upstream_action_calls()
             .into_iter()
             .chain(mutation_action_calls())
+            .chain([("health_check", json!({"action": "health_check"}))])
         {
             let (tootie_before, shart_before) = pair.received().await;
             let arguments = on(arguments, name);
