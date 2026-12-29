@@ -1877,7 +1877,7 @@ mod tests {
     fn debug_output_of_a_request_hides_the_key() {
         let request = graphql_post(
             &Client::new(),
-            "http://tower.test/graphql",
+            "https://tower.test/graphql",
             "not-a-real-key",
         )
         .build()
