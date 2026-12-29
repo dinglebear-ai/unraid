@@ -21,7 +21,7 @@ Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk
 | `assignable_disks` | R |  | Disks that aren't part of the array yet |
 | `parity_history` | R | `limit`, `offset` | Past parity checks: date, duration, speed, errors |
 | `shares` | R | `name`, `limit`, `offset` | User shares: size, free, used, cache setting |
-| `array_set_state` | W! | **`desired_state`**, `decryption_password`, `decryption_keyfile` | `desired_state` is `START` or `STOP`. Only `STOP` is confirmed. Starting an encrypted array takes `decryption_password` or `decryption_keyfile`: have the user unlock it on the Unraid page rather than send a passphrase through chat |
+| `array_set_state` | W! | **`desired_state`**, `decryption_password`, `decryption_keyfile` | `desired_state` is `START` or `STOP`. Only `STOP` is confirmed. After a stop, Unraid's API can go on saying `STARTED` until it is restarted (`unraid-api restart`), so trust the Main page. Starting an encrypted array takes `decryption_password` or `decryption_keyfile`: have the user unlock it on the Unraid page rather than send a passphrase through chat |
 | `array_add_disk_to_array` | W | **`id`**, `slot` | Add a disk, optionally to a given `slot` |
 | `array_remove_disk_from_array` | W! | **`id`**, `slot` | Remove a disk. Unraid removes whatever is in `slot`, whichever `id` you send, so check both in `array`. The array must be stopped. Unraid 7.4 dropped this from its API: use the Main page there |
 | `array_mount_array_disk` | W | **`id`** | Mount one array disk. Unraid (up to at least 7.4.1) reports success for this and the next two but does nothing |
