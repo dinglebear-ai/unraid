@@ -70,11 +70,16 @@ pub(super) fn action_is_enabled(config: &McpToolsConfig, action: &str) -> bool {
             .enabled
             .iter()
             .any(|selector| selector_matches(selector, action));
-    let denied = config
+    allowed && !action_is_denied(config, action)
+}
+
+/// Whether a deny rule names this action. Unlike [`action_is_enabled`], an action
+/// that is only missing from the allowlist doesn't count.
+pub(super) fn action_is_denied(config: &McpToolsConfig, action: &str) -> bool {
+    config
         .disabled
         .iter()
-        .any(|selector| selector_matches(selector, action));
-    allowed && !denied
+        .any(|selector| selector_matches(selector, action))
 }
 
 /// Enforce policy before scope checks, elicitation, or dispatch. Unknown tools and

@@ -147,6 +147,8 @@ impl UnraidClient {
             );
         }
         let mut builder = reqwest::ClientBuilder::new()
+            // Compression is on for the app feed. The Unraid API is on the LAN.
+            .no_gzip()
             .danger_accept_invalid_certs(cfg.skip_tls_verify)
             .connect_timeout(Duration::from_secs(5));
         if server.name().is_some() {
@@ -323,12 +325,22 @@ impl UnraidClient {
         T: serde::Serialize + serde::de::DeserializeOwned + 'static,
         V: serde::Serialize,
     {
+        Ok(serde_json::to_value(self.fetch_typed(op).await?)?)
+    }
+
+    /// [`Self::run_typed`] without the step back to `Value`, for callers that
+    /// work on the typed result.
+    pub(crate) async fn fetch_typed<T, V>(&self, op: cynic::Operation<T, V>) -> Result<T>
+    where
+        T: serde::de::DeserializeOwned + 'static,
+        V: serde::Serialize,
+    {
         let data = self.send_graphql(serde_json::to_value(&op)?).await?;
-        let typed: T = serde_json::from_value(data).map_err(|e| {
+        serde_json::from_value(data).map_err(|e| {
             tracing::error!(error = %e, "upstream response did not match the typed schema");
             UpstreamError::Other("upstream response shape did not match the schema".to_string())
-        })?;
-        Ok(serde_json::to_value(typed)?)
+                .into()
+        })
     }
 
     /// Typed-client spike: `flash` via cynic instead of a hand-written string.

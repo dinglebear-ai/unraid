@@ -43,6 +43,14 @@ pub(super) enum Scope {
 /// error-message list, so it doubles as the documented action ordering.
 pub(super) const ACTIONS: &[ActionSpec] = &[
     ActionSpec {
+        name: "health_check",
+        scope: Scope::Read,
+    },
+    ActionSpec {
+        name: "app_search",
+        scope: Scope::Read,
+    },
+    ActionSpec {
         name: "array",
         scope: Scope::Read,
     },
@@ -637,14 +645,18 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
     },
 ];
 
-/// The upstream-GraphQL-backed data actions (every read-only action except the
-/// local ones, which have no query/fixture). Re-exported so
+/// Read actions that ask Unraid for more than one GraphQL query. They have their own tests.
+const NOT_ONE_QUERY: &[&str] = &["health_check"];
+
+/// The upstream-GraphQL-backed data actions (every read-only action that is one
+/// query, so not the local ones or [`NOT_ONE_QUERY`]). Re-exported so
 /// the scenario + schema-contract integration tests cover every action
 /// automatically — adding an entry to `ACTIONS` is enough.
 pub fn data_action_names() -> Vec<&'static str> {
     ACTIONS
         .iter()
-        .filter(|a| a.scope == Scope::Read && !LOCAL_ACTIONS.contains(&a.name))
+        .filter(|a| a.scope == Scope::Read)
+        .filter(|a| !LOCAL_ACTIONS.contains(&a.name) && !NOT_ONE_QUERY.contains(&a.name))
         .map(|a| a.name)
         .collect()
 }
@@ -701,6 +713,15 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 "id": {
                     "type": "string",
                     "description": "Container ID (docker_logs) or UPS ID (ups_device)."
+                },
+                "query": {
+                    "type": "string",
+                    "description": "Words to look for in app names and descriptions (app_search)."
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": ["docker", "plugin"],
+                    "description": "Only Docker apps or only plugins (app_search)."
                 },
                 "path": {
                     "type": "string",
@@ -903,7 +924,7 @@ fn atomic_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                     "readOnlyHint": read_only,
                     "destructiveHint": destructive,
                     "idempotentHint": idempotent_hint(spec),
-                    "openWorldHint": false
+                    "openWorldHint": *action == "app_search"
                 }
             })
         })

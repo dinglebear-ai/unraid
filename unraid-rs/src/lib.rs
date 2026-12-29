@@ -3,11 +3,13 @@
 
 mod api_key_secrets;
 pub mod app;
+pub mod apps;
 pub mod config;
 pub mod graphql;
 
 /// Typed GraphQL operations (cynic) — spike for compile-time query checking.
 mod gql_typed;
+pub mod health;
 pub mod host;
 pub mod logging;
 pub mod mcp;
@@ -27,6 +29,7 @@ pub mod testing {
 
     use crate::{
         app::UnraidService,
+        apps::AppCatalog,
         config::{McpConfig, UnraidConfig},
         graphql::UnraidClient,
         mcp::{AppState, AuthPolicy},
@@ -51,6 +54,7 @@ pub mod testing {
             config: McpConfig::default(),
             auth_policy: AuthPolicy::LoopbackDev,
             servers: UnraidServers::single(stub_service()),
+            apps: Arc::default(),
             counters: Counters::new(),
         }
     }
@@ -63,6 +67,7 @@ pub mod testing {
             },
             auth_policy: AuthPolicy::Mounted { auth_state: None },
             servers: UnraidServers::single(stub_service()),
+            apps: Arc::default(),
             counters: Counters::new(),
         }
     }
@@ -88,6 +93,7 @@ pub mod testing {
                 auth_state: Some(auth_state.clone()),
             },
             servers: UnraidServers::single(stub_service()),
+            apps: Arc::default(),
             counters: Counters::new(),
         };
         (state, auth_state)
@@ -138,6 +144,14 @@ pub mod testing {
 
     // ── test-support wrappers over internal APIs (for integration tests) ──
 
+    /// A loopback `AppState` with no Unraid server, whose app feed is at `url`.
+    pub fn stub_state_with_app_feed(url: &str) -> AppState {
+        AppState {
+            apps: Arc::new(AppCatalog::for_tests(vec![url.to_string()])),
+            ..state_with_upstream("http://127.0.0.1:1/graphql")
+        }
+    }
+
     /// Build a loopback `AppState` whose upstream client points at `url`
     /// (e.g. a wiremock mock server), instead of the default `localhost:1` stub.
     pub fn state_with_upstream(url: &str) -> AppState {
@@ -158,6 +172,7 @@ pub mod testing {
             config: McpConfig::default(),
             auth_policy: AuthPolicy::LoopbackDev,
             servers: UnraidServers::single(UnraidService::new(client)),
+            apps: Arc::default(),
             counters: Counters::new(),
         }
     }
@@ -168,6 +183,7 @@ pub mod testing {
             config: config.mcp.clone(),
             auth_policy: AuthPolicy::LoopbackDev,
             servers: UnraidServers::new(config)?,
+            apps: Arc::default(),
             counters: Counters::new(),
         })
     }

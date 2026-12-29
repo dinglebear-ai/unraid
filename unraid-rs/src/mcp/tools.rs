@@ -1,4 +1,6 @@
+mod app_search;
 pub(crate) mod arg_helpers;
+mod health_check;
 pub(crate) mod paginate;
 
 use serde_json::{Value, json};
@@ -229,7 +231,7 @@ async fn dispatch(state: &AppState, target: Target<'_>, args: Value) -> Result<V
     // exactly once. `inc_upstream`/`inc_upstream_err` (the upstream-specific
     // metrics) stay in the dispatch layer where the upstream call happens.
     match target {
-        Target::Local => dispatch_local(state, &action).await,
+        Target::Local => dispatch_local(state, &action, &args).await,
         Target::Server(context) => {
             let mut result = dispatch_action(context, &action, &args).await?;
             mark_result(&mut result, context.identity);
@@ -290,6 +292,7 @@ async fn dispatch_action(
     }
 
     match action {
+        "health_check" => health_check::run(state).await,
         "array" => svc!(state.service.array()),
         "disks" => svc!(state.service.disks()),
 
@@ -1224,8 +1227,23 @@ async fn dispatch_action(
 }
 
 /// Run an action that this program answers itself.
-async fn dispatch_local(state: &AppState, action: &str) -> Result<Value, ToolError> {
+async fn dispatch_local(state: &AppState, action: &str, args: &Value) -> Result<Value, ToolError> {
     match action {
+        "app_search" => {
+            let query = string_arg(args, "query").ok_or_else(|| {
+                ToolError::InvalidParams(
+                    "\"query\" is required for action=app_search.\n\
+                     Example: {\"action\": \"app_search\", \"query\": \"recipe manager\"}"
+                        .to_string(),
+                )
+            })?;
+            let kind = string_arg(args, "kind");
+            let invalid = |e: anyhow::Error| ToolError::InvalidParams(e.to_string());
+            let limit = usize_arg(args, "limit").map_err(invalid)?;
+            let offset = usize_arg(args, "offset").map_err(invalid)?;
+            app_search::run(state, &query, kind.as_deref(), limit, offset).await
+        }
+
         "servers_configured" => Ok(state.servers.overview().await),
 
         "status" => {

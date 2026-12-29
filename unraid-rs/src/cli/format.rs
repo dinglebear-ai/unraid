@@ -32,6 +32,7 @@ pub fn print_servers(overview: &Value, json: bool) -> anyhow::Result<()> {
 
 pub fn print_human(cmd: &str, data: &Value) {
     match cmd {
+        "health_check" => fmt_health_check(data),
         "array" => fmt_array(data),
         "disks" => fmt_disks(data),
         "docker" => fmt_docker(data),
@@ -61,6 +62,36 @@ pub fn print_human(cmd: &str, data: &Value) {
 }
 
 // ── formatters ────────────────────────────────────────────────────────────────
+
+fn fmt_health_check(data: &Value) {
+    let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
+    println!("{}", str_val(&data["summary"]));
+    for finding in list(&data["findings"]) {
+        println!(
+            "\n[{}] {}: {}",
+            str_val(&finding["severity"]).to_uppercase(),
+            str_val(&finding["subject"]),
+            str_val(&finding["problem"])
+        );
+        if let Some(cause) = finding["likely_cause"].as_str() {
+            println!("  Cause: {cause}");
+        }
+        for evidence in list(&finding["evidence"]) {
+            println!(
+                "  - {}: {}",
+                str_val(&evidence["source"]),
+                str_val(&evidence["detail"])
+            );
+        }
+        if let Some(step) = finding["next_step"].as_str() {
+            println!("  Next: {step}");
+        }
+    }
+    println!("\nNot checked:");
+    for gap in list(&data["not_checked"]) {
+        println!("  - {}: {}", str_val(&gap["what"]), str_val(&gap["reason"]));
+    }
+}
 
 fn fmt_array(data: &Value) {
     let a = &data["array"];

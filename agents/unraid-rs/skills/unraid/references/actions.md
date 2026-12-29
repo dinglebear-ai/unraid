@@ -1,15 +1,15 @@
 # Action reference
 
 Every action of the Rust server. **Required** arguments are bold. With more than one server
-configured, every action except `servers_configured`, `status` and `help` also takes `server`,
-and every change requires it.
+configured, every action except `app_search`, `servers_configured`, `status` and `help` also
+takes `server`, and every change requires it.
 
 - **R**: read, needs `unraid:read`
 - **W**: change, needs `unraid:admin`
 - **W!**: change that the server confirms with the user first
 - **H**: runs in the host helper, needs `unraid:host`, and is listed only while the owner has it switched on
 
-Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk-usage), [Docker](#docker), [Docker folders](#docker-folders), [Virtual machines](#virtual-machines), [Notifications](#notifications), [System](#system), [UPS](#ups), [Plugins](#plugins), [API keys and permissions](#api-keys-and-permissions), [Backup](#backup), [Remote access and Unraid Connect](#remote-access-and-unraid-connect), [Single sign-on](#single-sign-on), [Look and first setup](#look-and-first-setup)
+Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk-usage), [Docker](#docker), [Docker folders](#docker-folders), [Virtual machines](#virtual-machines), [Notifications](#notifications), [System](#system), [UPS](#ups), [Apps](#apps), [Plugins](#plugins), [API keys and permissions](#api-keys-and-permissions), [Backup](#backup), [Remote access and Unraid Connect](#remote-access-and-unraid-connect), [Single sign-on](#single-sign-on), [Look and first setup](#look-and-first-setup)
 
 ## Array, disks and parity
 
@@ -114,6 +114,7 @@ Folders on Unraid's Docker page. They change the layout, not the containers. No 
 
 | Action | | Arguments | What it does |
 | --- | --- | --- | --- |
+| `health_check` | R |  | One report on what's wrong, most serious first, with evidence, likely causes and what couldn't be checked |
 | `info` | R |  | OS, CPU, memory layout, Unraid and kernel versions |
 | `metrics` | R |  | CPU, memory and temperature sensors right now. `unit` is `CELSIUS`, `FAHRENHEIT`, `KELVIN` or `RANKINE` |
 | `server` | R |  | Name, addresses, online status |
@@ -148,6 +149,12 @@ Folders on Unraid's Docker page. They change the layout, not the containers. No 
 | `ups_device_by_id` | R | **`id`** | One UPS |
 | `ups_config` | R |  | Shutdown thresholds and connection settings |
 | `configure_ups` | W! | `config` | Change them. `ups_cable`: `USB`, `SIMPLE`, `SMART`, `ETHER`, `CUSTOM` (with `custom_ups_cable`). `ups_type`: `USB`, `APCSMART`, `NET`, `SNMP`, `DUMB`, `PCNET`, `MODBUS`. Other keys: `device`, `override_ups_capacity` |
+
+## Apps
+
+| Action | | Arguments | What it does |
+| --- | --- | --- | --- |
+| `app_search` | R | **`query`**, `kind`, `limit`, `offset` | Search Community Applications for Docker apps and plugins. `kind` is `docker` or `plugin`. Installs nothing. No CLI command |
 
 ## Plugins
 

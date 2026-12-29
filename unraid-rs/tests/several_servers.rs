@@ -234,6 +234,7 @@ async fn every_action_reaches_only_the_server_it_names() {
         for (action, arguments) in upstream_action_calls()
             .into_iter()
             .chain(mutation_action_calls())
+            .chain([("health_check", json!({"action": "health_check"}))])
         {
             let (tootie_before, shart_before) = pair.received().await;
             let arguments = on(arguments, name);
@@ -365,6 +366,11 @@ async fn actions_about_this_program_take_no_server() {
             .await;
         assert!(error(&refused).contains("is not a parameter"));
     }
+    // The app list is the same for every server, so a search names none.
+    let refused = pair
+        .call(json!({"action": "app_search", "query": "plex", "server": "shart"}))
+        .await;
+    assert!(error(&refused).contains("is not a parameter"));
 }
 
 // ── one dead server ───────────────────────────────────────────────────────────
@@ -526,7 +532,7 @@ async fn tools(app: &axum::Router) -> Vec<Value> {
 #[tokio::test]
 async fn the_schemas_say_which_actions_need_a_server() {
     let pair = Pair::with(|config| config.mcp.projection = McpProjectionMode::Both).await;
-    let local = BTreeSet::from(["servers_configured", "status", "help"]);
+    let local = BTreeSet::from(["app_search", "servers_configured", "status", "help"]);
     let writes: BTreeSet<_> = write_action_names().into_iter().collect();
     let listed = tools(&pair.app).await;
     // This install has no host helper, so its actions aren't offered.

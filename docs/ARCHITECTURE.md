@@ -74,6 +74,10 @@ Unraid API credentials authenticate **outbound** GraphQL requests. MCP bearer
 and OAuth credentials authenticate **inbound** clients. Do not interchange
 them or assume stdio and HTTP share the same trust boundary.
 
+The Rust server's `app_search` is the one action that leaves the LAN. It
+downloads the public Community Applications feed over HTTPS with its own HTTP
+client, which holds no Unraid credentials, and sends nothing about the search.
+
 Both implementations can mutate a server. Rust read/write scopes and Python
 confirmation guards are not substitutes for selecting the correct target.
 The OS plugins additionally install services and alter host state; their live

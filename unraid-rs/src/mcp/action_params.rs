@@ -7,6 +7,7 @@ use std::collections::HashSet;
 /// enabled actions. Tests in `schemas.rs` pin the catalog against the schema
 /// property set and reject unknown action names.
 pub(super) const ACTION_PARAMETERS: &[(&str, &[&str])] = &[
+    ("app_search", &["query", "kind", "limit", "offset"]),
     ("docker", &["state", "limit", "offset"]),
     ("docker_logs", &["id", "tail"]),
     ("vms", &["limit", "offset"]),
@@ -155,6 +156,7 @@ pub(super) const ACTION_PARAMETERS: &[(&str, &[&str])] = &[
 
 /// Parameters that the dispatcher rejects when omitted for a canonical action.
 pub(super) const REQUIRED_ACTION_PARAMETERS: &[(&str, &[&str])] = &[
+    ("app_search", &["query"]),
     ("docker_logs", &["id"]),
     ("log_file", &["path"]),
     ("api_key", &["id"]),

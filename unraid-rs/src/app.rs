@@ -54,6 +54,15 @@ impl UnraidService {
         self.client.array().await
     }
 
+    /// Every health rule in one report. `is_disabled` names the actions whose data
+    /// must be left out, so an operator's tool policy also covers this.
+    pub async fn health_check(
+        &self,
+        is_disabled: &(dyn Fn(&str) -> bool + Sync),
+    ) -> Result<crate::health::Report> {
+        crate::health::check(&self.client, is_disabled).await
+    }
+
     pub async fn disks(&self) -> Result<Value> {
         self.client.disks().await
     }

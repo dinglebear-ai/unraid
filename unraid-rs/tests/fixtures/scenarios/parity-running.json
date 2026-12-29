@@ -22,11 +22,16 @@
         "speed": "152 MB/s",
         "errors": 0,
         "correcting": true,
-        "paused": false
+        "paused": false,
+        "date": "2026-06-01T04:00:00.000Z"
+      },
+      "boot": {
+        "device": "sda"
       },
       "parities": [
         {
           "id": "parity-1",
+          "idx": 0,
           "name": "parity",
           "device": "sdb",
           "size": 7810000000,
@@ -35,12 +40,17 @@
           "numErrors": 0,
           "type": "PARITY",
           "isSpinning": true,
-          "rotational": true
+          "rotational": true,
+          "warning": null,
+          "critical": null,
+          "fsSize": null,
+          "fsFree": null
         }
       ],
       "disks": [
         {
           "id": "disk-1",
+          "idx": 1,
           "name": "disk1",
           "device": "sdc",
           "size": 7810000000,
@@ -57,10 +67,13 @@
           "isSpinning": true,
           "rotational": true,
           "fsType": "xfs",
-          "comment": "media"
+          "comment": "media",
+          "warning": null,
+          "critical": null
         },
         {
           "id": "disk-2",
+          "idx": 2,
           "name": "disk2",
           "device": "sdd",
           "size": 7810000000,
@@ -77,12 +90,15 @@
           "isSpinning": true,
           "rotational": true,
           "fsType": "xfs",
-          "comment": "appdata"
+          "comment": "appdata",
+          "warning": null,
+          "critical": null
         }
       ],
       "caches": [
         {
           "id": "cache-1",
+          "idx": 30,
           "name": "cache",
           "device": "nvme0n1",
           "size": 1000000000,
@@ -96,7 +112,9 @@
           "color": "GREEN_ON",
           "isSpinning": true,
           "rotational": false,
-          "fsType": "btrfs"
+          "fsType": "btrfs",
+          "warning": null,
+          "critical": null
         }
       ]
     }
