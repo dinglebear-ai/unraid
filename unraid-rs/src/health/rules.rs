@@ -277,13 +277,8 @@ fn disk_errors(r: &Readings, out: &mut Vec<Finding>) {
                 "SMART status is UNKNOWN. A failing disk reads this way, and so does one that doesn't report SMART.",
             ));
         }
-        out.push(with_disk_cause(
-            finding,
-            disk,
-            &events,
-            errors,
-            r.syslog.is_some(),
-        ));
+        let finding = with_disk_cause(finding, disk, &events, errors, r.syslog.is_some());
+        out.push(with_smart_alert(finding, r, device, &events));
     }
 
     // Disks outside the array and pools, such as unassigned devices.
@@ -297,7 +292,8 @@ fn disk_errors(r: &Readings, out: &mut Vec<Finding>) {
             "This disk has had read or write errors.",
         );
         disk_log_evidence(events, &DiskEvents::default(), &mut finding.evidence);
-        out.push(with_cause_from_log(finding, device, events));
+        let finding = with_cause_from_log(finding, device, events);
+        out.push(with_smart_alert(finding, r, device, events));
     }
     for (port, events) in &log.ports {
         let mut finding = Finding::new(
@@ -308,6 +304,45 @@ fn disk_errors(r: &Readings, out: &mut Vec<Finding>) {
         disk_log_evidence(events, &DiskEvents::default(), &mut finding.evidence);
         out.push(finding.next("Find the disk on this port in the syslog's start-up lines."));
     }
+}
+
+/// Unraid's own unread alert about this disk's SMART values, if there is one.
+/// CRC errors are left out, because those come from the cable.
+fn smart_alert<'a>(r: &'a Readings, device: &str) -> Option<&'a NotificationRead> {
+    r.notifications.iter().flatten().find(|alert| {
+        let text = format!("{} {} {}", alert.title, alert.subject, alert.description);
+        let mut words = text.split(|c: char| !c.is_ascii_alphanumeric());
+        !device.is_empty()
+            && words.any(|word| word == device)
+            && text.contains("SMART")
+            && !text.contains("CRC")
+    })
+}
+
+/// Don't blame only the cable while Unraid warns about the disk itself.
+fn with_smart_alert(finding: Finding, r: &Readings, device: &str, events: &DiskEvents) -> Finding {
+    let Some(alert) = smart_alert(r, device) else {
+        return finding;
+    };
+    let mut finding = finding;
+    let line = evidence(
+        "notifications",
+        format!(
+            "unread since {}: {}. {}",
+            alert.timestamp.as_deref().unwrap_or("an unknown date"),
+            alert.subject,
+            alert.description
+        ),
+    );
+    // Near the top, because long evidence is cut.
+    let at = finding.evidence.len().min(1);
+    finding.evidence.insert(at, line);
+    if finding.likely_cause.is_some() && events.link.count > 0 && events.media.count == 0 {
+        finding = finding
+            .cause("Could be the disk or its cable. The log has connection resets, and Unraid has an unread alert about this disk's SMART values.")
+            .next("Check that your backup is current and swap the cable, then run an extended SMART test.");
+    }
+    finding
 }
 
 fn disk_log_evidence(events: &DiskEvents, slot: &DiskEvents, out: &mut Vec<Evidence>) {

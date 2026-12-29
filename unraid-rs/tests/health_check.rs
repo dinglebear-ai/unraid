@@ -156,11 +156,43 @@ async fn a_degraded_server_lists_the_worst_first() {
 
 #[tokio::test]
 async fn read_errors_with_link_resets_point_at_the_cable() {
-    let report = check("disk-failing", [("log_file", log(CABLE_LOG))]).await;
+    let quiet = fixture("healthy", "notifications");
+    let report = check(
+        "disk-failing",
+        [("log_file", log(CABLE_LOG)), ("notifications", quiet)],
+    )
+    .await;
     let disk = finding(&report, "disk1 (sdc)");
     let cause = disk["likely_cause"].as_str().unwrap();
     assert!(cause.contains("Likely the cable"), "{cause}");
     assert!(disk["evidence"].to_string().contains("hard resetting link"));
+}
+
+#[tokio::test]
+async fn a_smart_alert_keeps_the_disk_under_suspicion() {
+    let report = check("disk-failing", [("log_file", log(CABLE_LOG))]).await;
+    let disk = finding(&report, "disk1 (sdc)");
+    let cause = disk["likely_cause"].as_str().unwrap();
+    assert!(cause.contains("the disk or its cable"), "{cause}");
+    assert!(
+        disk["evidence"]
+            .to_string()
+            .contains("FAILING SMART status")
+    );
+}
+
+#[tokio::test]
+async fn a_crc_alert_points_at_the_cable_like_the_log_does() {
+    let mut alerts = fixture("disk-failing", "notifications");
+    alerts["notifications"]["warningsAndAlerts"][0]["subject"] =
+        json!("Warning [TOWER] - udma CRC error count is 12");
+    let report = check(
+        "disk-failing",
+        [("log_file", log(CABLE_LOG)), ("notifications", alerts)],
+    )
+    .await;
+    let cause = finding(&report, "disk1 (sdc)")["likely_cause"].to_string();
+    assert!(cause.contains("Likely the cable"), "{cause}");
 }
 
 #[tokio::test]
