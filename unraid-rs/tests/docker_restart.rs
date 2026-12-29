@@ -91,7 +91,7 @@ async fn a_stopped_container_is_only_started() {
 async fn a_failed_start_says_the_container_is_stopped() {
     let (answer, calls) = restart("RUNNING", true, "abc123").await;
     let error = answer.unwrap_err();
-    assert!(error.contains("the container is stopped"), "{error}");
+    assert!(error.contains("the container was stopped"), "{error}");
     assert_eq!(calls, ["restart(", "stop(", "start("]);
 }
 

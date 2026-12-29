@@ -62,7 +62,7 @@ impl UnraidClient {
         }
         let started = self.docker_start(id).await.map_err(|error| {
             failed(&format!(
-                "the container is stopped, and starting it again failed ({error}) — check \
+                "the container was stopped, and starting it again failed ({error}) — check \
                  docker, then use docker_start"
             ))
         })?;
