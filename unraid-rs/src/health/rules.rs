@@ -1,0 +1,1064 @@
+//! Fixed rules that turn the readings into findings.
+//!
+//! No rule states a cause as certain. A cause is there only when the evidence
+//! points at one, and the evidence is always listed beside it.
+
+use std::collections::BTreeMap;
+
+use super::queries::{
+    Array, ArrayDisk, Container, Disk, Docker, Metrics, Parity, Thresholds, Vars,
+};
+use super::syslog::{DiskEvents, Event, Syslog, whole_disk};
+use super::{Evidence, Finding, Severity};
+use crate::gql_typed::{
+    ArrayDiskStatus, ArrayState, BigInt, ContainerState, DiskSmartStatus, NotificationImportance,
+    NotificationRead, ParityCheckStatus, SensorType, TemperatureUnit, UpsDevice,
+};
+
+/// Unraid's defaults, used when its settings can't be read.
+const DEFAULT_THRESHOLDS: Thresholds = Thresholds {
+    warning: 70,
+    critical: 90,
+    hot: 45,
+    max: Some(55),
+};
+/// Unraid keeps separate limits for SSDs, but its API doesn't return them. These
+/// are its defaults.
+const SSD_HOT: i32 = 60;
+const SSD_MAX: i32 = 70;
+
+/// Everything that was read. `None` means the source was skipped or failed.
+#[derive(Default)]
+pub(crate) struct Readings {
+    pub array: Option<Array>,
+    pub parity_history: Option<Vec<Parity>>,
+    pub disks: Option<Vec<Disk>>,
+    pub thresholds: Option<Thresholds>,
+    pub vars: Option<Vars>,
+    pub metrics: Option<Metrics>,
+    pub notifications: Option<Vec<NotificationRead>>,
+    pub docker: Option<Docker>,
+    pub ups: Option<Vec<UpsDevice>>,
+    pub syslog: Option<Syslog>,
+}
+
+pub(crate) fn findings(r: &Readings) -> Vec<Finding> {
+    let mut out = Vec::new();
+    if let Some(array) = &r.array {
+        array_state(array, &mut out);
+    }
+    disk_errors(r, &mut out);
+    unmountable(r, &mut out);
+    if let Some(array) = &r.array {
+        temperatures(array, r.thresholds.as_ref(), &mut out);
+        space(array, r.thresholds.as_ref(), &mut out);
+    }
+    parity(r, &mut out);
+    if let Some(log) = &r.syslog {
+        log_events(log, &mut out);
+    }
+    if let Some(metrics) = &r.metrics {
+        sensors_and_memory(metrics, &mut out);
+    }
+    if let Some(docker) = &r.docker {
+        containers(docker, r.syslog.as_ref(), &mut out);
+    }
+    for ups in r.ups.iter().flatten() {
+        ups_status(ups, &mut out);
+    }
+    if let Some(alerts) = &r.notifications {
+        unread_alerts(alerts, &mut out);
+    }
+    // Stable, so findings of one severity keep the order above.
+    out.sort_by_key(|finding| finding.severity);
+    out
+}
+
+fn evidence(source: &'static str, detail: impl Into<String>) -> Evidence {
+    Evidence {
+        source,
+        detail: detail.into(),
+    }
+}
+
+/// A count with its time span, then the example lines.
+fn event_evidence(what: &str, event: &Event, out: &mut Vec<Evidence>) {
+    if event.count == 0 {
+        return;
+    }
+    out.push(evidence(
+        "syslog",
+        if event.count == 1 {
+            format!("{what}: once, at {}", event.last)
+        } else {
+            format!(
+                "{what}: {} lines, from {} to {}",
+                event.count, event.first, event.last
+            )
+        },
+    ));
+    out.extend(event.samples.iter().map(|line| evidence("syslog", line)));
+}
+
+fn number(value: &Option<BigInt>) -> f64 {
+    value.as_ref().and_then(BigInt::as_f64).unwrap_or(0.0)
+}
+
+fn label(disk: &ArrayDisk) -> String {
+    match (disk.name.as_deref(), disk.device.as_deref()) {
+        (Some(name), Some(device)) if !device.is_empty() => format!("{name} ({device})"),
+        (Some(name), _) => name.to_string(),
+        (None, Some(device)) => device.to_string(),
+        (None, None) => "unnamed disk".to_string(),
+    }
+}
+
+fn all_disks(array: &Array) -> impl Iterator<Item = &ArrayDisk> {
+    array
+        .parities
+        .iter()
+        .chain(&array.disks)
+        .chain(&array.caches)
+}
+
+/// Shorten a list for a sentence: `a, b, c and 4 more`.
+fn listed(items: &[String]) -> String {
+    const SHOWN: usize = 8;
+    let shown = items[..items.len().min(SHOWN)].join(", ");
+    match items.len().saturating_sub(SHOWN) {
+        0 => shown,
+        more => format!("{shown} and {more} more"),
+    }
+}
+
+pub(super) fn plural(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+// ── array ────────────────────────────────────────────────────────────────────
+
+fn array_state(array: &Array, out: &mut Vec<Finding>) {
+    let state = array.state;
+    let detail = format!("array state is {}", enum_name(&state));
+    match state {
+        ArrayState::Started => {}
+        ArrayState::Stopped => out.push(
+            Finding::new(Severity::Warning, "Array", "The array is stopped, so shares, containers and VMs aren't available.")
+                .evidence(evidence("array", detail))
+                .next("Start the array if nobody stopped it on purpose."),
+        ),
+        _ => out.push(
+            Finding::new(Severity::Critical, "Array", "The array isn't running, and its disk setup needs a decision first.")
+                .evidence(evidence("array", detail))
+                .next("Open the Main page in Unraid and read what it says about the disks before you start the array."),
+        ),
+    }
+}
+
+/// The name GraphQL uses for an enum value, such as `DISK_DSBL`.
+fn enum_name<T: serde::Serialize>(value: &T) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|v| v.as_str().map(String::from))
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+/// What an Unraid disk status means, if it's a problem.
+fn status_problem(status: ArrayDiskStatus) -> Option<(Severity, &'static str)> {
+    use ArrayDiskStatus::*;
+    match status {
+        DiskOk | DiskNp => None,
+        DiskDsbl => Some((
+            Severity::Critical,
+            "Unraid has disabled this disk after a failed write.",
+        )),
+        DiskNpDsbl => Some((
+            Severity::Critical,
+            "This disk is disabled and no disk is in its slot.",
+        )),
+        DiskNpMissing => Some((Severity::Critical, "This disk is missing.")),
+        DiskWrong => Some((
+            Severity::Critical,
+            "The disk in this slot isn't the one Unraid expects.",
+        )),
+        DiskInvalid => Some((
+            Severity::Warning,
+            "This disk's contents aren't valid yet, so it can't protect other disks.",
+        )),
+        DiskDsblNew | DiskNew => Some((
+            Severity::Info,
+            "This is a new disk that Unraid hasn't built yet.",
+        )),
+    }
+}
+
+// ── disk errors ──────────────────────────────────────────────────────────────
+
+fn disk_errors(r: &Readings, out: &mut Vec<Finding>) {
+    let none = Syslog::default();
+    let log = r.syslog.as_ref().unwrap_or(&none);
+    let smart: BTreeMap<&str, DiskSmartStatus> = r
+        .disks
+        .iter()
+        .flatten()
+        .map(|disk| (whole_disk(&disk.device), disk.smart_status))
+        .collect();
+    let mut reported: Vec<String> = Vec::new();
+
+    for disk in r.array.iter().flat_map(all_disks) {
+        let device = whole_disk(disk.device.as_deref().unwrap_or_default());
+        let slot = disk.name.as_deref().unwrap_or_default();
+        let events = log.disks.get(device).cloned().unwrap_or_default();
+        let slot_events = log.slots.get(slot).cloned().unwrap_or_default();
+        reported.push(device.to_string());
+
+        let errors = number(&disk.num_errors);
+        let status = disk.status.and_then(status_problem);
+        if status.is_none() && errors <= 0.0 && events.is_empty() && slot_events.is_empty() {
+            continue;
+        }
+
+        let (severity, problem) = match status {
+            Some((severity, text)) => (severity, text.to_string()),
+            // A reset that lost no data is worth knowing, not worrying about.
+            None if errors <= 0.0 && events.media.count + events.io.count == 0 => (
+                Severity::Info,
+                "The connection to this disk was reset, with no read or write errors.".to_string(),
+            ),
+            None => (
+                Severity::Warning,
+                "This disk has had read or write errors.".to_string(),
+            ),
+        };
+        let mut finding = Finding::new(severity, &label(disk), &problem);
+        if let Some(status) = disk.status.filter(|s| status_problem(*s).is_some()) {
+            finding = finding.evidence(evidence(
+                "array",
+                format!("status is {}", enum_name(&status)),
+            ));
+        }
+        if errors > 0.0 {
+            finding = finding.evidence(evidence(
+                "array",
+                format!(
+                    "{} since the counters were last cleared",
+                    plural(errors as usize, "error", "errors")
+                ),
+            ));
+        }
+        disk_log_evidence(&events, &slot_events, &mut finding.evidence);
+        if matches!(smart.get(device), Some(DiskSmartStatus::Unknown)) {
+            finding = finding.evidence(evidence(
+                "disks",
+                "SMART status is UNKNOWN. A failing disk reads this way, and so does one that doesn't report SMART.",
+            ));
+        }
+        out.push(with_disk_cause(finding, disk, &events, errors));
+    }
+
+    // Disks outside the array and pools, such as unassigned devices.
+    for (device, events) in &log.disks {
+        if reported.contains(device) || events.media.count + events.io.count == 0 {
+            continue;
+        }
+        let mut finding = Finding::new(
+            Severity::Warning,
+            &format!("{device} (not in the array or a pool)"),
+            "This disk has had read or write errors.",
+        );
+        disk_log_evidence(events, &DiskEvents::default(), &mut finding.evidence);
+        out.push(with_cause_from_log(finding, device, events));
+    }
+    for (port, events) in &log.ports {
+        let mut finding = Finding::new(
+            Severity::Info,
+            &format!("Port {port}"),
+            "A disk connection was reset, and the log doesn't say which disk it was.",
+        );
+        disk_log_evidence(events, &DiskEvents::default(), &mut finding.evidence);
+        out.push(finding.next("Find the disk on this port in the syslog's start-up lines."));
+    }
+}
+
+fn disk_log_evidence(events: &DiskEvents, slot: &DiskEvents, out: &mut Vec<Evidence>) {
+    event_evidence("sectors the disk couldn't read", &events.media, out);
+    event_evidence(
+        "connection resets or corrupted transfers",
+        &events.link,
+        out,
+    );
+    event_evidence("failed reads or writes", &events.io, out);
+    event_evidence("errors Unraid's array driver logged", &slot.io, out);
+}
+
+fn with_disk_cause(
+    finding: Finding,
+    disk: &ArrayDisk,
+    events: &DiskEvents,
+    errors: f64,
+) -> Finding {
+    let device = whole_disk(disk.device.as_deref().unwrap_or_default());
+    if events.media.count + events.link.count > 0 {
+        return with_cause_from_log(finding, device, events);
+    }
+    match disk.status {
+        Some(ArrayDiskStatus::DiskDsbl) => finding.next(
+            "Don't format or rebuild yet. Check the cable and run an extended SMART test first, because the syslog that was read doesn't show why the write failed.",
+        ),
+        Some(ArrayDiskStatus::DiskNpMissing | ArrayDiskStatus::DiskNpDsbl) => finding
+            .cause("Likely a cable, power or controller problem if nobody removed the disk.")
+            .next("Check that the disk is connected and has power."),
+        Some(ArrayDiskStatus::DiskWrong) => {
+            finding.next("Check the disk assignments on Unraid's Main page before you start the array.")
+        }
+        _ if errors > 0.0 => finding.next(
+            "Run an extended SMART test and check the cable. The syslog that was read doesn't show what kind of errors these were.",
+        ),
+        _ => finding,
+    }
+}
+
+fn with_cause_from_log(finding: Finding, device: &str, events: &DiskEvents) -> Finding {
+    let nvme = device.starts_with("nvme");
+    match (events.media.count > 0, events.link.count > 0) {
+        (true, false) => finding
+            .cause("Likely the disk itself, because it reported sectors it can't read.")
+            .next("Check that your backup is current, then run an extended SMART test."),
+        (false, true) if nvme => finding
+            .cause("Likely the drive's slot, power saving or firmware, because the drive stopped answering.")
+            .next("Look for a firmware update and reseat the drive before you replace it."),
+        (false, true) => finding
+            .cause("Likely the cable, power or port rather than the disk, because the connection failed and the disk reported no unreadable sectors.")
+            .next("Reseat or swap the data and power cables before you replace the disk."),
+        (true, true) => finding
+            .cause("Could be the disk or its cable. The log has unreadable sectors and connection resets.")
+            .next("Check that your backup is current and swap the cable, then run an extended SMART test."),
+        (false, false) => {
+            finding.next("Run an extended SMART test and check the cable.")
+        }
+    }
+}
+
+fn unmountable(r: &Readings, out: &mut Vec<Finding>) {
+    let Some(vars) = &r.vars else { return };
+    if let Some(count) = vars.fs_num_unmountable.filter(|count| *count > 0) {
+        let mut finding = Finding::new(
+            Severity::Critical,
+            "Array",
+            &format!(
+                "Unraid can't mount {}, so the files there aren't available.",
+                plural(count as usize, "disk", "disks")
+            ),
+        )
+        .evidence(evidence("vars", format!("fsNumUnmountable is {count}")));
+        if let Some(mask) = vars
+            .fs_unmountable_mask
+            .as_deref()
+            .filter(|m| !m.is_empty())
+        {
+            finding = finding.evidence(evidence("vars", format!("affected disks: {mask}")));
+        }
+        out.push(
+            finding
+                .cause("Likely a damaged or missing filesystem.")
+                .next("Don't format the disk, because that erases it. Check its filesystem from the disk's page in Unraid with the array in maintenance mode."),
+        );
+    }
+    if vars.config_valid == Some(false) {
+        out.push(
+            Finding::new(
+                Severity::Warning,
+                "Unraid configuration",
+                "Unraid says its configuration isn't valid.",
+            )
+            .evidence(evidence("vars", "configValid is false"))
+            .next("Check the licence and the boot drive on Unraid's Registration page."),
+        );
+    }
+}
+
+// ── temperature and space ────────────────────────────────────────────────────
+
+fn temperatures(array: &Array, thresholds: Option<&Thresholds>, out: &mut Vec<Finding>) {
+    let limits = thresholds.unwrap_or(&DEFAULT_THRESHOLDS);
+    let mut severity = Severity::Info;
+    let mut hot = Vec::new();
+    for disk in all_disks(array) {
+        let Some(temp) = disk.temp else { continue };
+        let (warm, max) = if disk.rotational == Some(false) {
+            (SSD_HOT, SSD_MAX)
+        } else {
+            (limits.hot, limits.max.unwrap_or(i32::MAX))
+        };
+        // Unraid treats 0 as "no limit".
+        if warm <= 0 || temp < warm {
+            continue;
+        }
+        let over_max = max > 0 && temp >= max;
+        severity = severity.min(if over_max {
+            Severity::Critical
+        } else {
+            Severity::Warning
+        });
+        hot.push(format!(
+            "{} is at {temp}°C, and its {} is {}°C",
+            label(disk),
+            if over_max { "maximum" } else { "warning level" },
+            if over_max { max } else { warm }
+        ));
+    }
+    if hot.is_empty() {
+        return;
+    }
+    let count = hot.len();
+    let mut finding = Finding::new(
+        severity,
+        "Disk temperature",
+        &format!(
+            "{} hotter than Unraid's limit.",
+            plural(count, "disk is", "disks are")
+        ),
+    );
+    finding.evidence = hot
+        .into_iter()
+        .map(|line| evidence("array", line))
+        .collect();
+    if array.parity_check_status.running == Some(true) {
+        finding = finding
+            .evidence(evidence("array", "a parity check is running"))
+            .cause("Likely the parity check, which keeps every disk busy.")
+            .next("Look again once it finishes. Pause it if a disk keeps getting hotter.");
+    } else if count > 1 {
+        finding = finding
+            .cause("Likely airflow, because more than one disk is hot.")
+            .next("Check the fans and dust filters.");
+    } else {
+        finding = finding.next("Check the airflow around this disk.");
+    }
+    out.push(finding);
+}
+
+fn space(array: &Array, thresholds: Option<&Thresholds>, out: &mut Vec<Finding>) {
+    let limits = thresholds.unwrap_or(&DEFAULT_THRESHOLDS);
+    let nearly_full = |disk: &ArrayDisk| -> Option<(bool, String)> {
+        let size = number(&disk.fs_size);
+        if size <= 0.0 {
+            return None;
+        }
+        let free = number(&disk.fs_free);
+        let used = (100.0 * (size - free) / size).clamp(0.0, 100.0);
+        // A disk's own limit wins, and 0 turns a limit off.
+        let critical = disk.critical.unwrap_or(limits.critical);
+        let warning = disk.warning.unwrap_or(limits.warning);
+        let at_critical = critical > 0 && used >= f64::from(critical);
+        let at_warning = warning > 0 && used >= f64::from(warning);
+        (at_critical || at_warning).then(|| {
+            (
+                at_critical,
+                format!(
+                    "{} is {used:.0}% full, with {:.1} GB free",
+                    label(disk),
+                    // The API reports these in KiB.
+                    free * 1024.0 / 1e9
+                ),
+            )
+        })
+    };
+
+    let pools: Vec<_> = array.caches.iter().filter_map(nearly_full).collect();
+    if !pools.is_empty() {
+        let critical = pools.iter().any(|(at_critical, _)| *at_critical);
+        let mut finding = Finding::new(
+            if critical {
+                Severity::Warning
+            } else {
+                Severity::Info
+            },
+            "Pool space",
+            if critical {
+                "A pool is almost full. Apps that keep their data there can fail when it runs out."
+            } else {
+                "A pool is past Unraid's warning level for space."
+            },
+        );
+        finding.evidence = pools
+            .into_iter()
+            .map(|(_, line)| evidence("array", line))
+            .collect();
+        out.push(finding.next("Check whether the mover is keeping up and what's using the space."));
+    }
+
+    // Filling array disks to the brim is common and often deliberate.
+    let data: Vec<_> = array
+        .disks
+        .iter()
+        .filter_map(nearly_full)
+        .filter(|(at_critical, _)| *at_critical)
+        .collect();
+    if !data.is_empty() {
+        let mut finding = Finding::new(
+            Severity::Info,
+            "Array space",
+            &format!(
+                "{} almost full.",
+                plural(data.len(), "array disk is", "array disks are")
+            ),
+        );
+        finding.evidence = data
+            .into_iter()
+            .map(|(_, line)| evidence("array", line))
+            .collect();
+        out.push(finding);
+    }
+}
+
+// ── parity ───────────────────────────────────────────────────────────────────
+
+fn parity_line(check: &Parity) -> String {
+    format!(
+        "{}: {} with {}",
+        check
+            .date
+            .as_ref()
+            .map_or("undated check", |date| date.0.as_str()),
+        enum_name(&check.status),
+        plural(check.errors.unwrap_or(0).max(0) as usize, "error", "errors")
+    )
+}
+
+fn parity(r: &Readings, out: &mut Vec<Finding>) {
+    // Without a parity disk there's nothing to check.
+    if r.array.as_ref().is_some_and(|a| {
+        a.parities
+            .iter()
+            .all(|disk| matches!(disk.status, None | Some(ArrayDiskStatus::DiskNp)))
+    }) {
+        return;
+    }
+    if let Some(current) = r
+        .array
+        .as_ref()
+        .map(|a| &a.parity_check_status)
+        .filter(|check| check.running == Some(true) && check.errors.unwrap_or(0) > 0)
+    {
+        out.push(
+            Finding::new(
+                Severity::Warning,
+                "Parity",
+                "The parity check that's running has found errors.",
+            )
+            .evidence(evidence(
+                "array",
+                format!(
+                    "{} errors at {}%",
+                    current.errors.unwrap_or(0),
+                    current.progress.unwrap_or(0)
+                ),
+            ))
+            .next("Let it finish, then look at the total."),
+        );
+    }
+
+    let Some(history) = &r.parity_history else {
+        return;
+    };
+    // ISO dates sort as text. The API doesn't promise an order.
+    let mut checks: Vec<&Parity> = history.iter().collect();
+    checks.sort_by(|a, b| {
+        let date = |check: &Parity| check.date.as_ref().map(|d| d.0.clone());
+        date(b).cmp(&date(a))
+    });
+    let finished: Vec<&&Parity> = checks
+        .iter()
+        .filter(|check| matches!(check.status, ParityCheckStatus::Completed))
+        .collect();
+    if let Some(last) = checks
+        .first()
+        .filter(|check| matches!(check.status, ParityCheckStatus::Failed))
+    {
+        out.push(
+            Finding::new(Severity::Warning, "Parity", "The last parity check failed.")
+                .evidence(evidence("parity_history", parity_line(last)))
+                .next("Look for disk errors, then run the check again."),
+        );
+    }
+    let Some(last) = finished.first() else {
+        if checks.is_empty() {
+            out.push(
+                Finding::new(
+                    Severity::Info,
+                    "Parity",
+                    "No finished parity check is on record.",
+                )
+                .evidence(evidence("parity_history", "the history is empty")),
+            );
+        }
+        return;
+    };
+    if last.errors.unwrap_or(0) == 0 {
+        return;
+    }
+    let mut finding = Finding::new(
+        Severity::Warning,
+        "Parity",
+        "The last finished parity check found errors.",
+    )
+    .evidence(evidence("parity_history", parity_line(last)));
+    let again = finished
+        .get(1)
+        .filter(|check| check.errors.unwrap_or(0) > 0);
+    if let Some(previous) = again {
+        finding = finding
+            .evidence(evidence("parity_history", parity_line(previous)))
+            .cause("Likely hardware, such as memory, a cable or a disk, because two checks in a row found errors.")
+            .next("Test the memory and look at each disk's errors before you run a correcting check.");
+    } else if let Some(log) = r.syslog.as_ref().filter(|l| l.unclean_shutdown.count > 0) {
+        event_evidence(
+            "unclean shutdown",
+            &log.unclean_shutdown,
+            &mut finding.evidence,
+        );
+        finding = finding
+            .cause("May come from the unclean shutdown, which can leave parity out of step.")
+            .next("Run another check. It should come back with 0 errors.");
+    } else {
+        finding = finding
+            .next("Run another check. If errors come back, look at memory, cables and disks.");
+    }
+    out.push(finding);
+}
+
+// ── syslog ───────────────────────────────────────────────────────────────────
+
+fn log_events(log: &Syslog, out: &mut Vec<Finding>) {
+    for (device, event) in &log.filesystems {
+        let image = device.starts_with("loop");
+        let mut finding = Finding::new(
+            Severity::Warning,
+            &format!("Filesystem on {device}"),
+            "The kernel logged filesystem errors here.",
+        );
+        event_evidence("filesystem errors", event, &mut finding.evidence);
+        out.push(if image {
+            finding
+                .cause("Likely Docker's or the VM manager's image file, which is damaged or full.")
+                .next("Check the image's size and state on the Docker and VM Manager settings pages.")
+        } else {
+            finding.next("Check that your backup is current, then check this filesystem with the array in maintenance mode.")
+        });
+    }
+    let mut push = |event: &Event, what: &str, finding: Finding| {
+        if event.count > 0 {
+            let mut finding = finding;
+            event_evidence(what, event, &mut finding.evidence);
+            out.push(finding);
+        }
+    };
+    push(
+        &log.boot_drive,
+        "boot drive errors",
+        Finding::new(
+            Severity::Critical,
+            "Boot drive",
+            "Unraid has had trouble reading or writing a small drive, likely its boot drive.",
+        )
+        .cause("Likely the drive or its USB port.")
+        .next("Back up the boot drive now, while it still reads."),
+    );
+    push(
+        &log.hardware,
+        "hardware errors",
+        Finding::new(
+            Severity::Warning,
+            "CPU or memory",
+            "The CPU reported a hardware error.",
+        )
+        .next("Run a memory test, and check temperatures and any overclocking."),
+    );
+    push(
+        &log.kernel_crash,
+        "kernel errors",
+        Finding::new(
+            Severity::Warning,
+            "Kernel",
+            "Part of the kernel crashed, so the server may be unstable until it restarts.",
+        )
+        .next("Save the diagnostics from Unraid's Tools page before you restart."),
+    );
+    push(
+        &log.out_of_memory,
+        "processes killed for memory",
+        Finding::new(
+            Severity::Warning,
+            "Memory",
+            "The kernel stopped a process because memory ran out.",
+        )
+        .cause("Either the server ran out, or a container reached its own memory limit. A line that says \"Memory cgroup\" means the container's limit.")
+        .next("Find which app the process belongs to and check its memory use or limit."),
+    );
+    push(
+        &log.no_space,
+        "writes that failed for space",
+        Finding::new(
+            Severity::Warning,
+            "Disk space",
+            "Something couldn't be written because its disk was full.",
+        )
+        .next("The log line names the path. Check the free space there."),
+    );
+    push(
+        &log.throttled,
+        "CPU slowed down for heat",
+        Finding::new(
+            Severity::Warning,
+            "CPU temperature",
+            "The CPU slowed itself down because it got too hot.",
+        )
+        .cause("Likely cooling, such as a fan, dust or the cooler's contact.")
+        .next("Check the CPU cooler and case fans."),
+    );
+    push(
+        &log.unclean_shutdown,
+        "unclean shutdown",
+        Finding::new(
+            Severity::Info,
+            "Last shutdown",
+            "The server didn't shut down cleanly before it last started.",
+        )
+        .next("If nobody cut the power, look at the UPS and at apps that are slow to stop."),
+    );
+}
+
+// ── sensors and memory ───────────────────────────────────────────────────────
+
+fn sensors_and_memory(metrics: &Metrics, out: &mut Vec<Finding>) {
+    let mut severity = Severity::Info;
+    let mut lines = Vec::new();
+    for sensor in metrics.temperature.iter().flat_map(|t| &t.sensors) {
+        // Array disks have their own rule, with Unraid's own limits.
+        if matches!(sensor.kind, SensorType::Disk | SensorType::Nvme) {
+            continue;
+        }
+        let value = sensor.current.value;
+        let over = |limit: Option<f64>| limit.filter(|limit| *limit > 0.0 && value >= *limit);
+        let (level, limit) = match (over(sensor.critical), over(sensor.warning)) {
+            (Some(limit), _) => (Severity::Critical, limit),
+            (None, Some(limit)) => (Severity::Warning, limit),
+            (None, None) => continue,
+        };
+        severity = severity.min(level);
+        let unit = match sensor.current.unit {
+            TemperatureUnit::Celsius => "°C",
+            TemperatureUnit::Fahrenheit => "°F",
+            TemperatureUnit::Kelvin => " K",
+            TemperatureUnit::Rankine => "°R",
+        };
+        lines.push(evidence(
+            "metrics",
+            format!(
+                "{} is at {value:.0}{unit}, and its limit is {limit:.0}{unit}",
+                sensor.name
+            ),
+        ));
+    }
+    if !lines.is_empty() {
+        let mut finding = Finding::new(
+            severity,
+            "System temperature",
+            &format!(
+                "{} over its limit.",
+                plural(lines.len(), "sensor is", "sensors are")
+            ),
+        )
+        .next("Check the fans, dust and what's using the CPU.");
+        finding.evidence = lines;
+        out.push(finding);
+    }
+
+    if let Some(memory) = &metrics.memory {
+        let total = memory.total.as_f64().unwrap_or(0.0);
+        let available = memory.available.as_f64().unwrap_or(total);
+        if total > 0.0 && available / total < 0.05 {
+            out.push(
+                Finding::new(
+                    Severity::Warning,
+                    "Memory",
+                    "Less than 5% of memory is available, so the kernel may start stopping processes.",
+                )
+                .evidence(evidence(
+                    "metrics",
+                    format!(
+                        "{:.1} GB of {:.1} GB available",
+                        available / 1e9,
+                        total / 1e9
+                    ),
+                ))
+                .next("Look for the app or VM that's using the most memory."),
+            );
+        }
+    }
+}
+
+// ── containers ───────────────────────────────────────────────────────────────
+
+fn container_name(container: &Container) -> String {
+    container
+        .names
+        .first()
+        .map_or(container.id.0.as_str(), |name| name.trim_start_matches('/'))
+        .to_string()
+}
+
+/// `Exited (137) 2 hours ago` → 137
+fn exit_code(status: &str) -> Option<i32> {
+    status
+        .strip_prefix("Exited (")?
+        .split_once(')')?
+        .0
+        .parse()
+        .ok()
+}
+
+fn containers(docker: &Docker, log: Option<&Syslog>, out: &mut Vec<Finding>) {
+    let killed_for_memory = log.map(|l| &l.out_of_memory).filter(|e| e.count > 0);
+    let mut others = Vec::new();
+    for container in &docker.containers {
+        let status = container.status.as_str();
+        let state = evidence("docker", format!("status is \"{status}\""));
+        let new = |severity, problem: &str| {
+            Finding::new(severity, &container_name(container), problem)
+                .id(&container.id.0)
+                .evidence(state.clone())
+        };
+        if status.starts_with("Restarting") {
+            out.push(
+                new(
+                    Severity::Warning,
+                    "This container keeps stopping and restarting.",
+                )
+                .next("Read its logs. The last lines before each restart usually say why."),
+            );
+            continue;
+        }
+        if status.contains("(unhealthy)") {
+            out.push(
+                new(
+                    Severity::Warning,
+                    "This container is running, but its own health test is failing.",
+                )
+                .next("Read its logs."),
+            );
+            continue;
+        }
+        if !matches!(container.state, ContainerState::Exited) {
+            continue;
+        }
+        let code = exit_code(status);
+        // 137 is a forced stop, by a person, Docker or the kernel.
+        if code == Some(137)
+            && let Some(event) = killed_for_memory
+        {
+            let mut finding = new(Severity::Warning, "This container was forced to stop.")
+                .cause("May have run out of memory. The syslog shows the kernel stopping a process for that, but not which container it was in.")
+                .next("Compare the process name and time with this container, then check its memory limit.");
+            event_evidence("processes killed for memory", event, &mut finding.evidence);
+            out.push(finding);
+            continue;
+        }
+        if !container.auto_start {
+            if code.is_some_and(|code| !matches!(code, 0 | 130 | 137 | 143)) {
+                others.push(format!("{} ({status})", container_name(container)));
+            }
+            continue;
+        }
+        let state = "it's set to start automatically";
+        out.push(match code {
+            Some(0 | 130 | 143) => new(
+                Severity::Info,
+                "This container is stopped, although it's set to start automatically.",
+            )
+            .cause("Likely stopped on purpose, or it finished by itself. It ended without an error."),
+            Some(137) => new(Severity::Warning, "This container was forced to stop.")
+                .evidence(evidence("docker", state))
+                .cause("Likely stopped by someone, or it took too long to stop. The syslog that was read shows no process stopped for memory."),
+            Some(code) => new(Severity::Warning, &format!("This container stopped with error code {code}."))
+                .evidence(evidence("docker", state))
+                .next("Read its logs. The last lines usually say why."),
+            None => new(
+                Severity::Info,
+                "This container has never started, although it's set to start automatically.",
+            ),
+        });
+    }
+    if !others.is_empty() {
+        out.push(
+            Finding::new(
+                Severity::Info,
+                "Stopped containers",
+                &format!(
+                    "{} stopped with an error. None of them is set to start automatically.",
+                    plural(others.len(), "container", "containers")
+                ),
+            )
+            .evidence(evidence("docker", listed(&others))),
+        );
+    }
+    port_conflicts(docker, out);
+}
+
+fn port_conflicts(docker: &Docker, out: &mut Vec<Finding>) {
+    for conflict in &docker.port_conflicts.lan_ports {
+        let state = |id: &str| docker.containers.iter().find(|c| c.id.0 == id);
+        let stopped: Vec<&Container> = conflict
+            .containers
+            .iter()
+            .filter_map(|c| state(&c.id.0))
+            .filter(|c| !matches!(c.state, ContainerState::Running))
+            .collect();
+        // If they all run, they don't really share the port.
+        if stopped.is_empty() {
+            continue;
+        }
+        let names: Vec<String> = conflict
+            .containers
+            .iter()
+            .map(|c| c.name.trim_start_matches('/').to_string())
+            .collect();
+        let wanted = stopped.iter().any(|c| c.auto_start);
+        out.push(
+            Finding::new(
+                if wanted {
+                    Severity::Warning
+                } else {
+                    Severity::Info
+                },
+                &format!("Port {}", conflict.lan_ip_port),
+                "More than one container is set to use this port, so only one of them can run at a time.",
+            )
+            .evidence(evidence("docker", format!("set on {}", listed(&names))))
+            .evidence(evidence(
+                "docker",
+                format!(
+                    "not running: {}",
+                    listed(&stopped.iter().map(|c| container_name(c)).collect::<Vec<_>>())
+                ),
+            ))
+            .next("Give one of them another port."),
+        );
+    }
+}
+
+// ── UPS and alerts ───────────────────────────────────────────────────────────
+
+fn ups_status(ups: &UpsDevice, out: &mut Vec<Finding>) {
+    // `On Battery`, `ONBATT` and `LOWBATT` all occur.
+    let status: String = ups
+        .status
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|needle| status.contains(needle));
+    let new = |severity, problem: &str| {
+        Finding::new(severity, &format!("UPS {}", ups.name), problem).evidence(evidence(
+            "ups",
+            format!(
+                "status is \"{}\", battery at {}%, about {} minutes left",
+                ups.status,
+                ups.battery.charge_level,
+                ups.battery.estimated_runtime / 60
+            ),
+        ))
+    };
+    if has(&["lowbatt", "shuttingdown"]) {
+        out.push(
+            new(Severity::Critical, "The UPS battery is almost empty.")
+                .next("Shut the server down now if the power isn't back."),
+        );
+    } else if has(&["onbatt"]) {
+        out.push(
+            new(Severity::Critical, "The server is running on battery.")
+                .cause("Likely a power cut, or the UPS is unplugged."),
+        );
+    } else if has(&["commlost", "nobatt"]) || (has(&["offline"]) && !has(&["online"])) {
+        out.push(
+            new(
+                Severity::Warning,
+                "Unraid can't talk to the UPS, so it won't shut down safely in a power cut.",
+            )
+            .cause("Likely the UPS's data cable, or the UPS is off."),
+        );
+    } else if has(&["overload"]) {
+        out.push(
+            new(Severity::Warning, "The UPS is overloaded.")
+                .evidence(evidence(
+                    "ups",
+                    format!("load is {}%", ups.power.load_percentage),
+                ))
+                .next("Move something else to another outlet."),
+        );
+    }
+    if has(&["replacebatt"]) || ups.battery.health.eq_ignore_ascii_case("replace") {
+        out.push(
+            new(
+                Severity::Warning,
+                "The UPS says its battery needs replacing.",
+            )
+            .evidence(evidence(
+                "ups",
+                format!("battery health is \"{}\"", ups.battery.health),
+            )),
+        );
+    }
+}
+
+fn unread_alerts(notifications: &[NotificationRead], out: &mut Vec<Finding>) {
+    const SHOWN: usize = 5;
+    let count = |importance: fn(&NotificationImportance) -> bool| {
+        notifications
+            .iter()
+            .filter(|n| importance(&n.importance))
+            .count()
+    };
+    let alerts = count(|i| matches!(i, NotificationImportance::Alert));
+    let warnings = count(|i| matches!(i, NotificationImportance::Warning));
+    if alerts + warnings == 0 {
+        return;
+    }
+    let mut finding = Finding::new(
+        if alerts > 0 {
+            Severity::Warning
+        } else {
+            Severity::Info
+        },
+        "Unraid notifications",
+        &format!(
+            "Unraid has {} and {} that nobody has read. Some may repeat findings here or be out of date.",
+            plural(alerts, "alert", "alerts"),
+            plural(warnings, "warning", "warnings")
+        ),
+    );
+    // Alerts first, and the API lists the newest first.
+    let mut shown: Vec<&NotificationRead> = notifications
+        .iter()
+        .filter(|n| !matches!(n.importance, NotificationImportance::Info))
+        .collect();
+    shown.sort_by_key(|n| !matches!(n.importance, NotificationImportance::Alert));
+    finding.evidence = shown
+        .iter()
+        .take(SHOWN)
+        .map(|n| {
+            evidence(
+                "notifications",
+                format!(
+                    "{} {}: {}. {}",
+                    n.timestamp.as_deref().unwrap_or("undated"),
+                    enum_name(&n.importance),
+                    n.subject,
+                    n.description
+                ),
+            )
+        })
+        .collect();
+    out.push(finding);
+}

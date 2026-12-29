@@ -254,6 +254,7 @@ Selectors are applied to canonical actions before projection, so the same `[mcp.
 
 | Action | Description | Required params | Optional params |
 |---|---|---|---|
+| `health_check` | One report on what's wrong: disks, parity, temperatures, space, containers, UPS, alerts and syslog errors. See [Health check](#health-check). | none | none |
 | `array` | Array state, disk health, parity check status, and capacity. | none | none |
 | `disks` | Physical disks with SMART status, temperature, size, interface, and partitions. | none | `limit`, `offset`, `name` |
 | `docker` | Docker containers with state, status, ports, and update availability. | none | `limit`, `offset`, `state`, `name` |
@@ -263,6 +264,25 @@ Selectors are applied to canonical actions before projection, so the same `[mcp.
 | `info` | OS, CPU, memory layout, Unraid version, and kernel version. | none | none |
 | `shares` | User shares with size, cache settings, and encryption state. | none | `limit`, `offset`, `name` |
 | `notifications` | Active warnings and alerts with overview counts. | none | none |
+
+### Health Check
+
+`health_check` (or `runraid health-check`) answers "is anything wrong with the server?" in
+one call. It only reads.
+
+- **Findings** come most serious first: `critical`, `warning` or `info`. Each one lists the
+  evidence behind it, and names a likely cause only when the evidence points at one. Read
+  errors next to connection resets, for example, suggest the cable before the disk.
+- **`not_checked`** lists what it couldn't see and why. The Unraid API doesn't return SMART
+  details or errors inside ZFS and Btrfs pools, so "no problems found" is never a full bill
+  of health.
+- **Sleeping disks** stay asleep. If an array disk is spun down, it skips SMART status,
+  because asking for it could wake the disk.
+- **Turned-off actions** stay off. Data from an action in `UNRAID_RMCP_DISABLED_TOOLS` is left
+  out of the report. An allowlist of only `health_check` still runs every check.
+
+The syslog check reads the newest 5,000 lines of `/var/log/syslog`, which Unraid starts
+afresh at each boot.
 
 ### System Actions
 
@@ -304,6 +324,7 @@ with `items`, `total`, `limit`, `offset`, `has_more`, and `next_offset`.
 All CLI commands accept `--json` for machine-readable output.
 
 ```bash
+runraid health-check [--json]
 runraid array [--json]
 runraid disks [--json]
 runraid docker [--json]

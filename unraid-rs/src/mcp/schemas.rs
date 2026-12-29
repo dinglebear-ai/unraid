@@ -38,6 +38,10 @@ pub(super) enum Scope {
 /// error-message list, so it doubles as the documented action ordering.
 pub(super) const ACTIONS: &[ActionSpec] = &[
     ActionSpec {
+        name: "health_check",
+        scope: Scope::Read,
+    },
+    ActionSpec {
         name: "array",
         scope: Scope::Read,
     },
@@ -616,14 +620,18 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
     },
 ];
 
-/// The upstream-GraphQL-backed data actions (every read-only action except
-/// `status`, which is local observability with no query/fixture). Re-exported so
+/// Read actions that aren't one GraphQL query with one fixture: `status` is local,
+/// and `health_check` joins several queries. They have their own tests.
+const NOT_ONE_QUERY: &[&str] = &["status", "health_check"];
+
+/// The upstream-GraphQL-backed data actions (every read-only action that is one
+/// query, see [`NOT_ONE_QUERY`]). Re-exported so
 /// the scenario + schema-contract integration tests cover every action
 /// automatically — adding an entry to `ACTIONS` is enough.
 pub fn data_action_names() -> Vec<&'static str> {
     ACTIONS
         .iter()
-        .filter(|a| a.scope == Scope::Read && a.name != "status")
+        .filter(|a| a.scope == Scope::Read && !NOT_ONE_QUERY.contains(&a.name))
         .map(|a| a.name)
         .collect()
 }

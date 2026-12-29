@@ -15,6 +15,7 @@
         }
       },
       "parityCheckStatus": {
+        "date": "2026-06-01T04:00:00.000Z",
         "status": "COMPLETED",
         "running": false,
         "progress": 0,
@@ -25,6 +26,8 @@
       },
       "parities": [
         {
+          "fsSize": null,
+          "fsFree": null,
           "id": "parity-1",
           "name": "parity",
           "device": "sdb",
@@ -34,7 +37,9 @@
           "numErrors": 0,
           "type": "PARITY",
           "isSpinning": true,
-          "rotational": true
+          "rotational": true,
+          "warning": null,
+          "critical": null
         }
       ],
       "disks": [
@@ -55,6 +60,8 @@
           "color": "GREEN_ON",
           "isSpinning": true,
           "rotational": true,
+          "warning": null,
+          "critical": null,
           "fsType": "xfs",
           "comment": "media"
         },
@@ -75,6 +82,8 @@
           "color": "GREEN_ON",
           "isSpinning": true,
           "rotational": true,
+          "warning": null,
+          "critical": null,
           "fsType": "xfs",
           "comment": "appdata"
         }
@@ -95,6 +104,8 @@
           "color": "GREEN_ON",
           "isSpinning": true,
           "rotational": false,
+          "warning": null,
+          "critical": null,
           "fsType": "btrfs"
         }
       ]
@@ -229,7 +240,11 @@
           "isOrphaned": false,
           "isUpdateAvailable": false
         }
-      ]
+      ],
+      "portConflicts": {
+        "containerPorts": [],
+        "lanPorts": []
+      }
     }
   },
   "docker_logs": {
@@ -582,6 +597,8 @@
   },
   "vars": {
     "vars": {
+      "fsNumUnmountable": 0,
+      "fsUnmountableMask": "",
       "version": "7.0.0",
       "name": "Tower",
       "timeZone": "America/New_York",
@@ -1031,10 +1048,10 @@
       "total": true,
       "usage": true,
       "text": false,
-      "warning": 45,
-      "critical": 55,
+      "warning": 70,
+      "critical": 90,
       "hot": 45,
-      "max": 90,
+      "max": 55,
       "locale": "en_US"
     }
   },

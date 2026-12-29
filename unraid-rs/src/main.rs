@@ -317,6 +317,7 @@ fn print_usage() {
   unraid setup plugin-hook [--no-repair]  Plugin hook JSON contract
 
 Core:
+  unraid health-check [--json]          What's wrong with the server, in one report
   unraid array [--json]                 Array state, disk health, parity
   unraid disks [--json]                 Physical disks with SMART
   unraid docker [--json]                Docker containers

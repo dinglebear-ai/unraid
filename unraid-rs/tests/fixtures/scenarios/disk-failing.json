@@ -86,7 +86,8 @@
         "speed": null,
         "errors": 0,
         "correcting": false,
-        "paused": false
+        "paused": false,
+        "date": "2026-06-01T04:00:00.000Z"
       },
       "parities": [
         {
@@ -99,7 +100,11 @@
           "numErrors": 0,
           "type": "PARITY",
           "isSpinning": true,
-          "rotational": true
+          "rotational": true,
+          "warning": null,
+          "critical": null,
+          "fsSize": null,
+          "fsFree": null
         }
       ],
       "disks": [
@@ -121,7 +126,9 @@
           "isSpinning": true,
           "rotational": true,
           "fsType": "xfs",
-          "comment": "media"
+          "comment": "media",
+          "warning": null,
+          "critical": null
         },
         {
           "id": "disk-2",
@@ -141,7 +148,9 @@
           "isSpinning": true,
           "rotational": true,
           "fsType": "xfs",
-          "comment": "appdata"
+          "comment": "appdata",
+          "warning": null,
+          "critical": null
         }
       ],
       "caches": [
@@ -160,7 +169,9 @@
           "color": "GREEN_ON",
           "isSpinning": true,
           "rotational": false,
-          "fsType": "btrfs"
+          "fsType": "btrfs",
+          "warning": null,
+          "critical": null
         }
       ]
     }

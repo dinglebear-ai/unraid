@@ -7,6 +7,10 @@ use super::format::print_human;
 
 pub async fn run(service: &UnraidService, cmd: CliCommand, json: bool) -> Result<()> {
     let (label, data) = match cmd {
+        CliCommand::HealthCheck => (
+            "health_check",
+            serde_json::to_value(service.health_check(&|_| false).await?)?,
+        ),
         CliCommand::Array => ("array", service.array().await?),
         CliCommand::Disks => ("disks", service.disks().await?),
         CliCommand::Docker => ("docker", service.docker().await?),
