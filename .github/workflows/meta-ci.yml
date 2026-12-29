@@ -20,6 +20,9 @@ on:
       - ".claude-plugin/**"
       - ".agents/**"
       - "agents/**"
+      # The `unraid` skill is checked against the Rust server's action catalog.
+      - "unraid-rs/src/mcp/**"
+      - "unraid-rs/evals/**"
       - ".github/**"
       - ".gitattributes"
       - ".gitignore"
