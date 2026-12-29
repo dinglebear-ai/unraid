@@ -1734,12 +1734,17 @@ pub struct DeleteApiKeyInput {
     pub ids: Vec<PrefixedID>, // [PrefixedID!]!
 }
 
+/// Leaves out what wasn't given: Unraid writes a `null` over the stored value.
 #[derive(cynic::InputObject, Debug, Clone)]
 pub struct UpdateApiKeyInput {
     pub id: PrefixedID,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub roles: Option<Vec<Role>>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub permissions: Option<Vec<AddPermissionInput>>,
 }
 

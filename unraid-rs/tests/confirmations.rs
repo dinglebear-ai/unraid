@@ -285,3 +285,19 @@ async fn a_stale_or_empty_key_list_never_exposes_an_existing_secret() {
         "nothing may be created"
     );
 }
+
+/// Unraid writes an explicit `null` over the stored value. That fails the update
+/// and leaves its key list unreadable until the API restarts.
+#[tokio::test]
+async fn updating_a_key_sends_only_what_the_form_shows() {
+    let server = upstream().await;
+    let state = state_with_upstream(&server.uri());
+    let arguments = json!({"action": "api_key_update", "id": "abc123:key-001", "roles": ["GUEST"]});
+    execute_tool(&state, "unraid", arguments).await.unwrap();
+    let request = &server.received_requests().await.unwrap()[0];
+    let body: Value = serde_json::from_slice(&request.body).unwrap();
+    assert_eq!(
+        body["variables"]["input"],
+        json!({"id": "abc123:key-001", "roles": ["GUEST"]})
+    );
+}
