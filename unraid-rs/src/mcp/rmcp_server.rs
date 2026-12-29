@@ -27,8 +27,9 @@ use super::{
     host_filter::{allowed_hosts, allowed_origins},
     prompts,
     schemas::{ACTIONS, atomic_action_from_tool_name, projected_tool_definitions},
+    server_selection::{add_server_argument, take_target},
     tool_filter::{enabled_action_names, ensure_tool_call_enabled, tool_is_enabled},
-    tools::{execute_tool, serialize_response},
+    tools::{execute_tool_on, serialize_response},
 };
 
 const READ_SCOPE: &str = "unraid:read";
@@ -57,8 +58,10 @@ impl ServerHandler for UnraidRmcpServer {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         require_auth_context(&self.state, &context)?;
-        let action_names = enabled_action_names(&self.state.config.tools);
-        let tools = rmcp_tool_definitions(&action_names, self.state.config.projection)?;
+        let tools = active_tool_definitions(&self.state)?
+            .into_iter()
+            .map(rmcp_tool_from_json)
+            .collect::<Result<Vec<_>, _>>()?;
         tracing::info!(tool_count = tools.len(), "MCP tools listed");
         Ok(ListToolsResult {
             tools,
@@ -99,7 +102,7 @@ impl ServerHandler for UnraidRmcpServer {
         if tool_name != "unraid" {
             argument_map.insert("action".to_string(), Value::String(action.clone()));
         }
-        let arguments = Value::Object(argument_map);
+        let mut arguments = Value::Object(argument_map);
 
         if let Err(message) = ensure_tool_call_enabled(&self.state.config.tools, "unraid", &action)
         {
@@ -121,15 +124,31 @@ impl ServerHandler for UnraidRmcpServer {
             return Err(error);
         }
 
+        let target = match take_target(&self.state, &action, &mut arguments) {
+            Ok(target) => target,
+            Err(message) => {
+                self.state.counters.inc_errors();
+                tracing::warn!(
+                    tool = %tool_name,
+                    action = %action,
+                    "MCP tool call names no usable Unraid server"
+                );
+                return Err(ErrorData::invalid_params(message, None));
+            }
+        };
+        let server = target.server();
+        let server_name = server.and_then(|server| server.identity.name());
+
         let guarded_call = GuardedCall {
             principal: auth.map(|auth| auth.sub.as_str()),
             tool_name: &tool_name,
             action: &action,
+            server: server_name,
             arguments: &arguments,
         };
         match require_destructive_confirmation(
             &self.confirmations,
-            &self.state,
+            server,
             &context,
             guarded_call,
             request.request_state.as_deref(),
@@ -142,6 +161,7 @@ impl ServerHandler for UnraidRmcpServer {
                 tracing::info!(
                     tool = %tool_name,
                     action = %action,
+                    server = server_name,
                     "MCP destructive action waiting for user confirmation"
                 );
                 return Ok(result.into());
@@ -170,11 +190,11 @@ impl ServerHandler for UnraidRmcpServer {
             }
         }
 
-        tracing::info!(tool = %tool_name, action = %action, "MCP tool execution started");
+        tracing::info!(tool = %tool_name, action = %action, server = server_name, "MCP tool execution started");
 
         // All errors become agent-readable CallToolResult::error — never Err(ErrorData).
         // This keeps the MCP session alive even when the upstream Unraid API is down.
-        match execute_tool(&self.state, "unraid", arguments).await {
+        match execute_tool_on(&self.state, target, "unraid", arguments).await {
             Ok(result) => {
                 let elapsed = started.elapsed().as_millis();
                 tracing::info!(tool = %tool_name, elapsed_ms = elapsed, "MCP tool execution completed");
@@ -246,8 +266,7 @@ impl ServerHandler for UnraidRmcpServer {
                 None,
             ));
         }
-        let action_names = enabled_action_names(&self.state.config.tools);
-        let schema = projected_tool_definitions(&action_names, self.state.config.projection);
+        let schema = active_tool_definitions(&self.state)?;
         let text = serde_json::to_string_pretty(&schema)
             .map_err(|e| ErrorData::internal_error(format!("serialization error: {e}"), None))?;
         Ok(ReadResourceResult::new(vec![
@@ -338,14 +357,12 @@ fn schema_resource() -> Resource {
 
 // ── tool definition conversion ────────────────────────────────────────────────
 
-fn rmcp_tool_definitions(
-    action_names: &[&str],
-    projection: McpProjectionMode,
-) -> Result<Vec<Tool>, ErrorData> {
-    projected_tool_definitions(action_names, projection)
-        .into_iter()
-        .map(rmcp_tool_from_json)
-        .collect()
+/// The tools this install offers, as `tools/list` and the schema resource show them.
+fn active_tool_definitions(state: &AppState) -> Result<Vec<Value>, ErrorData> {
+    let action_names = enabled_action_names(&state.config.tools);
+    let mut tools = projected_tool_definitions(&action_names, state.config.projection);
+    add_server_argument(&mut tools, &action_names, &state.servers)?;
+    Ok(tools)
 }
 
 fn rmcp_tool_from_json(value: Value) -> Result<Tool, ErrorData> {
@@ -514,11 +531,7 @@ mod tests {
 
     #[test]
     fn empty_action_set_hides_the_tool() {
-        assert!(
-            rmcp_tool_definitions(&[], McpProjectionMode::Legacy)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(projected_tool_definitions(&[], McpProjectionMode::Legacy).is_empty());
     }
 
     #[test]

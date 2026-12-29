@@ -22,6 +22,8 @@ implemented. Read actions require `unraid:read`; mutating actions require
 | `src/mock.rs` | Scenario-driven offline mock + `classify_query` router (behind `test-support`) |
 | `src/api_key_secrets.rs` | Creates API keys and returns a secret only for a key that is new |
 | `src/app.rs` | `UnraidService` — thin pass-through to `UnraidClient` (no business logic) |
+| `src/servers.rs` | `UnraidServers`: the configured servers, their names, and which one a call may use |
+| `src/mcp/server_selection.rs` | Takes `server` out of a tool call, picks the server, adds `server` to the tool schemas |
 | `src/mcp/tools.rs` | Dispatches JSON args to service methods, returns `Value` |
 | `src/mcp/schemas.rs` | MCP tool JSON Schema and action enum |
 | `src/mcp/rmcp_server.rs` | RMCP `ServerHandler`: tools, resources, prompts, scope checks |
@@ -41,6 +43,8 @@ implemented. Read actions require `unraid:read`; mutating actions require
 **Thin shims.** Neither the CLI nor the MCP tool contains logic. They parse their input format and delegate to `UnraidService`. The service delegates to `UnraidClient`. All data retrieval is in the client's GraphQL queries.
 
 **Projection-only MCP boundary.** `legacy` mode exposes the single `unraid(action=...)` tool; `atomic` exposes focused `unraid_<action>` tools; `both` exposes both during migration. Selectors are applied to canonical actions before projection. `rmcp_server.rs` normalizes either surface to a canonical action before scope checks, destructive elicitation, and the same `mcp/tools.rs` dispatcher. Never add a second dispatcher for atomic tools.
+
+**One server per call.** `AppState` holds every server and no service. `take_target` picks the server before confirmation and dispatch, and an action gets a `ServerContext` that reaches only that one. Actions never read `server` themselves, so leave it out of `ACTION_PARAMETERS`. A change never falls back to a default server. An action that asks nothing of Unraid goes in `LOCAL_ACTIONS` and in `dispatch_local`.
 
 **GraphQL as the data layer.** `graphql.rs` POSTs to `UNRAID_API_URL` with `x-api-key: UNRAID_API_KEY`. Responses are `serde_json::Value` throughout the dispatch/CLI/MCP layers.
 
@@ -64,6 +68,10 @@ UNRAID_API_KEY                API key for x-api-key header (required)
 UNRAID_API_SKIP_TLS_VERIFY    Skip TLS cert check (default false)
 UNRAID_API_CA_BUNDLE          PEM CA bundle to trust; verifies instead of skipping
 UNRAID_API_TIMEOUT_SECS       Seconds to wait for one API response (default 30)
+UNRAID_API_NAME               Name of that server; required once there are more
+UNRAID_SERVERS                Comma-separated names of more servers
+UNRAID_SERVER_<NAME>_API_*    URL, KEY, SKIP_TLS_VERIFY, CA_BUNDLE, TIMEOUT_SECS for one of them
+UNRAID_DEFAULT_SERVER         Server that reads use when none is named (default: the first)
 UNRAID_HOME                   Exact data directory; overrides /data or ~/.unraid
 UNRAID_RMCP_HOST               Bind host (default 0.0.0.0)
 UNRAID_RMCP_PORT               Bind port (default 40010)
@@ -144,6 +152,7 @@ parallel atomic dispatcher or authorization list.
 | `tests/cli_help.rs` | `--help` and `--version` flags |
 | `tests/oauth_flow.rs` | RS256 JWT acceptance/rejection, scope checks, expired/wrong-issuer tokens |
 | `tests/rmcp_compat.rs` | RMCP stateless JSON-response mode, SSE negotiation |
+| `tests/several_servers.rs` | Several servers: changes name one, approvals stay on it, keys go only to their own server |
 | `tests/stdio_mcp.rs` | stdio child-process transport: `tools/list` then `tools/call` |
 | `tests/spike_rmcp_extensions.rs` | Axum extension propagation into tool handlers |
 | `tests/scenarios.rs` | Scenario-driven mock: every action dispatches across all scenarios (also proves `classify_query` routing) |
@@ -207,6 +216,7 @@ Most data actions exist on both surfaces, but the two are **not** a perfect mirr
 there are known, intentional gaps:
 
 - **`status`** is **MCP-only** — it is an observability action with no CLI command.
+- **`--server <name>`** goes with any CLI command that asks one server. The CLI asks for no confirmation, so this is its only guard against changing the wrong box.
 - **`doctor`** and **`setup`** (incl. `setup install` / `setup plugin-hook`) are
   **CLI-only** — they are not exposed as MCP actions.
 - **Pagination/filtering** (`limit`/`offset`/`state`/`name`) and the **~40 KB
@@ -241,6 +251,7 @@ The `help` MCP action maps to `runraid --help`.
 | `service.rclone()` | `unraid(action="rclone")` | `runraid rclone` |
 | `service.remote_access()` | `unraid(action="remote_access")` | `runraid remote-access` |
 | `service.connect()` | `unraid(action="connect")` | `runraid connect` |
+| `servers.overview()` | `unraid(action="servers_configured")` | `runraid servers-configured` |
 | `service.status()` | `unraid(action="status")` | _(MCP-only — no CLI command)_ |
 | _(meta)_ | `unraid(action="help")` | `runraid --help` |
 | _(CLI-only)_ | _(no MCP action)_ | `runraid doctor` |

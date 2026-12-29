@@ -7,6 +7,7 @@ use super::{
         enabled_actions_for_parameter, required_parameter_names, visible_parameter_names,
     },
     elicitation::DESTRUCTIVE_ACTIONS,
+    server_selection::LOCAL_ACTIONS,
 };
 
 /// Canonical specification for one `unraid` tool action.
@@ -606,6 +607,10 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
         scope: Scope::Write,
     },
     ActionSpec {
+        name: "servers_configured",
+        scope: Scope::Read,
+    },
+    ActionSpec {
         name: "status",
         scope: Scope::Read,
     },
@@ -616,14 +621,14 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
     },
 ];
 
-/// The upstream-GraphQL-backed data actions (every read-only action except
-/// `status`, which is local observability with no query/fixture). Re-exported so
+/// The upstream-GraphQL-backed data actions (every read-only action except the
+/// local ones, which have no query/fixture). Re-exported so
 /// the scenario + schema-contract integration tests cover every action
 /// automatically — adding an entry to `ACTIONS` is enough.
 pub fn data_action_names() -> Vec<&'static str> {
     ACTIONS
         .iter()
-        .filter(|a| a.scope == Scope::Read && a.name != "status")
+        .filter(|a| a.scope == Scope::Read && !LOCAL_ACTIONS.contains(&a.name))
         .map(|a| a.name)
         .collect()
 }

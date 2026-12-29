@@ -1,11 +1,14 @@
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use reqwest::Client;
+use reqwest::{Client, RequestBuilder, header::HeaderValue, redirect};
 use serde_json::{Value, json};
 use thiserror::Error;
 
-use crate::config::UnraidConfig;
+use crate::{
+    config::UnraidConfig,
+    servers::{ServerIdentity, comparable_address},
+};
 
 /// Typed classification of a failure talking to the upstream Unraid GraphQL API.
 ///
@@ -80,8 +83,39 @@ fn parse_permissions(v: &Value) -> Result<Option<Vec<crate::gql_typed::AddPermis
     Ok(Some(out))
 }
 
+/// Add the API key, marked so that debug output of the request hides it.
+pub(crate) fn with_api_key(request: RequestBuilder, api_key: &str) -> RequestBuilder {
+    match HeaderValue::from_str(api_key) {
+        Ok(mut value) => {
+            value.set_sensitive(true);
+            request.header("x-api-key", value)
+        }
+        // Not a valid header, so sending fails and says so.
+        Err(_) => request.header("x-api-key", api_key),
+    }
+}
+
+/// Follow a redirect only if it leads to the same server, such as `http` to
+/// `https`. Another port or path on the same host can be another Unraid server.
+pub fn same_server_redirects() -> redirect::Policy {
+    redirect::Policy::custom(|attempt| {
+        let target = attempt.url();
+        let same_server = attempt.previous().first().is_some_and(|start| {
+            comparable_address(start) == comparable_address(target)
+                && (target.scheme() == "https" || start.scheme() == target.scheme())
+        });
+        if same_server && attempt.previous().len() <= 5 {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    })
+}
+
 #[derive(Clone)]
 pub struct UnraidClient {
+    /// Which server this is, for logs and for errors that name a setting.
+    server: ServerIdentity,
     client: Client,
     url: String,
     api_key: String,
@@ -89,35 +123,48 @@ pub struct UnraidClient {
 }
 
 impl UnraidClient {
+    /// A client for a single, unnamed server.
     pub fn new(cfg: &UnraidConfig) -> Result<Self> {
+        Self::for_server(cfg, ServerIdentity::first(None))
+    }
+
+    pub fn for_server(cfg: &UnraidConfig, server: ServerIdentity) -> Result<Self> {
         if cfg.api_url.is_empty() {
-            anyhow::bail!("UNRAID_API_URL is not set");
+            anyhow::bail!("{} is not set", server.variable("URL"));
         }
         if cfg.api_key.is_empty() {
-            anyhow::bail!("UNRAID_API_KEY is not set");
+            anyhow::bail!("{} is not set", server.variable("KEY"));
         }
         if cfg.skip_tls_verify {
             tracing::warn!(
-                "UNRAID_API_SKIP_TLS_VERIFY is enabled: TLS certificate verification is DISABLED. \
+                server = server.name(),
+                "{} is enabled: TLS certificate verification is DISABLED. \
                  The API key is sent to an unverified endpoint and is exposed to on-path (MITM) \
-                 attackers. Only use this for self-signed certificates on a trusted network."
+                 attackers. Only use this for self-signed certificates on a trusted network.",
+                server.variable("SKIP_TLS_VERIFY")
             );
         }
         let mut builder = reqwest::ClientBuilder::new()
             .danger_accept_invalid_certs(cfg.skip_tls_verify)
             .connect_timeout(Duration::from_secs(5));
+        if server.name().is_some() {
+            // reqwest repeats the request and its `x-api-key` on every redirect, so
+            // following one could run this call on a different server.
+            builder = builder.redirect(same_server_redirects());
+        }
         // A private-CA endpoint should be *verified against that CA*, not waved
         // through with skip_tls_verify. Every failure here is fatal: silently
         // falling back to the system roots would turn a deliberate trust
         // decision into an unexplained connection error at first request.
         if let Some(path) = cfg.ca_bundle.as_deref() {
+            let variable = server.variable("CA_BUNDLE");
             let pem = std::fs::read(path)
-                .with_context(|| format!("failed to read UNRAID_API_CA_BUNDLE at {path}"))?;
+                .with_context(|| format!("failed to read {variable} at {path}"))?;
             let certs = reqwest::Certificate::from_pem_bundle(&pem).with_context(|| {
-                format!("UNRAID_API_CA_BUNDLE at {path} is not a valid PEM certificate bundle")
+                format!("{variable} at {path} is not a valid PEM certificate bundle")
             })?;
             if certs.is_empty() {
-                anyhow::bail!("UNRAID_API_CA_BUNDLE at {path} contains no certificates");
+                anyhow::bail!("{variable} at {path} contains no certificates");
             }
             let count = certs.len();
             for cert in certs {
@@ -127,6 +174,7 @@ impl UnraidClient {
         }
         let client = builder.build().context("failed to build HTTP client")?;
         Ok(Self {
+            server,
             client,
             url: cfg.api_url.clone(),
             api_key: cfg.api_key.clone(),
@@ -147,13 +195,11 @@ impl UnraidClient {
     /// (cynic) path so both get identical auth headers, timeout, and the
     /// category-level error mapping that never leaks raw upstream bodies.
     async fn send_graphql(&self, body: Value) -> Result<Value> {
-        let span = tracing::info_span!("graphql.query", url = %self.url);
+        let span =
+            tracing::info_span!("graphql.query", server = self.server.name(), url = %self.url);
         let _guard = span.enter();
 
-        let resp = match self
-            .client
-            .post(&self.url)
-            .header("x-api-key", &self.api_key)
+        let resp = match with_api_key(self.client.post(&self.url), &self.api_key)
             .header("Content-Type", "application/json")
             .json(&body)
             .timeout(self.timeout)
@@ -172,11 +218,14 @@ impl UnraidClient {
                     return Err(self.timeout_error().into());
                 }
                 let category = if e.is_connect() {
-                    "upstream unreachable — is UNRAID_API_URL reachable?"
+                    format!(
+                        "upstream unreachable — is {} reachable?",
+                        self.server.variable("URL")
+                    )
                 } else {
-                    "upstream request failed before a response was received"
+                    "upstream request failed before a response was received".to_string()
                 };
-                return Err(UpstreamError::Unreachable(category.to_string()).into());
+                return Err(UpstreamError::Unreachable(category).into());
             }
         };
 
@@ -186,7 +235,11 @@ impl UnraidClient {
             // Read the body only to log it; never return it to the caller.
             let body = resp.text().await.unwrap_or_default();
             tracing::warn!(status = %status, body = %body, "upstream rejected the request (auth)");
-            return Err(UpstreamError::Auth("upstream rejected the request — check that UNRAID_API_KEY is correct and has not expired".to_string()).into());
+            return Err(UpstreamError::Auth(format!(
+                "upstream rejected the request — check that {} is correct and has not expired",
+                self.server.variable("KEY")
+            ))
+            .into());
         }
 
         if !status.is_success() {

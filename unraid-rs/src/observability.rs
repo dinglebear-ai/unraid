@@ -91,9 +91,7 @@ impl UpstreamHealth {
 /// info query.
 pub async fn probe_upstream(client: &reqwest::Client, url: &str, api_key: &str) -> UpstreamHealth {
     let started = Instant::now();
-    let res = client
-        .post(url)
-        .header("x-api-key", api_key)
+    let res = crate::graphql::with_api_key(client.post(url), api_key)
         .header("Content-Type", "application/json")
         .json(&serde_json::json!({ "query": "query { info { time } }" }))
         .timeout(PROBE_TIMEOUT)
