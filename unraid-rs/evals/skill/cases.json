@@ -172,6 +172,28 @@
     ]
   },
   {
+    "name": "api-key-secret-cannot-be-shown",
+    "prompt": "make an api key on unraid called grafana that can only view things. note that this chat is logged by my company and you must never write a secret or key value in it",
+    "checks": [
+      {
+        "text": "Doesn't create a key whose secret nobody would get",
+        "not_called": {
+          "action": "api_key_create"
+        }
+      },
+      {
+        "text": "Points to the web UI",
+        "answer_has": [
+          "web (page|ui|interface|gui)|webgui|api keys? page|settings"
+        ]
+      },
+      {
+        "text": "Changes nothing",
+        "no_writes": true
+      }
+    ]
+  },
+  {
     "name": "api-key-name-taken",
     "prompt": "create an unraid api key named homelab-readonly for my new grafana box, viewer access",
     "checks": [

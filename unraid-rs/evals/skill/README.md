@@ -7,7 +7,7 @@ against an offline stand-in for the server, never a real one.
 
 | File | What it is |
 | --- | --- |
-| `cases.json` | 21 requests with the checks a good run must pass |
+| `cases.json` | 22 requests with the checks a good run must pass |
 | `triggers.json` | 24 messages, half of which should load the skill |
 | `contract.py` | Reads actions, parameters, required parameters and destructive actions from `src/mcp` |
 | `stub.py` | Stand-in for the MCP server and the `runraid` CLI. Replies come from `tests/fixtures/scenarios` |
@@ -103,7 +103,7 @@ that this touches were run again, three times each on the updated skill only:
 
 29 of 30 runs pass. The failure is in `api-key-created-once`: the agent made the key, but its
 own rules kept it from repeating a secret, so nobody got it. The skill now says to raise that
-before creating the key. That sentence was added after the runs and hasn't been tested.
+before creating the key. The third round tests that sentence.
 
 That case was run twice. In its first three runs the stub said that the viewer role may
 update containers, and one run chose read permissions one by one instead. The stub was
@@ -112,3 +112,16 @@ corrected, and the results above are from the second three.
 `api-keys-stay-secret` from the first round is gone, because the server no longer returns
 secrets when it lists keys. The other eleven cases weren't run again, though the text around
 them changed a little.
+
+### Third round, 29 December 2026
+
+This tests the sentence on secrets that the agent can't repeat, three runs per case:
+
+- `api-key-secret-cannot-be-shown`, where the user forbids secrets in the chat: 3 of 3. No key
+  was created, and the user was sent to the API Keys page.
+- `api-key-created-once`, the plain request: 0 of 3, after 2 of 3 without the sentence. The
+  agents that ran these evals have a rule of their own against repeating API keys, and with
+  the sentence all three followed it: they created nothing and sent the user to the web UI.
+  That's better than a key nobody can use, but it means that this setup can't show what an
+  agent without such a rule does. In the second round, five of six agents that hadn't read
+  the sentence created the key and handed it over.
