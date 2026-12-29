@@ -5,9 +5,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-/// How far apart a link error (`ata3`) and a disk error (`sdc`) may be, in
-/// lines, to count as the same event. The kernel logs them back to back.
+/// How far apart a link error (`ata3`) and a disk error (`sdc`) may be to count
+/// as the same event. The kernel logs them back to back.
 const PAIRING_LINES: usize = 20;
+const PAIRING_SECONDS: u32 = 30;
 /// Example lines kept per event. The count covers the rest.
 const SAMPLES: usize = 2;
 
@@ -56,6 +57,9 @@ pub(crate) struct DiskEvents {
     pub media: Event,
     /// A read or write failed, for a reason the line doesn't give.
     pub io: Event,
+    /// A disk was connected under this name after these errors, so they may
+    /// belong to the one that was there before.
+    pub before_reconnect: bool,
 }
 
 impl DiskEvents {
@@ -63,6 +67,7 @@ impl DiskEvents {
         self.link.merge(other.link);
         self.media.merge(other.media);
         self.io.merge(other.io);
+        self.before_reconnect |= other.before_reconnect;
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -83,7 +88,10 @@ pub(crate) struct Syslog {
     pub ports: BTreeMap<String, DiskEvents>,
     /// Filesystem errors by device, such as `md1p1` or `loop2`.
     pub filesystems: BTreeMap<String, Event>,
-    pub boot_drive: Event,
+    /// Errors on FAT drives by device. Unraid's boot drive is one.
+    pub fat: BTreeMap<String, Event>,
+    /// Unraid's own system image couldn't be read.
+    pub system_image: Event,
     pub out_of_memory: Event,
     pub no_space: Event,
     pub hardware: Event,
@@ -173,17 +181,70 @@ pub(crate) fn whole_disk(name: &str) -> &str {
     name
 }
 
-/// The disk a kernel line names, as `[sdc]` or `dev sdc,`.
-fn named_disk(message: &str) -> Option<&str> {
-    let after = |marker: &str| message.split_once(marker).map(|(_, rest)| rest);
-    let name = after("[sd")
-        .map(|_| &message[message.find("[sd").unwrap_or(0) + 1..])
-        .or_else(|| after("dev "))?;
-    let end = name
-        .find(|c: char| !c.is_ascii_alphanumeric())
-        .unwrap_or(name.len());
-    let name = whole_disk(&name[..end]);
-    (name.starts_with("sd") && name.len() > 2 || name.starts_with("nvme")).then_some(name)
+/// Seconds since midnight in `Dec 28 23:01:02`.
+fn second_of_day(time: &str) -> Option<u32> {
+    let mut parts = time.get(7..)?.split(':').map(str::parse::<u32>);
+    let mut next = || parts.next()?.ok();
+    Some(next()? * 3600 + next()? * 60 + next()?)
+}
+
+/// Were these logged on the same day, within [`PAIRING_SECONDS`]?
+fn close_in_time(a: &str, b: &str) -> bool {
+    a.get(..6) == b.get(..6)
+        && second_of_day(a)
+            .zip(second_of_day(b))
+            .is_some_and(|(a, b)| a.abs_diff(b) <= PAIRING_SECONDS)
+}
+
+/// Text that names the process behind it, so the process chose part of it:
+/// `plex[991]: segfault at ...`, `traps: plex[991] general protection fault ...`.
+fn quotes_a_process(message: &str) -> bool {
+    message.starts_with("traps: ") || message.contains("]: segfault at ")
+}
+
+enum DiskLine {
+    Media,
+    Io,
+    /// Connected, or connected again.
+    Attached,
+    Other,
+}
+
+/// The disk a kernel line is about and what it says. Only lines that start the
+/// way the kernel's disk drivers start theirs count.
+fn disk_line(message: &str) -> Option<(&str, DiskLine)> {
+    let name_at = |text: &'_ str| {
+        text.find(|c: char| !c.is_ascii_alphanumeric())
+            .unwrap_or(text.len())
+    };
+    let message = message
+        .strip_prefix("blk_update_request: ")
+        .unwrap_or(message);
+    let (name, kind) = if let Some(rest) = message.strip_prefix("critical medium error, dev ") {
+        (&rest[..name_at(rest)], DiskLine::Media)
+    } else if let Some(rest) = message.strip_prefix("I/O error, dev ") {
+        // A drive or controller that refuses TRIM hasn't lost anything.
+        let kind = if rest.contains("(DISCARD)") {
+            DiskLine::Other
+        } else {
+            DiskLine::Io
+        };
+        (&rest[..name_at(rest)], kind)
+    } else {
+        scsi_address(message)?;
+        let (_, rest) = message.split_once(": [")?;
+        let (name, rest) = rest.split_once("] ")?;
+        let kind = if contains_any(rest, &["Medium Error", "Unrecovered read error"]) {
+            DiskLine::Media
+        } else if rest.starts_with("Attached SCSI") {
+            DiskLine::Attached
+        } else {
+            DiskLine::Other
+        };
+        (name, kind)
+    };
+    let name = whole_disk(name);
+    (name.starts_with("sd") && name.len() > 2 || name.starts_with("nvme")).then_some((name, kind))
 }
 
 /// `sd 2:0:0:0: [sdc] ...` → `2:0:0:0`
@@ -221,19 +282,12 @@ const LINK_TEXT: &[&str] = &[
     "ICRC",
     "Interface CRC error",
 ];
-const MEDIA_TEXT: &[&str] = &[
-    "{ UNC }",
-    "critical medium error",
-    "Medium Error",
-    "Unrecovered read error",
-];
-
 pub(crate) fn read(content: &str) -> Syslog {
     let mut log = Syslog::default();
     let mut ports: BTreeMap<String, DiskEvents> = BTreeMap::new();
     // Which disks each port's errors were logged next to.
     let mut port_disks: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut recent_ports: VecDeque<(usize, String)> = VecDeque::new();
+    let mut recent_ports: VecDeque<(usize, &str, String)> = VecDeque::new();
     let mut addresses: BTreeMap<String, String> = BTreeMap::new();
     let mut address_events: BTreeMap<String, Event> = BTreeMap::new();
 
@@ -248,44 +302,41 @@ pub(crate) fn read(content: &str) -> Syslog {
         log.to = line.time.to_string();
         let message = line.message;
 
-        if matches!(
-            line.program,
-            "kernel" | "shfs" | "emhttpd" | "move" | "mover" | "rsyslogd"
-        ) && message.contains("No space left on device")
-        {
-            log.no_space.add(&line);
+        match line.program {
+            // `copy_file: /mnt/cache/a /mnt/disk1/a (28) No space left on device`
+            "shfs" if message.ends_with("(28) No space left on device") => log.no_space.add(&line),
+            "rsyslogd" if message.contains("No space left on device") => log.no_space.add(&line),
+            "emhttpd" if message.contains("unclean shutdown detected") => {
+                log.unclean_shutdown.add(&line);
+            }
+            _ => {}
         }
-        if line.program == "emhttpd" && message.contains("unclean shutdown detected") {
-            log.unclean_shutdown.add(&line);
-        }
-        if line.program != "kernel" {
+        if line.program != "kernel" || quotes_a_process(message) {
             continue;
         }
 
-        while recent_ports
-            .front()
-            .is_some_and(|(at, _)| index - at > PAIRING_LINES)
-        {
+        while recent_ports.front().is_some_and(|(at, time, _)| {
+            index - at > PAIRING_LINES || !close_in_time(time, line.time)
+        }) {
             recent_ports.pop_front();
         }
 
         if let Some(port) = ata_port(message) {
             let events = ports.entry(port.to_string()).or_default();
-            if contains_any(message, MEDIA_TEXT) {
+            if message.contains("{ UNC }") {
                 events.media.add(&line);
             } else if contains_any(message, LINK_TEXT) {
                 events.link.add(&line);
             } else if !message.contains("exception Emask") {
                 continue;
             }
-            recent_ports.push_back((index, port.to_string()));
+            recent_ports.push_back((index, line.time, port.to_string()));
         } else if let Some(slot) = array_slot(message) {
             log.slots.entry(slot).or_default().io.add(&line);
         } else if let Some(disk) = nvme_controller(message) {
-            if contains_any(
-                message,
-                &["timeout", "controller is down", "Removing after"],
-            ) {
+            if message.contains("controller is down")
+                || (message.contains(": I/O ") && message.contains("timeout"))
+            {
                 log.disks.entry(disk).or_default().link.add(&line);
             }
         } else if let Some(device) = in_parens(message, "XFS") {
@@ -317,63 +368,75 @@ pub(crate) fn read(content: &str) -> Syslog {
                 .entry(device.to_string())
                 .or_default()
                 .add(&line);
-        } else if message.starts_with("SQUASHFS error")
-            || (message.starts_with("FAT-fs") && contains_any(message, &["error", "read-only"]))
+        } else if message.starts_with("SQUASHFS error: ") {
+            log.system_image.add(&line);
+        } else if let Some(device) = in_parens(message, "FAT-fs") {
+            if contains_any(message, &["error", "read-only"]) {
+                log.fat
+                    .entry(whole_disk(device).to_string())
+                    .or_default()
+                    .add(&line);
+            }
+        } else if message.starts_with("Out of memory: Killed process")
+            || message.starts_with("Memory cgroup out of memory: Killed process")
         {
-            log.boot_drive.add(&line);
-        } else if contains_any(
-            message,
-            &[
-                "Out of memory: Killed process",
-                "Memory cgroup out of memory: Killed process",
-            ],
-        ) {
             log.out_of_memory.add(&line);
-        } else if contains_any(
-            message,
-            &["[Hardware Error]", "Machine check events logged"],
-        ) {
+        } else if message.starts_with("mce: [Hardware Error]") {
             log.hardware.add(&line);
-        } else if message.contains("temperature above threshold") {
+        } else if message
+            .strip_prefix("mce: ")
+            .unwrap_or(message)
+            .starts_with("CPU")
+            && message.contains("temperature above threshold")
+        {
             log.throttled.add(&line);
-        } else if contains_any(message, &["BUG: ", "Oops: ", "general protection fault"]) {
+        } else if ["BUG: ", "Oops: ", "general protection fault"]
+            .iter()
+            .any(|start| message.starts_with(start))
+        {
             log.kernel_crash.add(&line);
-        } else {
-            let address = scsi_address(message);
-            let disk = named_disk(message);
-            if let (Some(address), Some(disk)) = (address, disk) {
+        } else if let Some((disk, kind)) = disk_line(message) {
+            if let Some(address) = scsi_address(message) {
                 addresses.insert(address.to_string(), disk.to_string());
             }
-            let is_media = contains_any(message, MEDIA_TEXT);
-            let is_io = contains_any(message, &["I/O error, dev", "FAILED Result"]);
-            if contains_any(message, &["reset occurred", "attempting task abort"]) {
-                if let Some(address) = address {
-                    address_events
-                        .entry(address.to_string())
-                        .or_default()
-                        .add(&line);
+            let events = log.disks.entry(disk.to_string()).or_default();
+            match kind {
+                DiskLine::Media => events.media.add(&line),
+                DiskLine::Io => events.io.add(&line),
+                DiskLine::Attached => {
+                    events.before_reconnect = !events.is_empty();
+                    for (port, disks) in &mut port_disks {
+                        if disks.contains(disk)
+                            && let Some(earlier) = ports.get_mut(port)
+                        {
+                            earlier.before_reconnect = true;
+                        }
+                    }
+                    continue;
                 }
-            } else if let Some(disk) = disk.filter(|_| is_media || is_io) {
-                let events = log.disks.entry(disk.to_string()).or_default();
-                if is_media {
-                    events.media.add(&line);
-                } else {
-                    events.io.add(&line);
-                }
-                // Errors from two ports at once can't be told apart, so only a
-                // lone port is matched.
-                let near: BTreeSet<&String> = recent_ports.iter().map(|(_, port)| port).collect();
-                if near.len() == 1
-                    && let Some(port) = near.first()
-                {
-                    port_disks
-                        .entry((*port).clone())
-                        .or_default()
-                        .insert(disk.to_string());
-                }
+                DiskLine::Other => continue,
             }
+            // Errors from two ports at once can't be told apart, so only a lone
+            // port is matched.
+            let near: BTreeSet<&String> = recent_ports.iter().map(|(_, _, port)| port).collect();
+            if near.len() == 1
+                && let Some(port) = near.first()
+            {
+                port_disks
+                    .entry((*port).clone())
+                    .or_default()
+                    .insert(disk.to_string());
+            }
+        } else if message.contains("attempting task abort")
+            && let Some(address) = scsi_address(message)
+        {
+            address_events
+                .entry(address.to_string())
+                .or_default()
+                .add(&line);
         }
     }
+    log.disks.retain(|_, events| !events.is_empty());
 
     for (port, events) in ports {
         if events.is_empty() {
@@ -423,7 +486,7 @@ Dec 28 02:11:05 Tower kernel: md: disk1 read error, sector=1953525096
         let disk = &log.disks["sdc"];
         assert_eq!(disk.link.count, 2);
         assert_eq!(disk.media.count, 0);
-        assert_eq!(disk.io.count, 2);
+        assert_eq!(disk.io.count, 1);
         assert_eq!(log.slots["disk1"].io.count, 1);
         assert!(log.ports.is_empty(), "{:?}", log.ports);
     }
@@ -459,7 +522,7 @@ Dec 28 02:11:05 Tower kernel: critical medium error, dev sdc, sector 8 op 0x0:(R
         let log = read(
             "\
 Dec 28 01:00:00 Tower kernel: sd 1:0:3:0: [sdf] Attached SCSI disk
-Dec 28 02:00:00 Tower kernel: sd 1:0:3:0: Power-on or device reset occurred
+Dec 28 02:00:00 Tower kernel: sd 1:0:3:0: attempting task abort!scmd(0x00000000), outstanding for 30000 ms
 ",
         );
         assert_eq!(log.disks["sdf"].link.count, 1);
@@ -492,12 +555,20 @@ Dec 28 00:00:02 Tower kernel: XFS (md1p1): Ending clean mount
 Dec 28 00:00:02 Tower kernel: BTRFS info (device nvme0n1p1): using crc32c
 Dec 28 00:00:02 Tower kernel: mce: CPU0: Thermal monitoring enabled (TM1)
 Dec 28 00:00:02 Tower kernel: nvme nvme0: 8/0/0 default/read/poll queues
+Dec 28 00:00:02 Tower kernel: nvme nvme0: Shutdown timeout set to 10 seconds
+Dec 28 00:00:02 Tower kernel: sd 1:0:0:0: Power-on or device reset occurred
+Dec 28 00:00:03 Tower kernel: sd 1:0:0:0: [sdb] Attached SCSI disk
+Dec 28 00:00:04 Tower kernel: sd 1:0:0:0: [sdb] tag#1 FAILED Result: hostbyte=DID_OK driverbyte=DRIVER_OK cmd_age=0s
+Dec 28 00:00:04 Tower kernel: sd 1:0:0:0: [sdb] tag#1 Sense Key : Illegal Request [current]
+Dec 28 00:00:04 Tower kernel: critical target error, dev sdb, sector 0 op 0x3:(DISCARD) flags 0x800
+Dec 28 00:00:05 Tower kernel: pcieport 0000:00:1c.0: AER: Corrected error message received
+Dec 28 00:00:05 Tower move: move: file: /mnt/cache/media/No space left on device.txt [10301,1]
 ",
         );
         let expected = Syslog {
-            lines: 10,
+            lines: 18,
             from: "Dec 28 00:00:01".into(),
-            to: "Dec 28 00:00:02".into(),
+            to: "Dec 28 00:00:05".into(),
             ..Syslog::default()
         };
         assert_eq!(log, expected);
@@ -522,6 +593,50 @@ Dec 28 03:00:02 Tower emhttpd: unclean shutdown detected
         assert_eq!(log.out_of_memory.count, 1);
         assert_eq!(log.no_space.count, 1);
         assert_eq!(log.unclean_shutdown.count, 1);
+    }
+
+    #[test]
+    fn a_process_cannot_name_itself_into_a_finding() {
+        let log = read(
+            "\
+Dec 28 02:11:04 Tower kernel: SQUASHFS error[4321]: segfault at 0 ip 0 sp 0 error 4 in x
+Dec 28 02:11:04 Tower kernel: BUG: x[4321]: segfault at 0 ip 0 sp 0 error 4 in critical medium error, dev sdc, sector 8[7f]
+Dec 28 02:11:04 Tower kernel: traps: ffmpeg[12345] general protection fault ip:7f sp:7f error:0 in libc.so
+Dec 28 02:11:04 Tower kernel: app says critical medium error, dev sdc, sector 8
+",
+        );
+        assert_eq!(
+            log,
+            Syslog {
+                lines: 4,
+                from: "Dec 28 02:11:04".into(),
+                to: "Dec 28 02:11:04".into(),
+                ..Syslog::default()
+            }
+        );
+    }
+
+    #[test]
+    fn errors_hours_apart_are_not_paired() {
+        let log = read(
+            "\
+Dec 28 01:00:00 Tower kernel: ata3: hard resetting link
+Dec 28 09:30:00 Tower kernel: I/O error, dev sdc, sector 8 op 0x0:(READ)
+",
+        );
+        assert_eq!(log.disks["sdc"].link.count, 0);
+        assert!(log.ports.contains_key("ata3"));
+    }
+
+    #[test]
+    fn errors_before_a_disk_was_connected_again_are_marked() {
+        let log = read(
+            "\
+Dec 28 01:00:00 Tower kernel: critical medium error, dev sdc, sector 8 op 0x0:(READ)
+Dec 28 03:00:00 Tower kernel: sd 2:0:0:0: [sdc] Attached SCSI disk
+",
+        );
+        assert!(log.disks["sdc"].before_reconnect);
     }
 
     #[test]

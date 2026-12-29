@@ -159,7 +159,7 @@ async fn health_check_queries_and_fixtures_conform_to_the_schema() {
     .await;
     assert_eq!(
         queries.len(),
-        11,
+        12,
         "a source was added or lost: {queries:#?}"
     );
     for query in queries {

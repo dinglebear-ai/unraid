@@ -24,6 +24,9 @@
         "correcting": false,
         "paused": false
       },
+      "boot": {
+        "device": "sda"
+      },
       "parities": [
         {
           "fsSize": null,

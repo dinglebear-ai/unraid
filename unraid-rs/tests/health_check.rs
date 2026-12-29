@@ -19,7 +19,13 @@ impl Respond for Server {
         let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
         let query = body["query"].as_str().unwrap_or_default();
         let key = classify_query(query).unwrap_or_default();
-        let reply = match self.replaced.get(&*key) {
+        // The health check asks about port conflicts in a query of its own.
+        let port_conflicts = query.contains("portConflicts");
+        let replaced = port_conflicts
+            .then(|| self.replaced.get("port_conflicts"))
+            .flatten()
+            .or_else(|| self.replaced.get(&*key));
+        let reply = match replaced {
             Some(Value::Null) => json!({ "errors": [{ "message": "no" }] }),
             Some(data) => json!({ "data": data }),
             None => self.scenario.respond(query),
@@ -125,7 +131,7 @@ async fn a_healthy_server_has_no_problems_but_still_says_what_is_unknown() {
     assert!(summary.starts_with("No problems found in what could be checked."));
     assert!(gaps(&report).contains("SMART details"));
     assert!(gaps(&report).contains("ZFS and Btrfs"));
-    assert_eq!(report["checked"].as_array().unwrap().len(), 10);
+    assert_eq!(report["checked"].as_array().unwrap().len(), 11);
 }
 
 #[tokio::test]
@@ -184,7 +190,7 @@ async fn a_failed_source_is_named_and_the_rest_still_runs() {
     )
     .await;
     finding(&report, "disk1 (sdc)");
-    assert!(gaps(&report).contains("containers and port conflicts"));
+    assert!(gaps(&report).contains("container port conflicts"));
     assert!(gaps(&report).contains("syslog"));
     assert!(
         report["summary"]
@@ -254,7 +260,7 @@ async fn an_allowlist_with_only_the_health_check_runs_all_of_it() {
         ..McpToolsConfig::default()
     };
     let (_, asked) = check_with("healthy", [], tools).await;
-    assert_eq!(asked.len(), 11, "{asked:?}");
+    assert_eq!(asked.len(), 12, "{asked:?}");
 }
 
 #[tokio::test]
@@ -393,7 +399,7 @@ async fn unmountable_disks_warn_against_formatting() {
 
 #[tokio::test]
 async fn parity_uses_the_newest_check_whatever_the_order() {
-    let check_on = |date: &str, errors: i32| json!({ "date": date, "status": "COMPLETED", "errors": errors, "progress": 100, "running": false });
+    let check_on = |date: &str, errors: i32| json!({ "date": date, "status": "COMPLETED", "errors": errors, "progress": 100, "running": false, "correcting": true });
     let fixed = json!({ "parityHistory": [check_on("2026-05-01T04:00:00Z", 12), check_on("2026-06-01T04:00:00Z", 0)] });
     assert!(findings(&check("healthy", [("parity_history", fixed)]).await).is_empty());
     let twice = json!({ "parityHistory": [check_on("2026-05-01T04:00:00Z", 12), check_on("2026-06-01T04:00:00Z", 3)] });
@@ -433,4 +439,240 @@ async fn a_huge_server_still_returns_whole_json() {
     assert!(report["findings_left_out"].as_u64().unwrap() > 300);
     assert!(serde_json::to_string_pretty(&report).unwrap().len() < 40_000);
     finding(&report, "disk1 (sdc)");
+}
+
+// ── false alarms and wrong causes ────────────────────────────────────────────
+
+/// An array like the healthy one, with `change` applied.
+fn array_with(change: impl FnOnce(&mut Value)) -> Value {
+    let mut array = fixture("healthy", "array");
+    change(&mut array["array"]);
+    array
+}
+
+#[tokio::test]
+async fn an_empty_parity_slot_is_not_a_failed_disk() {
+    let empty = json!({ "name": "parity", "device": "", "status": "DISK_NP_DSBL",
+        "rotational": null, "temp": null, "numErrors": 0, "fsSize": null, "fsFree": null,
+        "warning": null, "critical": null, "isSpinning": null });
+    let array = array_with(|a| a["parities"] = json!([empty]));
+    let (report, asked) =
+        check_with("healthy", [("array", array)], McpToolsConfig::default()).await;
+    let report = report.unwrap();
+    let parity = finding(&report, "Parity");
+    assert_eq!(parity["severity"], "info");
+    assert!(parity["problem"].to_string().contains("no parity disk"));
+    assert_eq!(findings(&report).len(), 1, "{report:#}");
+    // An empty slot can't be woken, so it mustn't stop the SMART check.
+    assert!(asked.contains(&"disks".to_string()), "{asked:?}");
+}
+
+#[tokio::test]
+async fn a_missing_data_disk_is_still_critical() {
+    let array = array_with(|a| a["disks"][0]["status"] = json!("DISK_NP_DSBL"));
+    let report = check("healthy", [("array", array)]).await;
+    assert_eq!(finding(&report, "disk1")["severity"], "critical");
+}
+
+#[tokio::test]
+async fn a_disk_with_unknown_sleep_state_is_not_risked() {
+    let array = array_with(|a| {
+        a["disks"][0]["isSpinning"] = Value::Null;
+        a["disks"][0]["rotational"] = Value::Null;
+    });
+    let (report, asked) =
+        check_with("healthy", [("array", array)], McpToolsConfig::default()).await;
+    assert!(!asked.contains(&"disks".to_string()), "{asked:?}");
+    assert!(gaps(&report.unwrap()).contains("disk1 is asleep or may be"));
+}
+
+#[tokio::test]
+async fn an_older_api_without_port_conflicts_still_has_its_containers_checked() {
+    let containers = docker(
+        vec![container(
+            "crashed",
+            "EXITED",
+            "Exited (1) 1 hour ago",
+            true,
+        )],
+        json!([]),
+    );
+    let report = check(
+        "healthy",
+        [("docker", containers), ("port_conflicts", Value::Null)],
+    )
+    .await;
+    finding(&report, "crashed");
+    assert!(gaps(&report).contains("container port conflicts"));
+}
+
+#[tokio::test]
+async fn values_the_api_left_out_are_gaps() {
+    let array = array_with(|a| a["disks"][1]["status"] = Value::Null);
+    let vars = json!({ "vars": { "fsNumUnmountable": null, "fsUnmountableMask": null, "configValid": null } });
+    let metrics = json!({ "metrics": { "memory": null, "temperature": { "sensors": [] } } });
+    let report = check(
+        "healthy",
+        [("array", array), ("vars", vars), ("metrics", metrics)],
+    )
+    .await;
+    let gaps = gaps(&report);
+    for gap in [
+        "status of some disks",
+        "disk2",
+        "whether any disk can't be mounted",
+        "\"memory\"",
+        "no sensors",
+    ] {
+        assert!(gaps.contains(gap), "{gap}: {gaps}");
+    }
+}
+
+#[tokio::test]
+async fn a_check_that_read_nothing_never_says_no_problems() {
+    let tools = McpToolsConfig {
+        disabled: [
+            "array",
+            "disks",
+            "parity_history",
+            "display",
+            "vars",
+            "metrics",
+            "notifications",
+            "docker",
+            "ups",
+            "ups_config",
+            "log_file",
+        ]
+        .map(String::from)
+        .to_vec(),
+        ..McpToolsConfig::default()
+    };
+    let (report, asked) = check_with("healthy", [], tools).await;
+    assert!(asked.is_empty(), "{asked:?}");
+    let summary = report.unwrap()["summary"].to_string();
+    assert!(summary.contains("Nothing could be checked"), "{summary}");
+}
+
+#[tokio::test]
+async fn repeated_parity_errors_mean_hardware_only_after_a_correcting_check() {
+    let history = |correcting: bool| {
+        let check_on = |date: &str| {
+            json!({ "date": date, "status": "COMPLETED", "errors": 12,
+            "progress": 100, "running": false, "correcting": correcting })
+        };
+        json!({ "parityHistory": [check_on("2026-05-01T04:00:00Z"), check_on("2026-06-01T04:00:00Z")] })
+    };
+    let report = check("healthy", [("parity_history", history(false))]).await;
+    let parity = finding(&report, "Parity");
+    assert!(parity.get("likely_cause").is_none(), "{parity:#}");
+
+    let shutdown = log("Jun  1 03:00:02 Tower emhttpd: unclean shutdown detected\n");
+    let report = check(
+        "healthy",
+        [("parity_history", history(true)), ("log_file", shutdown)],
+    )
+    .await;
+    let parity = finding(&report, "Parity");
+    assert!(
+        parity["likely_cause"]
+            .to_string()
+            .contains("unclean shutdown"),
+        "{parity:#}"
+    );
+}
+
+#[tokio::test]
+async fn a_container_nobody_expects_to_run_is_not_blamed_on_memory() {
+    let line =
+        "Dec 28 03:00:02 Tower kernel: Out of memory: Killed process 991 (java) total-vm:1kB\n";
+    let parked = docker(
+        vec![container(
+            "parked",
+            "EXITED",
+            "Exited (137) 3 weeks ago",
+            false,
+        )],
+        json!([]),
+    );
+    let report = check("healthy", [("docker", parked), ("log_file", log(line))]).await;
+    assert!(!report.to_string().contains("parked"), "{report:#}");
+}
+
+#[tokio::test]
+async fn wording_never_leans_on_a_log_that_was_not_read() {
+    let killed = docker(
+        vec![container(
+            "plex",
+            "EXITED",
+            "Exited (137) 9 hours ago",
+            true,
+        )],
+        json!([]),
+    );
+    let report = check(
+        "disk-failing",
+        [("docker", killed), ("log_file", Value::Null)],
+    )
+    .await;
+    assert!(
+        !report["findings"]
+            .to_string()
+            .contains("syslog that was read"),
+        "{report:#}"
+    );
+}
+
+#[tokio::test]
+async fn only_the_boot_drive_is_called_the_boot_drive() {
+    let line = "Dec 28 03:00:02 Tower kernel: FAT-fs (sdx1): error, fat_get_cluster: invalid cluster chain\n";
+    let other = check("healthy", [("log_file", log(line))]).await;
+    assert_eq!(finding(&other, "sdx (FAT drive)")["severity"], "warning");
+    let boot = check(
+        "healthy",
+        [("log_file", log(&line.replace("sdx1", "sda1")))],
+    )
+    .await;
+    assert_eq!(finding(&boot, "Boot drive (sda)")["severity"], "critical");
+}
+
+#[tokio::test]
+async fn errors_from_before_a_disk_was_reconnected_name_no_cause() {
+    let text =
+        format!("{CABLE_LOG}Dec 28 09:00:00 Tower kernel: sd 2:0:0:0: [sdc] Attached SCSI disk\n");
+    let report = check("disk-failing", [("log_file", log(&text))]).await;
+    let disk = finding(&report, "disk1 (sdc)");
+    assert!(disk.get("likely_cause").is_none(), "{disk:#}");
+    assert!(disk["next_step"].to_string().contains("earlier one"));
+}
+
+#[tokio::test]
+async fn the_hottest_disks_survive_a_cut_in_evidence() {
+    let array = array_with(|a| {
+        let disk = a["disks"][0].clone();
+        a["disks"] = (1..=20)
+            .map(|n| {
+                let mut disk = disk.clone();
+                disk["name"] = json!(format!("disk{n}"));
+                disk["device"] = json!(format!("sd{}", (b'b' + n) as char));
+                disk["temp"] = json!(if n == 20 { 60 } else { 48 });
+                disk
+            })
+            .collect();
+    });
+    let report = check("healthy", [("array", array)]).await;
+    let hot = finding(&report, "Disk temperature");
+    assert_eq!(hot["severity"], "critical");
+    assert!(
+        hot["evidence"][0].to_string().contains("disk20 "),
+        "{hot:#}"
+    );
+}
+
+#[tokio::test]
+async fn unread_older_log_lines_are_a_gap() {
+    let mut syslog = log(CABLE_LOG);
+    syslog["logFile"]["totalLines"] = json!(5);
+    let report = check("disk-failing", [("log_file", syslog)]).await;
+    assert!(gaps(&report).contains("only the newest 4 of 5 lines"));
 }

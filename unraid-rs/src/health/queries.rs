@@ -20,6 +20,7 @@ pub(crate) struct ArraySource {
 #[cynic(graphql_type = "UnraidArray", rename_all = "camelCase")]
 pub(crate) struct Array {
     pub state: ArrayState,
+    pub boot: Option<BootDisk>,
     pub parity_check_status: Parity,
     pub parities: Vec<ArrayDisk>,
     pub disks: Vec<ArrayDisk>,
@@ -43,12 +44,19 @@ pub(crate) struct ArrayDisk {
 }
 
 #[derive(cynic::QueryFragment, Clone)]
+#[cynic(graphql_type = "ArrayDisk")]
+pub(crate) struct BootDisk {
+    pub device: Option<String>,
+}
+
+#[derive(cynic::QueryFragment, Clone)]
 #[cynic(graphql_type = "ParityCheck")]
 pub(crate) struct Parity {
     pub date: Option<DateTime>,
     pub status: ParityCheckStatus,
     pub errors: Option<i32>,
     pub progress: Option<i32>,
+    pub correcting: Option<bool>,
     pub running: Option<bool>,
 }
 
@@ -153,7 +161,6 @@ pub(crate) struct DockerSource {
 #[cynic(rename_all = "camelCase")]
 pub(crate) struct Docker {
     pub containers: Vec<Container>,
-    pub port_conflicts: PortConflicts,
 }
 
 #[derive(cynic::QueryFragment, Clone)]
@@ -164,6 +171,19 @@ pub(crate) struct Container {
     pub state: ContainerState,
     pub status: String,
     pub auto_start: bool,
+}
+
+/// Separate from the containers, because older Unraid API versions lack it.
+#[derive(cynic::QueryFragment)]
+#[cynic(graphql_type = "Query")]
+pub(crate) struct PortConflictsSource {
+    pub docker: Option<DockerPorts>,
+}
+
+#[derive(cynic::QueryFragment)]
+#[cynic(graphql_type = "Docker", rename_all = "camelCase")]
+pub(crate) struct DockerPorts {
+    pub port_conflicts: PortConflicts,
 }
 
 #[derive(cynic::QueryFragment)]

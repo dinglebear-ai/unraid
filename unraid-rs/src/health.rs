@@ -182,6 +182,22 @@ impl Coverage {
             }
         }
     }
+
+    /// Like [`Self::take`], for an answer that can come back without its value.
+    fn take_part<T, U>(
+        &mut self,
+        what: &str,
+        outcome: Outcome<T>,
+        if_missing: &str,
+        part: impl FnOnce(T) -> Option<U>,
+    ) -> Option<U> {
+        let value = part(self.take(what, outcome)?);
+        if value.is_none() {
+            self.checked.pop();
+            self.skip(what, if_missing);
+        }
+        value
+    }
 }
 
 fn failure_reason(error: &anyhow::Error) -> &'static str {
@@ -213,7 +229,7 @@ pub(crate) async fn check(
             Outcome::Read(source) => match sleeping_disk(&source.array) {
                 // Asking for SMART status runs smartctl, which can spin a disk up.
                 Some(name) => Outcome::Skipped(format!(
-                    "{name} is asleep, and asking for SMART status could wake it"
+                    "{name} is asleep or may be, and asking for SMART status could wake it"
                 )),
                 None => g.read("disks", queries::DisksSource::build(())).await,
             },
@@ -251,6 +267,7 @@ pub(crate) async fn check(
         metrics,
         notifications,
         docker,
+        ports,
         (ups_config, ups),
         log,
     ) = tokio::join!(
@@ -261,6 +278,7 @@ pub(crate) async fn check(
         g.read("metrics", queries::MetricsSource::build(())),
         g.read("notifications", queries::NotificationsSource::build(())),
         g.read("docker", queries::DockerSource::build(())),
+        g.read("docker", queries::PortConflictsSource::build(())),
         ups,
         log,
     );
@@ -282,7 +300,9 @@ pub(crate) async fn check(
         thresholds: seen
             .take("Unraid's own temperature and space limits", display)
             .map(|s| s.display),
-        vars: seen.take("unmountable disks", vars).map(|s| s.vars),
+        vars: seen
+            .take("unmountable disks and Unraid's configuration", vars)
+            .map(|s| s.vars),
         metrics: seen
             .take("memory and system temperatures", metrics)
             .map(|s| s.metrics),
@@ -291,13 +311,15 @@ pub(crate) async fn check(
             .map(|s| s.notifications.warnings_and_alerts),
         ..Readings::default()
     };
-    match seen.take("containers and port conflicts", docker) {
-        Some(source) if source.docker.is_none() => {
-            seen.checked.pop();
-            seen.skip("containers and port conflicts", "Docker is off in Unraid");
-        }
-        source => readings.docker = source.and_then(|s| s.docker),
-    }
+    readings.docker = seen.take_part("containers", docker, "Docker is off in Unraid", |s| {
+        s.docker
+    });
+    readings.ports = seen.take_part(
+        "container port conflicts",
+        ports,
+        "Docker is off in Unraid",
+        |s| s.docker.map(|docker| docker.port_conflicts),
+    );
     // Only the UPS itself is worth reporting. The setting just explains a gap.
     seen.calls += u64::from(!matches!(ups_config, Outcome::Skipped(_)));
     seen.failed_calls += u64::from(matches!(ups_config, Outcome::Failed(_)));
@@ -316,10 +338,14 @@ pub(crate) async fn check(
                 "syslog, {} lines from {} to {}",
                 log.lines, log.from, log.to
             ));
-            if source.log_file.total_lines > LOG_LINES {
+            let returned = source.log_file.content.lines().count();
+            if usize::try_from(source.log_file.total_lines).is_ok_and(|total| total > returned) {
                 seen.skip(
                     "older syslog lines",
-                    format!("only the newest {LOG_LINES} lines are read"),
+                    format!(
+                        "only the newest {returned} of {} lines were read",
+                        source.log_file.total_lines
+                    ),
                 );
             }
             readings.syslog = Some(log);
@@ -331,13 +357,7 @@ pub(crate) async fn check(
     {
         return Err(error);
     }
-    if readings
-        .metrics
-        .as_ref()
-        .is_some_and(|m| m.temperature.is_none())
-    {
-        seen.skip("system temperatures", "the Unraid API returned no sensors");
-    }
+    note_missing_values(&readings, &mut seen);
     if let Some(disks) = &readings.disks {
         let unknown: Vec<&str> = disks
             .iter()
@@ -373,7 +393,11 @@ pub(crate) async fn check(
     }
     let findings_left_out = trim_to_size(&mut findings);
     Ok(Report {
-        summary: summary(&findings, findings_left_out, seen.failed_calls),
+        summary: if seen.checked.is_empty() {
+            "Nothing could be checked. Read not_checked for the reasons.".to_string()
+        } else {
+            summary(&findings, findings_left_out, seen.failed_calls)
+        },
         findings,
         findings_left_out,
         checked: seen.checked,
@@ -384,13 +408,56 @@ pub(crate) async fn check(
     })
 }
 
+/// A value the API answered with null was not checked, so say so.
+fn note_missing_values(readings: &Readings, seen: &mut Coverage) {
+    const NO_VALUE: &str = "the Unraid API returned no value";
+    if let Some(array) = &readings.array {
+        let unknown: Vec<&str> = array
+            .disks
+            .iter()
+            .chain(&array.caches)
+            .filter(|disk| disk.status.is_none())
+            .map(|disk| disk.name.as_deref().unwrap_or("unnamed disk"))
+            .collect();
+        if !unknown.is_empty() {
+            seen.skip(
+                "status of some disks",
+                format!("{NO_VALUE} for {}", unknown.join(", ")),
+            );
+        }
+    }
+    if let Some(vars) = &readings.vars
+        && vars.fs_num_unmountable.is_none()
+    {
+        seen.skip("whether any disk can't be mounted", NO_VALUE);
+    }
+    if let Some(metrics) = &readings.metrics {
+        if metrics.memory.is_none() {
+            seen.skip("memory", NO_VALUE);
+        }
+        if metrics
+            .temperature
+            .as_ref()
+            .is_none_or(|t| t.sensors.is_empty())
+        {
+            seen.skip("system temperatures", "the Unraid API returned no sensors");
+        }
+    }
+}
+
 fn sleeping_disk(array: &queries::Array) -> Option<String> {
     array
         .parities
         .iter()
         .chain(&array.disks)
         .chain(&array.caches)
-        .find(|disk| disk.is_spinning == Some(false) && disk.rotational != Some(false))
+        .filter(|disk| {
+            disk.device
+                .as_deref()
+                .is_some_and(|device| !device.is_empty())
+        })
+        // Unknown counts as asleep: a wrong guess here spins a disk up.
+        .find(|disk| disk.is_spinning != Some(true) && disk.rotational != Some(false))
         .map(|disk| {
             disk.name
                 .clone()
@@ -415,10 +482,18 @@ fn clean(text: &str) -> String {
 /// Drop the least serious findings until the report fits. Returns how many went.
 fn trim_to_size(findings: &mut Vec<Finding>) -> usize {
     let before = findings.len();
-    while serde_json::to_string_pretty(&findings).map_or(0, |text| text.len()) > MAX_REPORT_BYTES {
-        findings.pop();
-    }
-    before - findings.len()
+    let mut used = 0;
+    let fits = findings
+        .iter()
+        .take_while(|finding| {
+            // Pretty-printed inside a list, every line is indented once more.
+            used += serde_json::to_string_pretty(finding)
+                .map_or(0, |text| text.len() + 4 * (text.lines().count() + 1));
+            used <= MAX_REPORT_BYTES
+        })
+        .count();
+    findings.truncate(fits);
+    before - fits
 }
 
 fn summary(findings: &[Finding], left_out: usize, failed: u64) -> String {

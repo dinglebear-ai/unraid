@@ -89,6 +89,9 @@
         "paused": false,
         "date": "2026-06-01T04:00:00.000Z"
       },
+      "boot": {
+        "device": "sda"
+      },
       "parities": [
         {
           "id": "parity-1",
