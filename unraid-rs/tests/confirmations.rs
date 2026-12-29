@@ -128,10 +128,8 @@ async fn no_destructive_action_reaches_unraid_before_approval() {
         "api_key_create",
         "api_key_delete",
         "api_key_update",
-        "array_clear_array_disk_statistics",
         "array_remove_disk_from_array",
         "array_set_state",
-        "array_unmount_array_disk",
         "configure_ups",
         "connect_sign_in",
         "connect_sign_out",
@@ -172,10 +170,6 @@ async fn the_form_names_what_an_id_points_at() {
         (
             json!({"action": "vm_reset", "id": "vm-win11"}),
             "VM \"Windows 11\"",
-        ),
-        (
-            json!({"action": "array_unmount_array_disk", "id": "disk-1"}),
-            "disk \"disk1\"",
         ),
         (
             json!({"action": "api_key_delete", "ids": ["abc123:key-001", "abc123:key-002"]}),

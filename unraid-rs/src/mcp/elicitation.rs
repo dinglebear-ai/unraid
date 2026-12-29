@@ -33,10 +33,8 @@ pub(super) const DESTRUCTIVE_ACTIONS: &[&str] = &[
     "api_key_create",
     "api_key_delete",
     "api_key_update",
-    "array_clear_array_disk_statistics",
     "array_remove_disk_from_array",
     "array_set_state",
-    "array_unmount_array_disk",
     "configure_ups",
     "connect_sign_in",
     "connect_sign_out",
@@ -123,9 +121,6 @@ pub(super) fn destructive_action_description(action: &str, args: &Value) -> Opti
             "Remove a disk from the array. Unraid removes whatever disk is in the given slot, whichever ID is sent. The array must be stopped first."
                 .to_string()
         }
-        "array_clear_array_disk_statistics" => {
-            "Clear all I/O statistics for a disk. This cannot be undone.".to_string()
-        }
         "add_plugin" => {
             "Install Unraid API plugins. Their code runs on the server with the API's full access."
                 .to_string()
@@ -147,9 +142,6 @@ pub(super) fn destructive_action_description(action: &str, args: &Value) -> Opti
         "api_key_update" => {
             "Change an API key. New roles and permissions apply at once to every client using it."
                 .to_string()
-        }
-        "array_unmount_array_disk" => {
-            "Unmount an array disk. Apps and shares using its files lose access to them.".to_string()
         }
         "update_settings" => {
             "Change Unraid API settings, which can include sign-in and remote access.".to_string()

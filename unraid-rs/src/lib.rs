@@ -5,6 +5,7 @@ mod api_key_secrets;
 pub mod app;
 pub mod apps;
 pub mod config;
+mod docker_restart;
 pub mod graphql;
 
 /// Typed GraphQL operations (cynic) — spike for compile-time query checking.
@@ -232,6 +233,20 @@ pub mod testing {
                 (name, args)
             })
             .collect()
+    }
+
+    /// The mutating actions that are sent to Unraid, which ignores the other three.
+    pub fn upstream_mutation_action_calls() -> Vec<(&'static str, serde_json::Value)> {
+        let mut calls = mutation_action_calls();
+        calls.retain(|(action, _)| {
+            !matches!(
+                *action,
+                "array_mount_array_disk"
+                    | "array_unmount_array_disk"
+                    | "array_clear_array_disk_statistics"
+            )
+        });
+        calls
     }
 
     /// Every mutating action plus representative args, derived from `ACTIONS`

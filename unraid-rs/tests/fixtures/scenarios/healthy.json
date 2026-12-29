@@ -1749,29 +1749,6 @@
       }
     }
   },
-  "array_mount_array_disk": {
-    "array": {
-      "mountArrayDisk": {
-        "id": "disk/sdb",
-        "name": "disk1",
-        "status": "DISK_OK"
-      }
-    }
-  },
-  "array_unmount_array_disk": {
-    "array": {
-      "unmountArrayDisk": {
-        "id": "disk/sdb",
-        "name": "disk1",
-        "status": "DISK_OK"
-      }
-    }
-  },
-  "array_clear_array_disk_statistics": {
-    "array": {
-      "clearArrayDiskStatistics": true
-    }
-  },
   "parity_check_start": {
     "parityCheck": {
       "start": {

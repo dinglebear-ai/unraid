@@ -24,9 +24,9 @@ Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk
 | `array_set_state` | W! | **`desired_state`**, `decryption_password`, `decryption_keyfile` | `desired_state` is `START` or `STOP`. Only `STOP` is confirmed. After a stop, Unraid's API can go on saying `STARTED` until it is restarted (`unraid-api restart`), so trust the Main page. Starting an encrypted array takes `decryption_password` or `decryption_keyfile`: have the user unlock it on the Unraid page rather than send a passphrase through chat |
 | `array_add_disk_to_array` | W | **`id`**, `slot` | Add a disk, optionally to a given `slot` |
 | `array_remove_disk_from_array` | W! | **`id`**, `slot` | Remove a disk. Unraid removes whatever is in `slot`, whichever `id` you send, so check both in `array`. The array must be stopped. Unraid 7.4 dropped this from its API: use the Main page there |
-| `array_mount_array_disk` | W | **`id`** | Mount one array disk. Unraid (up to at least 7.4.1) reports success for this and the next two but does nothing |
-| `array_unmount_array_disk` | W! | **`id`** | Unmount one array disk |
-| `array_clear_array_disk_statistics` | W! | **`id`** | Reset one disk's counters, error count included, so note the errors first |
+| `array_mount_array_disk` | W | **`id`** | Always an error, like the next two: Unraid's API reports success for them but does nothing (seen up to 7.4.1), so nothing is sent. Array disks mount only when the array starts |
+| `array_unmount_array_disk` | W | **`id`** | Always an error. Array disks unmount only when the array stops |
+| `array_clear_array_disk_statistics` | W | **`id`** | Always an error. **Clear Stats** on Unraid's Main page clears the counters of every disk |
 | `parity_check_start` | W | `correct` | `correct=true` writes corrections, `false` (default) only reports |
 | `parity_check_pause` | W |  | Pause the running check |
 | `parity_check_resume` | W |  | Resume a paused check |
@@ -50,7 +50,7 @@ Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk
 | `docker_logs` | R | **`id`**, `tail` | Log lines, last 100 unless `tail` says otherwise |
 | `docker_start` | W | **`id`** | Start |
 | `docker_stop` | W | **`id`** | Stop |
-| `docker_restart` | W | **`id`** | Restart. Needs Unraid 7.4. On older versions use `docker_stop`, then `docker_start` |
+| `docker_restart` | W | **`id`** | Restart. Before Unraid 7.4 this is a stop and then a start, so never use it there on a container this connection runs through, such as a reverse proxy or a tunnel. If the start fails, the error says so: the container is then stopped |
 | `docker_pause` | W | **`id`** | Pause |
 | `docker_unpause` | W | **`id`** | Resume a paused container |
 | `docker_update_container` | W | **`id`** | Pull and apply the update for one container. Can take longer than the 30 second timeout |

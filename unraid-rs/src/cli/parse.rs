@@ -181,10 +181,10 @@ impl CliCommand {
             ["array-set-state", ds] => Self::ArraySetState(ds.to_string()),
             ["array-add-disk-to-array", id] => Self::ArrayAddDiskToArray(id.to_string()),
             ["array-remove-disk-from-array", id] => Self::ArrayRemoveDiskFromArray(id.to_string()),
-            ["array-mount-array-disk", id] => Self::ArrayMountArrayDisk(id.to_string()),
-            ["array-unmount-array-disk", id] => Self::ArrayUnmountArrayDisk(id.to_string()),
-            ["array-clear-array-disk-statistics", id] => {
-                Self::ArrayClearArrayDiskStatistics(id.to_string())
+            ["array-mount-array-disk", _] => Self::ArrayDiskCommand("array_mount_array_disk"),
+            ["array-unmount-array-disk", _] => Self::ArrayDiskCommand("array_unmount_array_disk"),
+            ["array-clear-array-disk-statistics", _] => {
+                Self::ArrayDiskCommand("array_clear_array_disk_statistics")
             }
             ["parity-check-start", rest @ ..] => Self::ParityCheckStart(
                 rest.first()

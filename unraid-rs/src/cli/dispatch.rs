@@ -267,18 +267,7 @@ pub async fn run(service: &UnraidService, cmd: CliCommand, json: bool) -> Result
             "array_remove_disk_from_array",
             service.array_remove_disk_from_array(&id, None).await?,
         ),
-        CliCommand::ArrayMountArrayDisk(id) => (
-            "array_mount_array_disk",
-            service.array_mount_array_disk(&id).await?,
-        ),
-        CliCommand::ArrayUnmountArrayDisk(id) => (
-            "array_unmount_array_disk",
-            service.array_unmount_array_disk(&id).await?,
-        ),
-        CliCommand::ArrayClearArrayDiskStatistics(id) => (
-            "array_clear_array_disk_statistics",
-            service.array_clear_array_disk_statistics(&id).await?,
-        ),
+        CliCommand::ArrayDiskCommand(action) => (action, service.array_disk_command(action).await?),
         CliCommand::ParityCheckStart(correct) => (
             "parity_check_start",
             service.parity_check_start(correct).await?,

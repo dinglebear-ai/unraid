@@ -123,9 +123,12 @@ fn classify_service_error(
              Reason: {msg}\n\
              Hint: check {url} and {key}.{status_hint}"
         )),
-        Some(UpstreamError::NoParityHistory | UpstreamError::MissingAction(_)) => {
-            ToolError::Upstream(format!("ERROR: {action} failed{on_server}\nReason: {err}"))
-        }
+        // The connection works, so no hint to check it.
+        Some(
+            UpstreamError::NoParityHistory
+            | UpstreamError::MissingAction(_)
+            | UpstreamError::ContainerNotRestarted(_),
+        ) => ToolError::Upstream(format!("ERROR: {action} failed{on_server}\nReason: {err}")),
         None => ToolError::Internal(err.context(format!("{action} failed{on_server}"))),
     }
 }
@@ -785,16 +788,16 @@ async fn dispatch_action(
             ))
         }
         "array_mount_array_disk" => {
-            let id = require_id(args, "array_mount_array_disk")?;
-            svc!(state.service.array_mount_array_disk(&id))
+            require_id(args, "array_mount_array_disk")?;
+            svc!(state.service.array_disk_command(action))
         }
         "array_unmount_array_disk" => {
-            let id = require_id(args, "array_unmount_array_disk")?;
-            svc!(state.service.array_unmount_array_disk(&id))
+            require_id(args, "array_unmount_array_disk")?;
+            svc!(state.service.array_disk_command(action))
         }
         "array_clear_array_disk_statistics" => {
-            let id = require_id(args, "array_clear_array_disk_statistics")?;
-            svc!(state.service.array_clear_array_disk_statistics(&id))
+            require_id(args, "array_clear_array_disk_statistics")?;
+            svc!(state.service.array_disk_command(action))
         }
         "parity_check_start" => {
             let correct = args
