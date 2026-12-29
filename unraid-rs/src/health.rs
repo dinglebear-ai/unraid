@@ -15,7 +15,6 @@ use anyhow::Result;
 use cynic::QueryBuilder;
 use serde::Serialize;
 
-use crate::gql_typed::SensorType;
 use crate::graphql::{UnraidClient, UpstreamError};
 use rules::Readings;
 
@@ -229,12 +228,20 @@ pub(crate) async fn check(
         let config = g
             .read("ups_config", queries::UpsConfigSource::build(()))
             .await;
-        let off = matches!(&config, Outcome::Read(source)
-            if source.ups_configuration.service.as_deref() == Some("disable"));
-        let devices = if off {
+        let service = match &config {
+            Outcome::Read(source) => source.ups_configuration.service.as_deref(),
+            _ => Some("unknown"),
+        };
+        let devices = if service == Some("disable") {
             Outcome::Skipped("UPS monitoring is off in Unraid".to_string())
         } else {
-            g.read("ups", queries::UpsSource::build(())).await
+            // Without a UPS the API returns an error, and no service setting.
+            match g.read("ups", queries::UpsSource::build(())).await {
+                Outcome::Failed(_) if service.is_none() => {
+                    Outcome::Skipped("no UPS is set up in Unraid".to_string())
+                }
+                outcome => outcome,
+            }
         };
         (config, devices)
     };
@@ -269,11 +276,17 @@ pub(crate) async fn check(
         log,
     );
 
-    // With no parity disk, Unraid may have no history to give.
+    // Until a first parity check has finished, Unraid has no history to give and
+    // its API returns an error.
     let parity_history = match (&array, parity_history) {
-        (Outcome::Read(source), Outcome::Failed(_)) if !rules::has_parity(&source.array) => {
-            Outcome::Skipped("the array has no parity disk".to_string())
-        }
+        (Outcome::Read(source), Outcome::Failed(_)) => Outcome::Skipped(
+            if rules::has_parity(&source.array) {
+                "Unraid has no record of a finished check, or its API couldn't read it"
+            } else {
+                "the array has no parity disk"
+            }
+            .to_string(),
+        ),
         (_, outcome) => outcome,
     };
     let mut seen = Coverage::default();
@@ -293,9 +306,7 @@ pub(crate) async fn check(
         vars: seen
             .take("unmountable disks and Unraid's configuration", vars)
             .map(|s| s.vars),
-        metrics: seen
-            .take("memory and system temperatures", metrics)
-            .map(|s| s.metrics),
+        metrics: seen.take("memory", metrics).map(|s| s.metrics),
         notifications: seen
             .take("unread alerts", notifications)
             .map(|s| s.notifications.warnings_and_alerts),
@@ -353,6 +364,14 @@ pub(crate) async fn check(
         "asking for the status can wake sleeping disks, and the Unraid API doesn't return the details. Each disk's page in Unraid shows both",
     );
     seen.skip(
+        "CPU and other system temperatures",
+        "asking Unraid's API for them can wake sleeping disks. The metrics action returns them",
+    );
+    seen.skip(
+        "disks that Unraid no longer detects",
+        "Unraid's API leaves them out, so only an unread alert about one shows up here. The Main page in Unraid lists them",
+    );
+    seen.skip(
         "errors inside ZFS and Btrfs pools",
         "the Unraid API doesn't return them",
     );
@@ -400,34 +419,34 @@ fn note_missing_values(readings: &Readings, seen: &mut Coverage) {
             );
         }
     }
+    if let Some(array) = &readings.array {
+        let no_reading = array
+            .parities
+            .iter()
+            .chain(&array.disks)
+            .chain(&array.caches)
+            .filter(|disk| disk.temp.is_none())
+            .filter(|disk| disk.device.as_deref().is_some_and(|d| !d.is_empty()))
+            .count();
+        if no_reading > 0 {
+            seen.skip(
+                "temperature of some disks",
+                format!(
+                    "{} gave none. A sleeping disk doesn't, and neither does one without a sensor",
+                    rules::plural(no_reading, "disk", "disks")
+                ),
+            );
+        }
+    }
     if let Some(vars) = &readings.vars
         && vars.fs_num_unmountable.is_none()
     {
         seen.skip("whether any disk can't be mounted", NO_VALUE);
     }
-    if let Some(metrics) = &readings.metrics {
-        if metrics.memory.is_none() {
-            seen.skip("memory", NO_VALUE);
-        }
-        if metrics
-            .temperature
-            .as_ref()
-            .is_none_or(|t| t.sensors.is_empty())
-        {
-            seen.skip("system temperatures", "the Unraid API returned no sensors");
-        }
-        let unknown = metrics
-            .temperature
-            .iter()
-            .flat_map(|t| &t.sensors)
-            .filter(|sensor| matches!(sensor.kind, SensorType::Custom))
-            .count();
-        if unknown > 0 {
-            seen.skip(
-                "sensors of no known kind",
-                format!("{unknown} may be fan speeds or voltages, not temperatures"),
-            );
-        }
+    if let Some(metrics) = &readings.metrics
+        && metrics.memory.is_none()
+    {
+        seen.skip("memory", NO_VALUE);
     }
 }
 

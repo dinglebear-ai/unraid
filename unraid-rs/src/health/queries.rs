@@ -6,8 +6,8 @@
 
 use crate::gql_typed::schema;
 use crate::gql_typed::{
-    ArrayDiskStatus, ArrayState, BigInt, ContainerState, DateTime, MetricsMemory, MetricsReading,
-    NotificationRead, ParityCheckStatus, SensorType, UpsDevice,
+    ArrayDiskStatus, ArrayState, BigInt, ContainerState, DateTime, MetricsMemory, NotificationRead,
+    ParityCheckStatus, UpsDevice,
 };
 
 #[derive(cynic::QueryFragment)]
@@ -102,27 +102,11 @@ pub(crate) struct MetricsSource {
     pub metrics: Metrics,
 }
 
+/// Memory only. The API answers `temperature` by running `smartctl` on every disk,
+/// which wakes the sleeping ones.
 #[derive(cynic::QueryFragment)]
 pub(crate) struct Metrics {
     pub memory: Option<MetricsMemory>,
-    pub temperature: Option<Temperatures>,
-}
-
-#[derive(cynic::QueryFragment)]
-#[cynic(graphql_type = "TemperatureMetrics")]
-pub(crate) struct Temperatures {
-    pub sensors: Vec<Sensor>,
-}
-
-#[derive(cynic::QueryFragment)]
-#[cynic(graphql_type = "TemperatureSensor")]
-pub(crate) struct Sensor {
-    pub name: String,
-    #[cynic(rename = "type")]
-    pub kind: SensorType,
-    pub current: MetricsReading,
-    pub warning: Option<f64>,
-    pub critical: Option<f64>,
 }
 
 #[derive(cynic::QueryFragment)]

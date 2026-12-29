@@ -5,7 +5,7 @@
       "parity history",
       "Unraid's own temperature and space limits",
       "unmountable disks and Unraid's configuration",
-      "memory and system temperatures",
+      "memory",
       "unread alerts",
       "containers",
       "container port conflicts",
@@ -74,6 +74,14 @@
         "what": "SMART status and details, such as reallocated sectors"
       },
       {
+        "reason": "asking Unraid's API for them can wake sleeping disks. The metrics action returns them",
+        "what": "CPU and other system temperatures"
+      },
+      {
+        "reason": "Unraid's API leaves them out, so only an unread alert about one shows up here. The Main page in Unraid lists them",
+        "what": "disks that Unraid no longer detects"
+      },
+      {
         "reason": "the Unraid API doesn't return them",
         "what": "errors inside ZFS and Btrfs pools"
       }
@@ -87,7 +95,7 @@
       "parity history",
       "Unraid's own temperature and space limits",
       "unmountable disks and Unraid's configuration",
-      "memory and system temperatures",
+      "memory",
       "unread alerts",
       "containers",
       "container port conflicts",
@@ -157,7 +165,7 @@
       {
         "evidence": [
           {
-            "detail": "cache (nvme0n1) is 88% full, with 122.9 GB free",
+            "detail": "cache (nvme0n1) is 88% full, with 120.0 GB free",
             "source": "array"
           }
         ],
@@ -174,6 +182,14 @@
         "what": "SMART status and details, such as reallocated sectors"
       },
       {
+        "reason": "asking Unraid's API for them can wake sleeping disks. The metrics action returns them",
+        "what": "CPU and other system temperatures"
+      },
+      {
+        "reason": "Unraid's API leaves them out, so only an unread alert about one shows up here. The Main page in Unraid lists them",
+        "what": "disks that Unraid no longer detects"
+      },
+      {
         "reason": "the Unraid API doesn't return them",
         "what": "errors inside ZFS and Btrfs pools"
       }
@@ -187,7 +203,7 @@
       "parity history",
       "Unraid's own temperature and space limits",
       "unmountable disks and Unraid's configuration",
-      "memory and system temperatures",
+      "memory",
       "unread alerts",
       "containers",
       "container port conflicts",
@@ -246,6 +262,14 @@
         "what": "SMART status and details, such as reallocated sectors"
       },
       {
+        "reason": "asking Unraid's API for them can wake sleeping disks. The metrics action returns them",
+        "what": "CPU and other system temperatures"
+      },
+      {
+        "reason": "Unraid's API leaves them out, so only an unread alert about one shows up here. The Main page in Unraid lists them",
+        "what": "disks that Unraid no longer detects"
+      },
+      {
         "reason": "the Unraid API doesn't return them",
         "what": "errors inside ZFS and Btrfs pools"
       }
@@ -259,7 +283,7 @@
       "parity history",
       "Unraid's own temperature and space limits",
       "unmountable disks and Unraid's configuration",
-      "memory and system temperatures",
+      "memory",
       "unread alerts",
       "containers",
       "container port conflicts",
@@ -272,6 +296,14 @@
       {
         "reason": "asking for the status can wake sleeping disks, and the Unraid API doesn't return the details. Each disk's page in Unraid shows both",
         "what": "SMART status and details, such as reallocated sectors"
+      },
+      {
+        "reason": "asking Unraid's API for them can wake sleeping disks. The metrics action returns them",
+        "what": "CPU and other system temperatures"
+      },
+      {
+        "reason": "Unraid's API leaves them out, so only an unread alert about one shows up here. The Main page in Unraid lists them",
+        "what": "disks that Unraid no longer detects"
       },
       {
         "reason": "the Unraid API doesn't return them",
@@ -287,7 +319,7 @@
       "parity history",
       "Unraid's own temperature and space limits",
       "unmountable disks and Unraid's configuration",
-      "memory and system temperatures",
+      "memory",
       "unread alerts",
       "containers",
       "container port conflicts",
@@ -300,6 +332,14 @@
       {
         "reason": "asking for the status can wake sleeping disks, and the Unraid API doesn't return the details. Each disk's page in Unraid shows both",
         "what": "SMART status and details, such as reallocated sectors"
+      },
+      {
+        "reason": "asking Unraid's API for them can wake sleeping disks. The metrics action returns them",
+        "what": "CPU and other system temperatures"
+      },
+      {
+        "reason": "Unraid's API leaves them out, so only an unread alert about one shows up here. The Main page in Unraid lists them",
+        "what": "disks that Unraid no longer detects"
       },
       {
         "reason": "the Unraid API doesn't return them",

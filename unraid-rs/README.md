@@ -254,7 +254,7 @@ Selectors are applied to canonical actions before projection, so the same `[mcp.
 
 | Action | Description | Required params | Optional params |
 |---|---|---|---|
-| `health_check` | One report on what's wrong: disks, parity, temperatures, space, containers, UPS, alerts and syslog errors. See [Health check](#health-check). | none | none |
+| `health_check` | One report on what's wrong: disks, parity, disk temperatures, space, containers, UPS, alerts and syslog errors. See [Health check](#health-check). | none | none |
 | `array` | Array state, disk health, parity check status, and capacity. | none | none |
 | `disks` | Physical disks with SMART status, temperature, size, interface, and partitions. | none | `limit`, `offset`, `name` |
 | `docker` | Docker containers with state, status, ports, and update availability. | none | `limit`, `offset`, `state`, `name` |
@@ -276,7 +276,9 @@ one call. It only reads.
 - **`not_checked`** lists what it couldn't see and why. The Unraid API doesn't return SMART
   details or errors inside ZFS and Btrfs pools, so "no problems found" is never a full bill
   of health.
-- **Sleeping disks** stay asleep. It doesn't ask for SMART status, because that can wake them.
+- **Sleeping disks** stay asleep. It doesn't ask for SMART status or CPU temperature, because
+  Unraid's API runs `smartctl` on every disk to answer, which can wake them. `metrics` and
+  `disks` still do that.
 - **Turned-off actions** stay off. Data from an action in `UNRAID_RMCP_DISABLED_TOOLS` is left
   out of the report. An allowlist of only `health_check` still runs every check.
 

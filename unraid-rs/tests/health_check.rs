@@ -253,11 +253,12 @@ async fn when_nothing_can_be_read_it_is_an_error_not_a_clean_bill() {
 }
 
 #[tokio::test]
-async fn it_never_asks_for_smart_status_because_that_can_wake_a_disk() {
+async fn it_never_asks_for_what_can_wake_a_sleeping_disk() {
     for scenario in ["healthy", "degraded", "disk-failing", "parity-running"] {
         let (report, asked) = check_with(scenario, [], McpToolsConfig::default()).await;
         assert!(!asked.contains(&"disks".to_string()), "{asked:?}");
-        assert!(gaps(&report.unwrap()).contains("can wake sleeping disks"));
+        let gaps = gaps(&report.unwrap());
+        assert!(gaps.contains("SMART status") && gaps.contains("CPU and other"));
     }
 }
 
@@ -409,12 +410,144 @@ async fn docker_and_ups_that_are_off_are_gaps_not_problems() {
 }
 
 #[tokio::test]
-async fn unmountable_disks_warn_against_formatting() {
-    let vars = json!({ "vars": { "fsNumUnmountable": 1, "fsUnmountableMask": "disk2", "configValid": true } });
-    let report = check("healthy", [("vars", vars)]).await;
+async fn unmounted_disks_warn_against_formatting() {
+    let array = array_with(|a| a["disks"][1]["fsSize"] = json!(0));
+    let report = check("healthy", [("array", array)]).await;
+    let unmounted = finding(&report, "Unmounted disks");
+    assert_eq!(unmounted["severity"], "critical");
+    assert!(unmounted["evidence"].to_string().contains("disk2"));
+    assert!(
+        unmounted["next_step"]
+            .to_string()
+            .contains("only if it's new")
+    );
+}
+
+#[tokio::test]
+async fn an_old_answer_about_unmountable_disks_is_not_believed() {
+    // Unraid's API can keep serving `vars` from before the disks were formatted.
+    let vars = json!({ "vars": { "fsNumUnmountable": 2, "fsUnmountableMask": "1,2", "configValid": true } });
+    let report = check("healthy", [("vars", vars.clone())]).await;
+    assert!(findings(&report).is_empty(), "{report:#}");
+
+    let none_mounted = || {
+        array_with(|a| {
+            for disk in a["disks"].as_array_mut().unwrap() {
+                disk["fsSize"] = json!(0);
+            }
+        })
+    };
+    let report = check("healthy", [("vars", vars), ("array", none_mounted())]).await;
+    assert_eq!(finding(&report, "Unmounted disks")["severity"], "critical");
+    // Maintenance mode looks the same, except that `vars` names no disk.
+    let report = check("healthy", [("array", none_mounted())]).await;
     let array = finding(&report, "Array");
-    assert_eq!(array["severity"], "critical");
-    assert!(array["next_step"].to_string().contains("Don't format"));
+    assert_eq!(array["severity"], "info");
+    assert!(array["problem"].to_string().contains("maintenance mode"));
+}
+
+#[tokio::test]
+async fn an_old_array_state_is_not_believed_over_mounted_disks() {
+    let array = array_with(|a| a["state"] = json!("STOPPED"));
+    assert!(findings(&check("healthy", [("array", array)]).await).is_empty());
+    let array = array_with(|a| {
+        a["state"] = json!("STOPPED");
+        for disk in a["disks"].as_array_mut().unwrap() {
+            disk["fsSize"] = json!(0);
+        }
+    });
+    let report = check("healthy", [("array", array)]).await;
+    assert!(
+        finding(&report, "Array")["problem"]
+            .to_string()
+            .contains("stopped")
+    );
+}
+
+/// Unraid 7.3.2's own words, from a test server whose second disk was gone.
+fn dead_disk_alert(name: &str) -> Value {
+    let mut alerts = fixture("disk-failing", "notifications");
+    let alert = &mut alerts["notifications"]["warningsAndAlerts"][0];
+    alert["title"] = json!(format!("Unraid {name} error"));
+    alert["subject"] = json!(format!("Alert [TOWER] - {name} in error state (disk dsbl)"));
+    alert["description"] = json!("No device identification ()");
+    alerts["notifications"]["warningsAndAlerts"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    alerts
+}
+
+#[tokio::test]
+async fn a_dead_disk_that_the_api_leaves_out_is_found_by_its_alert() {
+    let without = |list: &'static str| {
+        array_with(move |a| {
+            a[list].as_array_mut().unwrap().pop();
+        })
+    };
+    let report = check(
+        "healthy",
+        [
+            ("array", without("disks")),
+            ("notifications", dead_disk_alert("Disk 2")),
+        ],
+    )
+    .await;
+    assert_eq!(finding(&report, "Disk 2")["severity"], "critical");
+    let report = check(
+        "healthy",
+        [
+            ("array", without("parities")),
+            ("notifications", dead_disk_alert("Parity")),
+        ],
+    )
+    .await;
+    let parity: Vec<&Value> = findings(&report)
+        .iter()
+        .filter(|f| f["subject"] == "Parity")
+        .collect();
+    assert_eq!(parity.len(), 1, "{report:#}");
+    assert_eq!(parity[0]["severity"], "critical");
+    // An old alert about a disk that is back is only an unread alert.
+    let report = check("healthy", [("notifications", dead_disk_alert("Disk 2"))]).await;
+    assert_eq!(findings(&report).len(), 1, "{report:#}");
+    assert!(gaps(&report).contains("no longer detects"));
+}
+
+#[tokio::test]
+async fn parity_errors_in_the_log_count_when_there_is_no_history() {
+    let text = "Dec 28 19:09:48 Tower kernel: md: recovery thread: P incorrect, sector=6144512\n";
+    let report = check(
+        "healthy",
+        [("parity_history", Value::Null), ("log_file", log(text))],
+    )
+    .await;
+    assert_eq!(finding(&report, "Parity")["severity"], "warning");
+    assert!(gaps(&report).contains("no record of a finished check"));
+    assert!(
+        !report["summary"].to_string().contains("failed"),
+        "{report:#}"
+    );
+}
+
+#[tokio::test]
+async fn a_server_without_a_ups_has_no_failed_check() {
+    let report = check(
+        "healthy",
+        [
+            ("ups", Value::Null),
+            (
+                "ups_config",
+                json!({ "upsConfiguration": { "service": null } }),
+            ),
+        ],
+    )
+    .await;
+    assert!(gaps(&report).contains("no UPS is set up"));
+    assert!(
+        !report["summary"].to_string().contains("failed"),
+        "{report:#}"
+    );
 }
 
 #[tokio::test]
@@ -520,7 +653,7 @@ async fn an_older_api_without_port_conflicts_still_has_its_containers_checked() 
 async fn values_the_api_left_out_are_gaps() {
     let array = array_with(|a| a["disks"][1]["status"] = Value::Null);
     let vars = json!({ "vars": { "fsNumUnmountable": null, "fsUnmountableMask": null, "configValid": null } });
-    let metrics = json!({ "metrics": { "memory": null, "temperature": { "sensors": [] } } });
+    let metrics = json!({ "metrics": { "memory": null } });
     let report = check(
         "healthy",
         [("array", array), ("vars", vars), ("metrics", metrics)],
@@ -532,7 +665,6 @@ async fn values_the_api_left_out_are_gaps() {
         "disk2",
         "whether any disk can't be mounted",
         "\"memory\"",
-        "no sensors",
     ] {
         assert!(gaps.contains(gap), "{gap}: {gaps}");
     }
@@ -684,28 +816,6 @@ async fn unread_older_log_lines_are_a_gap() {
     syslog["logFile"]["totalLines"] = json!(6);
     let report = check("disk-failing", [("log_file", syslog)]).await;
     assert!(gaps(&report).contains("only the newest 5 of 6 lines"));
-}
-
-fn sensor(name: &str, kind: &str, value: f64) -> Value {
-    json!({ "name": name, "type": kind, "current": { "value": value, "unit": "CELSIUS" },
-        "warning": 70.0, "critical": 85.0 })
-}
-
-#[tokio::test]
-async fn fan_speeds_are_not_temperatures_and_a_busy_cpu_is_not_critical() {
-    let sensors = json!([
-        sensor("fan2", "CUSTOM", 1054.0),
-        sensor("odd", "MOTHERBOARD", 1054.0),
-        sensor("Core 0", "CPU_CORE", 86.0)
-    ]);
-    let mut metrics = fixture("healthy", "metrics");
-    metrics["metrics"]["temperature"]["sensors"] = sensors;
-    let report = check("healthy", [("metrics", metrics)]).await;
-    let hot = finding(&report, "System temperature");
-    assert_eq!(hot["severity"], "warning");
-    assert_eq!(hot["evidence"].as_array().unwrap().len(), 1, "{hot:#}");
-    assert!(hot["evidence"].to_string().contains("Core 0 is at 86"));
-    assert!(gaps(&report).contains("fan speeds"));
 }
 
 #[tokio::test]

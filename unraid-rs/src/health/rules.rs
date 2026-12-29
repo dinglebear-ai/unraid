@@ -10,7 +10,7 @@ use super::syslog::{DiskEvents, Event, Syslog, whole_disk};
 use super::{Evidence, Finding, Severity};
 use crate::gql_typed::{
     ArrayDiskStatus, ArrayState, BigInt, ContainerState, NotificationImportance, NotificationRead,
-    ParityCheckStatus, SensorType, TemperatureUnit, UpsDevice,
+    ParityCheckStatus, UpsDevice,
 };
 
 /// Unraid's defaults, used when its settings can't be read.
@@ -46,6 +46,9 @@ pub(crate) fn findings(r: &Readings) -> Vec<Finding> {
         array_state(array, &mut out);
     }
     disk_errors(r, &mut out);
+    if let (Some(array), Some(alerts)) = (&r.array, &r.notifications) {
+        vanished_disks(array, alerts, &mut out);
+    }
     let disk_trouble = out.iter().any(|finding| finding.severity < Severity::Info);
     unmountable(r, &mut out);
     if let Some(array) = &r.array {
@@ -62,7 +65,7 @@ pub(crate) fn findings(r: &Readings) -> Vec<Finding> {
         log_events(log, boot, &mut out);
     }
     if let Some(metrics) = &r.metrics {
-        sensors_and_memory(metrics, &mut out);
+        memory(metrics, &mut out);
     }
     if let Some(docker) = &r.docker {
         containers(docker, r.syslog.as_ref(), &mut out);
@@ -144,7 +147,20 @@ pub(super) fn plural(count: usize, one: &str, many: &str) -> String {
 
 // ── array ────────────────────────────────────────────────────────────────────
 
+/// Unraid's API can keep serving an old array state after a change. A mounted
+/// filesystem shows that the array runs, whatever the state says.
+fn is_running(array: &Array) -> bool {
+    matches!(array.state, ArrayState::Started) || array.disks.iter().any(is_mounted)
+}
+
+fn is_mounted(disk: &ArrayDisk) -> bool {
+    number(&disk.fs_size) > 0.0
+}
+
 fn array_state(array: &Array, out: &mut Vec<Finding>) {
+    if is_running(array) {
+        return;
+    }
     let state = array.state;
     let detail = format!("array state is {}", enum_name(&state));
     match state {
@@ -190,7 +206,7 @@ fn status_problem(status: ArrayDiskStatus) -> Option<(Severity, &'static str)> {
         )),
         DiskInvalid => Some((
             Severity::Warning,
-            "This disk's contents aren't valid yet, so it can't protect other disks.",
+            "This disk's contents aren't complete. Unraid is rebuilding it, or still has to.",
         )),
         DiskDsblNew | DiskNew => Some((
             Severity::Info,
@@ -341,6 +357,50 @@ fn with_smart_alert(finding: Finding, r: &Readings, device: &str, events: &DiskE
     finding
 }
 
+/// Disks that Unraid has an unread error alert about and its API no longer lists.
+/// The API leaves out a slot whose disk is gone, so nothing else shows this.
+fn vanished_disks(array: &Array, alerts: &[NotificationRead], out: &mut Vec<Finding>) {
+    let listed: Vec<&str> = all_disks(array)
+        .filter(|disk| disk.device.as_deref().is_some_and(|d| !d.is_empty()))
+        .filter_map(|disk| disk.name.as_deref())
+        .collect();
+    let mut seen = Vec::new();
+    for alert in alerts {
+        // `Alert [TOWER] - Disk 2 in error state (disk dsbl)`
+        let Some(name) = alert
+            .subject
+            .split_once(" - ")
+            .and_then(|(_, rest)| rest.split_once(" in error state"))
+            .map(|(name, _)| name)
+        else {
+            continue;
+        };
+        let slot = name.to_ascii_lowercase().replace(' ', "");
+        if listed.contains(&slot.as_str()) || seen.contains(&slot) {
+            continue;
+        }
+        out.push(
+            Finding::new(
+                Severity::Critical,
+                name,
+                "Unraid reported this disk in error, and no longer lists it.",
+            )
+            .evidence(evidence(
+                "notifications",
+                format!(
+                    "unread since {}: {}",
+                    alert.timestamp.as_deref().unwrap_or("an unknown date"),
+                    alert.subject
+                ),
+            ))
+            .evidence(evidence("array", format!("{slot} isn't in the list of disks")))
+            .cause("Likely a failed disk, or a cable, power or controller problem, unless somebody removed the disk.")
+            .next("Look at the Main page in Unraid. Don't start a rebuild before you've checked the cable and power."),
+        );
+        seen.push(slot);
+    }
+}
+
 fn disk_log_evidence(events: &DiskEvents, slot: &DiskEvents, out: &mut Vec<Evidence>) {
     event_evidence("sectors the disk couldn't read", &events.media, out);
     event_evidence(
@@ -410,31 +470,74 @@ fn with_cause_from_log(finding: Finding, device: &str, events: &DiskEvents) -> F
     }
 }
 
+/// Unraid's name for each disk in a mask such as `1,2,cache`.
+fn masked_disks(mask: &str) -> Vec<String> {
+    mask.split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(|name| match name.parse::<u32>() {
+            Ok(slot) => format!("disk{slot}"),
+            Err(_) => name.to_string(),
+        })
+        .collect()
+}
+
+/// Disks without a mounted filesystem while the array runs.
+///
+/// `vars` names the disks that can't be mounted, but Unraid's API can keep serving
+/// it from before a change, so each disk's own size has to agree.
 fn unmountable(r: &Readings, out: &mut Vec<Finding>) {
-    let Some(vars) = &r.vars else { return };
-    if let Some(count) = vars.fs_num_unmountable.filter(|count| *count > 0) {
-        let mut finding = Finding::new(
-            Severity::Critical,
-            "Array",
-            &format!(
-                "Unraid can't mount {}, so the files there aren't available.",
-                plural(count as usize, "disk", "disks")
-            ),
-        )
-        .evidence(evidence("vars", format!("fsNumUnmountable is {count}")));
-        if let Some(mask) = vars
-            .fs_unmountable_mask
-            .as_deref()
-            .filter(|m| !m.is_empty())
-        {
-            finding = finding.evidence(evidence("vars", format!("affected disks: {mask}")));
+    if let Some(array) = r.array.as_ref().filter(|array| is_running(array)) {
+        let named = r
+            .vars
+            .as_ref()
+            .filter(|vars| vars.fs_num_unmountable.unwrap_or(0) > 0)
+            .and_then(|vars| vars.fs_unmountable_mask.as_deref())
+            .map(masked_disks)
+            .unwrap_or_default();
+        let others_mounted = array.disks.iter().any(is_mounted);
+        let is_named = |disk: &ArrayDisk| {
+            let name = disk.name.as_deref().unwrap_or_default();
+            named.iter().any(|named| named == name)
+        };
+        let empty = |disk: &&ArrayDisk| disk.fs_size.is_some() && !is_mounted(disk);
+        let unmounted: Vec<String> = array
+            .disks
+            .iter()
+            .filter(empty)
+            .filter(|disk| others_mounted || is_named(disk))
+            .chain(array.caches.iter().filter(empty).filter(|d| is_named(d)))
+            .map(label)
+            .collect();
+        if !unmounted.is_empty() {
+            out.push(
+                Finding::new(
+                    Severity::Critical,
+                    "Unmounted disks",
+                    &format!(
+                        "Unraid hasn't mounted {}, so any files there aren't available.",
+                        plural(unmounted.len(), "disk", "disks")
+                    ),
+                )
+                .evidence(evidence(
+                    "array",
+                    format!("no filesystem size for {}", listed(&unmounted)),
+                ))
+                .cause("Likely a damaged or missing filesystem, or a new disk that hasn't been formatted.")
+                .next("Format it only if it's new and empty, because that erases it. Otherwise check its filesystem from the disk's page in Unraid with the array in maintenance mode."),
+            );
+        } else if !others_mounted && array.disks.iter().any(|disk| empty(&disk)) {
+            out.push(
+                Finding::new(
+                    Severity::Info,
+                    "Array",
+                    "No array disk has a mounted filesystem, so the array may be stopped or in maintenance mode.",
+                )
+                .evidence(evidence("array", "no array disk has a filesystem size")),
+            );
         }
-        out.push(
-            finding
-                .cause("Likely a damaged or missing filesystem.")
-                .next("Don't format the disk, because that erases it. Check its filesystem from the disk's page in Unraid with the array in maintenance mode."),
-        );
     }
+    let Some(vars) = &r.vars else { return };
     if vars.config_valid == Some(false) {
         out.push(
             Finding::new(
@@ -532,8 +635,8 @@ fn space(array: &Array, thresholds: Option<&Thresholds>, out: &mut Vec<Finding>)
                 format!(
                     "{} is {used:.0}% full, with {:.1} GB free",
                     label(disk),
-                    // The API reports these in KiB.
-                    free * 1024.0 / 1e9
+                    // The API reports these in units of 1000 bytes.
+                    free * 1000.0 / 1e9
                 ),
             )
         })
@@ -610,14 +713,18 @@ fn parity(r: &Readings, disk_trouble: bool, out: &mut Vec<Finding>) {
     if let Some(array) = &r.array
         && !has_parity(array)
     {
-        if !array.disks.is_empty() {
+        // A parity disk that died isn't listed either.
+        let died = out
+            .iter()
+            .any(|finding| finding.subject.starts_with("Parity"));
+        if !array.disks.is_empty() && !died {
             out.push(
                 Finding::new(
                     Severity::Info,
                     "Parity",
                     "The array has no parity disk, so a failed disk can't be rebuilt.",
                 )
-                .evidence(evidence("array", "no disk is assigned to a parity slot")),
+                .evidence(evidence("array", "no parity disk is listed")),
             );
         }
         return;
@@ -646,7 +753,28 @@ fn parity(r: &Readings, disk_trouble: bool, out: &mut Vec<Finding>) {
         );
     }
 
-    let Some(history) = &r.parity_history else {
+    let from_log = r.syslog.as_ref().map(|log| &log.parity_errors);
+    let from_log = from_log.filter(|event| event.count > 0);
+    let Some(history) = r
+        .parity_history
+        .as_ref()
+        .filter(|history| !history.is_empty())
+    else {
+        if let Some(event) = from_log {
+            let mut finding =
+                Finding::new(Severity::Warning, "Parity", "A parity check found errors.");
+            event_evidence("parity errors", event, &mut finding.evidence);
+            out.push(with_parity_cause(finding, r, disk_trouble, None));
+        } else if r.parity_history.is_some() {
+            out.push(
+                Finding::new(
+                    Severity::Info,
+                    "Parity",
+                    "No finished parity check is on record.",
+                )
+                .evidence(evidence("parity_history", "the history is empty")),
+            );
+        }
         return;
     };
     // ISO dates sort as text. The API doesn't promise an order.
@@ -670,16 +798,6 @@ fn parity(r: &Readings, disk_trouble: bool, out: &mut Vec<Finding>) {
         );
     }
     let Some(last) = finished.first() else {
-        if checks.is_empty() {
-            out.push(
-                Finding::new(
-                    Severity::Info,
-                    "Parity",
-                    "No finished parity check is on record.",
-                )
-                .evidence(evidence("parity_history", "the history is empty")),
-            );
-        }
         return;
     };
     if last.errors.unwrap_or(0) == 0 {
@@ -697,7 +815,25 @@ fn parity(r: &Readings, disk_trouble: bool, out: &mut Vec<Finding>) {
     if let Some(previous) = previous {
         finding = finding.evidence(evidence("parity_history", parity_line(previous)));
     }
-    finding = if disk_trouble {
+    if let Some(event) = from_log {
+        event_evidence("parity errors", event, &mut finding.evidence);
+    }
+    out.push(with_parity_cause(
+        finding,
+        r,
+        disk_trouble,
+        previous.map(|check| **check),
+    ));
+}
+
+/// `previous`: the check before the last one, if it found errors too.
+fn with_parity_cause(
+    mut finding: Finding,
+    r: &Readings,
+    disk_trouble: bool,
+    previous: Option<&Parity>,
+) -> Finding {
+    if disk_trouble {
         finding.next("Fix the disk or hardware problem in this report first. Until then, don't run a check that corrects errors, because it could write bad data into parity.")
     } else if let Some(log) = r.syslog.as_ref().filter(|l| l.unclean_shutdown.count > 0) {
         event_evidence(
@@ -715,8 +851,7 @@ fn parity(r: &Readings, disk_trouble: bool, out: &mut Vec<Finding>) {
     } else {
         // A check that doesn't correct finds the same errors every time.
         finding.next("Look at each disk's SMART values and test the memory first. If they're fine, run a check that corrects errors, then one more, which should find none.")
-    };
-    out.push(finding);
+    }
 }
 
 // ── syslog ───────────────────────────────────────────────────────────────────
@@ -841,62 +976,9 @@ fn log_events(log: &Syslog, boot: Option<&str>, out: &mut Vec<Finding>) {
     );
 }
 
-// ── sensors and memory ───────────────────────────────────────────────────────
+// ── memory ───────────────────────────────────────────────────────
 
-/// °C, or `None` if the value can't be a temperature in a computer. Unraid's API
-/// can report fan speeds and voltages as temperatures.
-fn celsius(value: f64, unit: TemperatureUnit) -> Option<f64> {
-    let celsius = match unit {
-        TemperatureUnit::Celsius => value,
-        TemperatureUnit::Fahrenheit => (value - 32.0) / 1.8,
-        TemperatureUnit::Kelvin => value - 273.15,
-        TemperatureUnit::Rankine => value / 1.8 - 273.15,
-    };
-    (1.0..=150.0).contains(&celsius).then_some(celsius)
-}
-
-fn sensors_and_memory(metrics: &Metrics, out: &mut Vec<Finding>) {
-    let mut lines = Vec::new();
-    for sensor in metrics.temperature.iter().flat_map(|t| &t.sensors) {
-        // Array disks have their own rule, with Unraid's own limits, and a sensor
-        // of no known kind may not be a temperature at all.
-        if matches!(
-            sensor.kind,
-            SensorType::Disk | SensorType::Nvme | SensorType::Custom
-        ) {
-            continue;
-        }
-        let to_celsius = |value| celsius(value, sensor.current.unit);
-        let limit = sensor.critical.or(sensor.warning).and_then(to_celsius);
-        let (Some(value), Some(limit)) = (to_celsius(sensor.current.value), limit) else {
-            continue;
-        };
-        if value >= limit {
-            lines.push(evidence(
-                "metrics",
-                format!(
-                    "{} is at {value:.0}°C, and Unraid's limit for it is {limit:.0}°C",
-                    sensor.name
-                ),
-            ));
-        }
-    }
-    if !lines.is_empty() {
-        // Never critical: Unraid's limits are the same for every CPU, and many are
-        // made to run hotter than that under load.
-        let mut finding = Finding::new(
-            Severity::Warning,
-            "System temperature",
-            &format!(
-                "{} over Unraid's limit.",
-                plural(lines.len(), "sensor is", "sensors are")
-            ),
-        )
-        .next("Many CPUs get this hot under load. If it stays this hot when the server is idle, check the fans, dust and cooler.");
-        finding.evidence = lines;
-        out.push(finding);
-    }
-
+fn memory(metrics: &Metrics, out: &mut Vec<Finding>) {
     if let Some(memory) = &metrics.memory {
         let total = memory.total.as_f64().unwrap_or(0.0);
         let available = memory.available.as_f64().unwrap_or(total);
@@ -1159,9 +1241,16 @@ fn unread_alerts(notifications: &[NotificationRead], out: &mut Vec<Finding>) {
         },
         "Unraid notifications",
         &format!(
-            "Unraid has {} and {} that nobody has read. Some may repeat findings here or be out of date.",
-            plural(alerts, "alert", "alerts"),
-            plural(warnings, "warning", "warnings")
+            "Unraid has {} that nobody has read. Some may repeat findings here or be out of date.",
+            [
+                (alerts, plural(alerts, "alert", "alerts")),
+                (warnings, plural(warnings, "warning", "warnings"))
+            ]
+            .into_iter()
+            .filter(|(count, _)| *count > 0)
+            .map(|(_, text)| text)
+            .collect::<Vec<_>>()
+            .join(" and ")
         ),
     );
     // Alerts first, and the API lists the newest first.

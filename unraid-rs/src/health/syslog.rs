@@ -102,6 +102,8 @@ pub(crate) struct Syslog {
     pub throttled: Event,
     pub kernel_crash: Event,
     pub unclean_shutdown: Event,
+    /// Sectors where a parity check found parity out of step.
+    pub parity_errors: Event,
 }
 
 struct Line<'a> {
@@ -347,6 +349,11 @@ pub(crate) fn read(content: &str) -> Syslog {
                 continue;
             }
             recent_ports.push_back((index, line.time, port.to_string()));
+        } else if let Some(rest) = message.strip_prefix("md: recovery thread: ") {
+            // `P incorrect, sector=6144512`, or `P corrected, sector=...`
+            if contains_any(rest, &["incorrect, sector=", "corrected, sector="]) {
+                log.parity_errors.add(&line);
+            }
         } else if let Some(slot) = array_slot(message) {
             log.slots.entry(slot).or_default().io.add(&line);
         } else if let Some(disk) = nvme_controller(message) {
