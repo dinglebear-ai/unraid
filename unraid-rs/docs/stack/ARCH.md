@@ -56,13 +56,23 @@ protects unauthenticated non-loopback HTTP binds. Do not weaken either gate
 for convenience. Stdio is a trusted local pipe; CLI is local execution.
 
 For authenticated MCP calls, `Scope::Read` requires `unraid:read`,
-`Scope::Write` requires `unraid:admin`, and admin includes read access. Only
+`Scope::Write` requires `unraid:admin`, and admin includes read access.
+`Scope::Host` requires `unraid:host`, which nothing else includes. Only
 scope-free metadata such as `help` uses `Scope::None`. Unknown actions remain
 denied. Destructive confirmation is separate from scope authorization.
 
 The health endpoint is unauthenticated and is not evidence that upstream
 operations are working. A live test requires an explicitly chosen disposable
 Unraid target, especially for mutation and package-lifecycle checks.
+
+## Host helper
+
+The Unraid plugin can run a second process, `runraid host-helper`, as root. It does
+what the GraphQL API can't, over a Unix socket that only the MCP server's own user
+may use. `src/host/protocol.rs` defines every request. The helper reads the owner's
+switches from a root-only file for each one, and keeps only the capabilities its
+features need. `src/host/client.rs` refuses to send anything until it is bound to a
+caller who signed in with `unraid:host`.
 
 ## Typed wire contract and output
 

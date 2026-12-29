@@ -115,6 +115,9 @@ impl Helper {
         let caller: String = envelope.caller.chars().take(MAX_LOGGED_CALLER).collect();
         let shown = serde_json::to_string(&Shown { request: &request }).unwrap_or_default();
         if !allowed {
+            // The settings page restarts the helper, which ends a scan anyway.
+            // This covers switches that were edited by hand.
+            self.scans.stop_all();
             tracing::warn!(?caller, request = %shown, "refused: switched off");
             return Err(HostError::new(
                 ErrorCode::Disabled,

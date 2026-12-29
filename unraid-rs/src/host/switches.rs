@@ -2,8 +2,8 @@
 //!
 //! They live in a root-only file on the flash drive, apart from the MCP server's
 //! own settings, because the server must not be able to change them. The helper
-//! reads the file for every request, so switching something off takes effect at
-//! once.
+//! reads the file for every request, so a switch applies to the next one. The
+//! settings page also restarts the helper, which ends a scan that is running.
 
 use std::{fs, os::unix::fs::MetadataExt, path::Path};
 

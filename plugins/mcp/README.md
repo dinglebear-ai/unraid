@@ -49,9 +49,10 @@ URL or error message rather than only reporting that installation failed.
 
 ## Runtime model
 
-Persistent state lives under `/boot/config/plugins/unraid-mcp/` for the `.env`
-and service-enable flag. OAuth state and self-updated binaries live directly under
-`/mnt/user/appdata/unraid-mcp/` through the `UNRAID_HOME` override. The service
+Persistent state lives under `/boot/config/plugins/unraid-mcp/` for the `.env`,
+the service-enable flag and the host helper's switches. OAuth state lives in
+`/mnt/user/appdata/unraid-mcp/state/`, which `UNRAID_HOME` points at, and
+self-updated binaries in `bin/` beside it. The service
 refuses to create or modify that tree unless `/mnt/user` is actually mounted,
 and ignores overlay binaries that are symlinks or are not root-owned regular
 executables. The RAM-rootfs runtime is restored by Unraid on every boot.
@@ -61,6 +62,23 @@ binary when one has been installed through the settings page. Startup is not
 reported successful until the public `/health` endpoint responds. Tailscale
 Serve state remembers the published port so stop/restart also cleans stale
 routes after a port change or an unexpected server exit.
+
+### Which user runs what
+
+The MCP server faces the network, so it runs as user and group 40010, which has no
+account, no capabilities and no files outside its `state/` folder. Earlier releases
+ran it as root. The first start after an upgrade copies `auth.db`, `auth-jwt.pem`
+and `.env` from the parent folder into `state/` and leaves the originals, so going
+back to an older release still works. A port below 1024 adds only the right to bind
+it, and a configured CA bundle is copied to `/var/run/unraid-mcp/` because the flash
+drive is closed to other users. If that user can't use the binary or `state/`, the
+server logs a warning and starts as root as before, and host actions stay off.
+
+`rc.unraid-mcp-helper` runs the [host helper](../../unraid-rs/README.md#host-helper)
+while its switch is on. The helper is root with one capability, reading any folder.
+It always runs the packaged binary, never the self-updated one, because appdata is
+within reach of containers and shares. Its log is
+`/var/log/unraid-mcp/host-helper.log`.
 
 The updater downloads the `runraid-linux-x86_64` asset and its SHA-256 file from
 a Rust component release, verifies both the digest and reported version, then

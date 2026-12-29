@@ -10,7 +10,7 @@ EMHTTP_DIR="/usr/local/emhttp/plugins/${PLUGIN_NAME}"
 # Always the binary from the package, which the plugin manager checked. The
 # self-updated one lives in appdata, where containers and shares can reach.
 HELPER_BIN="/usr/local/${PLUGIN_NAME}/bin/runraid"
-SWITCHES_FILE="${UNRAID_MCP_SWITCHES_FILE:-/boot/config/plugins/${PLUGIN_NAME}/host-helper.cfg}"
+SWITCHES_FILE="/boot/config/plugins/${PLUGIN_NAME}/host-helper.cfg"
 PID_FILE="/var/run/${PLUGIN_NAME}-helper.pid"
 LOG_DIR="/var/log/${PLUGIN_NAME}"
 LOG_FILE="${LOG_DIR}/host-helper.log"
@@ -66,6 +66,8 @@ start() {
         log "FATAL: ${error}"
         return 1
     fi
+    # After a boot this runs before the MCP server has made the folder.
+    mkdir -p "${LOG_DIR}"
     if [ -f "${LOG_FILE}" ] && [ "$(stat -c%s "${LOG_FILE}" 2>/dev/null || echo 0)" -ge "${LOG_MAX_BYTES}" ]; then
         mv -f "${LOG_FILE}" "${LOG_FILE}.1"
     fi

@@ -162,12 +162,15 @@ test_state_folder() {
     printf db >"${appdata}/auth.db"
     printf key >"${appdata}/auth-jwt.pem"
     ln -s "${outside}" "${appdata}/.env"
+    mkdir -m 700 "${appdata}/bin"
     unraid_mcp_prepare_state "${appdata}" "${me}" "${group}"
     # Copied, so an older release still finds them, and never through a link.
     test "$(cat "${appdata}/state/auth.db")" = db
     test "$(cat "${appdata}/auth.db")" = db
     test ! -e "${appdata}/state/.env"
     test "$(stat -c %a "${appdata}/state")" = 700
+    # A binary self-updated under an older release stays usable.
+    test "$(stat -c %a "${appdata}/bin")" = 711
     # A later start keeps what the server has written since.
     printf newer >"${appdata}/state/auth.db"
     unraid_mcp_prepare_state "${appdata}" "${me}" "${group}"

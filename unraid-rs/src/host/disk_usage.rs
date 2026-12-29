@@ -609,21 +609,20 @@ impl Job {
         }
         let totals = &outcome.totals;
         for (count, what) in [
-            (totals.unreadable, "files or folders couldn't be read"),
+            (totals.unreadable, "Files or folders that couldn't be read"),
             (
                 totals.other_mounts,
-                "folders have another file system mounted on them and were left alone",
+                "Folders left alone because another file system is mounted on them",
             ),
-            (totals.too_deep, "folders are nested too deeply to follow"),
+            (totals.too_deep, "Folders nested too deeply to follow"),
         ] {
             if count > 0 {
-                gaps.push(format!("{count} {what}."));
+                gaps.push(format!("{what}: {count}."));
             }
         }
         if totals.unnamed > 0 {
             gaps.push(format!(
-                "{} folders were counted in the folder above them, because there were too many \
-                 to list.",
+                "Folders counted in the one above them, because there were too many to list: {}.",
                 totals.unnamed
             ));
         }

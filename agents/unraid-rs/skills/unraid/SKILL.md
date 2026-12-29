@@ -248,6 +248,25 @@ The path must be exact (e.g., `/var/log/syslog`).
 
 ---
 
+## Host helper actions: disk usage
+
+`disk_usage`, `disk_usage_result` and `disk_usage_cancel` need the `unraid:host` scope
+and a helper on the Unraid box that its owner switches on. If they are missing from
+the tool list, `status` says what would turn them on. Pass that on, and don't look for
+another way to do it.
+
+- For "what's using the space", start `disk_usage` and collect `disk_usage_result`.
+  It's a background job, so tell the user its state and don't start a second scan.
+- Don't use the `used` figure from `shares` for this. It can be the whole volume's figure.
+- Sleeping disks are skipped, because a scan wakes them. Say which were skipped, so a
+  total doesn't look complete when it isn't. Send `wake_disks: true` only when the user
+  asks for those disks.
+- `not_counted` lists everything else a total leaves out. Folder names can be private,
+  so show what was asked for.
+- `stuck_files` never move by themselves. Don't suggest that running the mover fixes it.
+
+---
+
 ## Workflow patterns
 
 ### Check server health at a glance

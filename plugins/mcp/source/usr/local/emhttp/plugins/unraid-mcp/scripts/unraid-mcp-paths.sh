@@ -68,7 +68,8 @@ unraid_mcp_prepare_persistent_paths() {
 # shellcheck disable=SC2034 # read by the scripts that source this file
 UNRAID_MCP_SERVER_UID=40010
 UNRAID_MCP_SERVER_GID=40010
-UNRAID_MCP_RUNTIME_DIR="${UNRAID_MCP_RUNTIME_DIR:-/var/run/unraid-mcp}"
+# The helper has this path built in, so it isn't a setting.
+UNRAID_MCP_RUNTIME_DIR="/var/run/unraid-mcp"
 
 # The folder the server may write to. Its parent stays root's, because the binary
 # that root starts lives beside it, in bin.
@@ -90,6 +91,11 @@ unraid_mcp_prepare_state() {
             cp -p "${appdata_dir}/${name}" "${fresh}/${name}" || return 1
         done
         mv -T "${fresh}" "${state}" || return 1
+    fi
+    # Earlier releases closed the folder of a self-updated binary to everyone but
+    # root, and the server's user has to be able to run it.
+    if [ -d "${appdata_dir}/bin" ] && [ ! -L "${appdata_dir}/bin" ]; then
+        chmod 711 "${appdata_dir}/bin"
     fi
     # Tools that reset permissions on appdata take these files away from the
     # server. Files with a second name are left alone, because giving one of
