@@ -83,8 +83,10 @@ fn parse_permissions(v: &Value) -> Result<Option<Vec<crate::gql_typed::AddPermis
     Ok(Some(out))
 }
 
-/// Add the API key, marked so that debug output of the request hides it.
-pub(crate) fn with_api_key(request: RequestBuilder, api_key: &str) -> RequestBuilder {
+/// A GraphQL request to one server. The API key is marked as sensitive, so debug
+/// output of the request hides it.
+pub(crate) fn graphql_post(client: &Client, url: &str, api_key: &str) -> RequestBuilder {
+    let request = client.post(url).header("Content-Type", "application/json");
     match HeaderValue::from_str(api_key) {
         Ok(mut value) => {
             value.set_sensitive(true);
@@ -199,8 +201,7 @@ impl UnraidClient {
             tracing::info_span!("graphql.query", server = self.server.name(), url = %self.url);
         let _guard = span.enter();
 
-        let resp = match with_api_key(self.client.post(&self.url), &self.api_key)
-            .header("Content-Type", "application/json")
+        let resp = match graphql_post(&self.client, &self.url, &self.api_key)
             .json(&body)
             .timeout(self.timeout)
             .send()
@@ -1865,5 +1866,23 @@ mod ca_bundle_tests {
             "unexpected error: {msg}"
         );
         std::fs::remove_file(&path).ok();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_output_of_a_request_hides_the_key() {
+        let request = graphql_post(
+            &Client::new(),
+            "http://tower.test/graphql",
+            "not-a-real-key",
+        )
+        .build()
+        .unwrap();
+        assert_eq!(request.headers()["x-api-key"], "not-a-real-key");
+        assert!(!format!("{request:?}").contains("not-a-real-key"));
     }
 }
