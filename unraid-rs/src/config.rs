@@ -1,20 +1,36 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroU64;
 
-use crate::host::client::HelperConfig;
 use serde::{Deserialize, Serialize};
+
+use crate::{
+    host::client::HelperConfig,
+    servers::{ServerIdentity, validate_servers},
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    /// Server that reads use when the caller names none (UNRAID_DEFAULT_SERVER).
+    /// Without it that is the server in `[unraid]`. Changes never use it.
+    pub default_server: Option<String>,
     pub mcp: McpConfig,
+    /// The first Unraid server, and for most installs the only one.
     pub unraid: UnraidConfig,
+    /// More Unraid servers by name (UNRAID_SERVERS, UNRAID_SERVER_<NAME>_API_*).
+    pub servers: BTreeMap<String, UnraidConfig>,
 }
 
-/// Unraid GraphQL API connection config
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// How to reach one Unraid server's GraphQL API.
+///
+/// `[unraid]` and every `[servers.<name>]` take the same settings. The variables
+/// below are for `[unraid]`; `shart` uses UNRAID_SERVER_SHART_API_URL and so on.
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UnraidConfig {
+    /// Name for the server in `[unraid]` (UNRAID_API_NAME). Only needed once
+    /// `[servers]` holds others. A `[servers.<name>]` table must not set it.
+    pub name: Option<String>,
     /// Full GraphQL endpoint URL (UNRAID_API_URL)
     pub api_url: String,
     /// API key for the `x-api-key` header (UNRAID_API_KEY)
@@ -35,13 +51,33 @@ pub struct UnraidConfig {
     /// a slow mutation returns our own "may still be running" error instead of
     /// the client's generic one. Raise both together to wait out image pulls.
     pub timeout_secs: NonZeroU64,
-    /// The host helper on the same box (UNRAID_HELPER_SOCKET).
+    /// The helper on the box this program runs on (UNRAID_HELPER_SOCKET). Only
+    /// `[unraid]` takes it, whichever server that box is.
     pub helper: HelperConfig,
+}
+
+impl std::fmt::Debug for UnraidConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let key = if self.api_key.is_empty() {
+            "(not set)"
+        } else {
+            "(hidden)"
+        };
+        f.debug_struct("UnraidConfig")
+            .field("name", &self.name)
+            .field("api_url", &self.api_url)
+            .field("api_key", &key)
+            .field("skip_tls_verify", &self.skip_tls_verify)
+            .field("ca_bundle", &self.ca_bundle)
+            .field("timeout_secs", &self.timeout_secs)
+            .finish()
+    }
 }
 
 impl Default for UnraidConfig {
     fn default() -> Self {
         Self {
+            name: None,
             api_url: String::new(),
             api_key: String::new(),
             skip_tls_verify: false,
@@ -217,13 +253,35 @@ pub fn load_dotenv() {
         Ok(_) => {
             if let Err(error) = load_dotenv_file(&env_path) {
                 eprintln!(
-                    "error: failed to parse .env at {}: {error}",
-                    env_path.display()
+                    "error: failed to parse .env at {}: {}",
+                    env_path.display(),
+                    dotenv_problem(&error)
                 );
                 std::process::exit(1);
             }
         }
         Err(_) => {}
+    }
+}
+
+/// Say what is wrong with a `.env` file. The usual error quotes the whole line,
+/// which can be a key, so this one gives at most the variable's name.
+fn dotenv_problem(error: &dotenvy::Error) -> String {
+    match error {
+        dotenvy::Error::LineParse(line, _) => {
+            let name = line.split_once('=').map(|(name, _)| name.trim());
+            let is_name = |name: &&str| {
+                !name.is_empty()
+                    && name.bytes().all(|byte| {
+                        byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_'
+                    })
+            };
+            match name.filter(is_name) {
+                Some(name) => format!("the value of {name} is not valid. Put it in single quotes."),
+                None => "a line is not in the form NAME=value".to_owned(),
+            }
+        }
+        other => other.to_string(),
     }
 }
 
@@ -335,8 +393,7 @@ impl Config {
 
         match std::fs::read_to_string("config.toml") {
             Ok(contents) => {
-                config = toml::from_str(&contents)
-                    .map_err(|e| anyhow::anyhow!("Failed to parse config.toml: {e}"))?;
+                config = parse_config_toml(&contents)?;
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(anyhow::anyhow!("Failed to read config.toml: {e}")),
@@ -414,20 +471,18 @@ impl Config {
             };
         }
 
-        // Unraid API
-        env_str("UNRAID_API_URL", &mut config.unraid.api_url);
-        env_str("UNRAID_API_KEY", &mut config.unraid.api_key);
-        env_bool(
-            "UNRAID_API_SKIP_TLS_VERIFY",
-            &mut config.unraid.skip_tls_verify,
-        )?;
-        env_opt_str("UNRAID_API_CA_BUNDLE", &mut config.unraid.ca_bundle);
-        env_parse("UNRAID_API_TIMEOUT_SECS", &mut config.unraid.timeout_secs)?;
+        // Unraid API, first server and then the named ones
+        env_opt_str("UNRAID_API_NAME", &mut config.unraid.name);
+        env_api(&ServerIdentity::first(None), &mut config.unraid)?;
+        env_opt_str("UNRAID_DEFAULT_SERVER", &mut config.default_server);
+        config.default_server.take_if(|name| name.is_empty());
+        env_servers(&mut config.servers)?;
         if let Some(socket) = std::env::var_os("UNRAID_HELPER_SOCKET")
             && !socket.is_empty()
         {
             config.unraid.helper.socket = Some(socket.into());
         }
+        validate_servers(&config)?;
 
         // Honour UNRAID_RMCP_DISABLE_HTTP_AUTH from the existing .env
         if std::env::var("UNRAID_RMCP_DISABLE_HTTP_AUTH")
@@ -449,7 +504,106 @@ impl Config {
     }
 }
 
+/// Parse `config.toml`. The usual error quotes the line it stopped at or the value
+/// it didn't expect, and either can be a key, so this one only says where it is and
+/// what belongs there.
+fn parse_config_toml(contents: &str) -> anyhow::Result<Config> {
+    toml::from_str(contents).map_err(|error| {
+        let line = error
+            .span()
+            .map(|span| {
+                let before = &contents.as_bytes()[..span.start.min(contents.len())];
+                let line = before.iter().filter(|byte| **byte == b'\n').count() + 1;
+                format!(" at line {line}")
+            })
+            .unwrap_or_default();
+        let problem = match error.message() {
+            quoted
+                if quoted.starts_with("invalid type:") || quoted.starts_with("invalid value:") =>
+            {
+                let expected = quoted.rsplit_once(", expected ").map(|(_, rest)| rest);
+                format!(
+                    "wrong kind of value, expected {}",
+                    expected.unwrap_or("another")
+                )
+            }
+            other => other.to_owned(),
+        };
+        anyhow::anyhow!("Failed to parse config.toml{line}: {problem}")
+    })
+}
+
 // ── env helpers ───────────────────────────────────────────────────────────────
+
+fn env_api(server: &ServerIdentity, api: &mut UnraidConfig) -> anyhow::Result<()> {
+    env_str(&server.variable("URL"), &mut api.api_url);
+    env_str(&server.variable("KEY"), &mut api.api_key);
+    env_bool(
+        &server.variable("SKIP_TLS_VERIFY"),
+        &mut api.skip_tls_verify,
+    )?;
+    env_opt_str(&server.variable("CA_BUNDLE"), &mut api.ca_bundle);
+    env_parse(&server.variable("TIMEOUT_SECS"), &mut api.timeout_secs)
+}
+
+/// Env settings for the named servers.
+///
+/// `UNRAID_SERVERS` adds names to the ones `config.toml` has tables for, so neither
+/// can make a server disappear unnoticed. A server's own variables replace the
+/// single values in its table.
+fn env_servers(servers: &mut BTreeMap<String, UnraidConfig>) -> anyhow::Result<()> {
+    let listed = std::env::var("UNRAID_SERVERS").unwrap_or_default();
+    let names: Vec<&str> = listed
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect();
+    if names.is_empty() && !listed.is_empty() {
+        anyhow::bail!("UNRAID_SERVERS is set but names no server");
+    }
+    for (index, name) in names.iter().enumerate() {
+        if names[..index].contains(name) {
+            anyhow::bail!("UNRAID_SERVERS names {name:?} twice");
+        }
+        servers.entry((*name).to_owned()).or_default();
+    }
+    for (name, api) in servers.iter_mut() {
+        env_api(&ServerIdentity::additional(name), api)?;
+    }
+    refuse_unlisted_server_variables(servers)
+}
+
+/// An address or key for a server that isn't listed means the list is wrong. With
+/// that server missing, a change that names none could run on the one that is left.
+fn refuse_unlisted_server_variables(
+    servers: &BTreeMap<String, UnraidConfig>,
+) -> anyhow::Result<()> {
+    let known: Vec<String> = servers
+        .keys()
+        .map(|name| ServerIdentity::additional(name).variable(""))
+        .collect();
+    let mut unlisted: Vec<String> = std::env::vars_os()
+        .filter(|(_, value)| !value.is_empty())
+        .filter_map(|(key, _)| key.into_string().ok())
+        .filter(|key| {
+            key.starts_with("UNRAID_SERVER_")
+                && (key.ends_with("_API_URL") || key.ends_with("_API_KEY"))
+                && !known.iter().any(|prefix| key.starts_with(prefix))
+        })
+        .collect();
+    if unlisted.is_empty() {
+        return Ok(());
+    }
+    unlisted.sort();
+    anyhow::bail!(
+        "{} set for a server that isn't configured. Add its name to UNRAID_SERVERS, or remove {}.",
+        match unlisted.as_slice() {
+            [one] => format!("{one} is"),
+            many => format!("{} are", many.join(", ")),
+        },
+        if unlisted.len() == 1 { "it" } else { "them" }
+    )
+}
 
 fn env_str(key: &str, target: &mut String) {
     if let Ok(v) = std::env::var(key)

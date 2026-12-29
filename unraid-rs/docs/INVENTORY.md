@@ -87,6 +87,7 @@ before interpreting these counters as activity or throughput.
 
 | Action | Description |
 |--------|-------------|
+| `servers_configured` | The Unraid servers this install manages and which ones answer (requires `unraid:read`; CLI: `servers-configured`) |
 | `status` | Server observability: version, PID, uptime, request counters (requires `unraid:read`; MCP-only) |
 | `help` | Markdown reference for actions enabled by server policy (no auth scope required) |
 
@@ -181,6 +182,10 @@ Server/transport commands:
 | `UNRAID_API_KEY` | **yes** | — | API key sent as `x-api-key` header |
 | `UNRAID_API_SKIP_TLS_VERIFY` | no | `false` | Skip TLS certificate verification |
 | `UNRAID_API_TIMEOUT_SECS` | no | `30` | Seconds to wait for one Unraid API response |
+| `UNRAID_API_NAME` | with `UNRAID_SERVERS` | — | Name of that server |
+| `UNRAID_SERVERS` | no | — | Comma-separated names of more servers |
+| `UNRAID_SERVER_<NAME>_API_URL`, `_API_KEY` | per named server | — | Its endpoint and key; `_API_SKIP_TLS_VERIFY`, `_API_CA_BUNDLE` and `_API_TIMEOUT_SECS` also work |
+| `UNRAID_DEFAULT_SERVER` | no | first server | Server that reads use when none is named; never used for changes |
 | `UNRAID_HOME` | no | `/data` in containers, `~/.unraid` locally | Exact data directory for `.env`, auth DB, and JWT key |
 | `UNRAID_RMCP_HOST` | no | `0.0.0.0` | Bind host for the MCP HTTP server |
 | `UNRAID_RMCP_PORT` | no | `40010` | Bind port |

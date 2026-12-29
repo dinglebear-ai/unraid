@@ -17,16 +17,22 @@ use tempfile::TempDir;
 use tokio::net::UnixListener;
 use tower::util::ServiceExt;
 use unraid_rmcp::{
-    config::McpProjectionMode,
+    config::{Config, McpProjectionMode, UnraidConfig},
     host::{
         client::{HelperConfig, HostClient},
         protocol::{
-            HostRequest, MAX_REQUEST_BYTES, Reply, RequestEnvelope, read_message, write_message,
+            ErrorCode, HostError, HostRequest, MAX_REQUEST_BYTES, Reply, RequestEnvelope,
+            read_message, write_message,
         },
     },
     mcp::{AppState, router},
+    servers::UnraidServers,
     testing,
 };
+use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+
+/// The GUID of the box the stand-in helper runs on.
+const HERE: &str = "4242-HERE";
 
 type Seen = Arc<Mutex<Vec<(String, HostRequest)>>>;
 
@@ -40,30 +46,66 @@ fn stand_in(socket: &Path, disk_usage: bool) -> Seen {
             let envelope: RequestEnvelope =
                 read_message(&mut stream, MAX_REQUEST_BYTES).await.unwrap();
             let reply = if envelope.request == (HostRequest::Hello {}) {
-                json!({"helper_version": "9.9.9", "features": {"disk_usage": disk_usage}})
-            } else {
+                Reply::Ok(
+                    json!({"helper_version": "9.9.9", "features": {"disk_usage": disk_usage}}),
+                )
+            } else if envelope.boxes.iter().any(|guid| guid == HERE) {
                 record
                     .lock()
                     .unwrap()
                     .push((envelope.caller, envelope.request));
-                json!({"answered": true})
+                Reply::Ok(json!({"answered": true}))
+            } else {
+                Reply::Error(HostError::new(ErrorCode::OtherBox, "another box"))
             };
-            write_message(&mut stream, &Reply::Ok(reply)).await.unwrap();
+            write_message(&mut stream, &reply).await.unwrap();
         }
     });
     seen
 }
 
-fn connect(mut state: AppState, socket: &Path, allowed: bool) -> AppState {
-    let config = HelperConfig {
+/// An Unraid API that says which box it is and nothing else. Its own test keeps
+/// it running.
+async fn unraid(guid: &str) -> MockServer {
+    let server = MockServer::start().await;
+    let vars = json!({"data": {"vars": {"flashGuid": guid, "regGuid": null}}});
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(vars))
+        .mount(&server)
+        .await;
+    server
+}
+
+fn api(server: &MockServer, name: Option<&str>) -> UnraidConfig {
+    UnraidConfig {
+        name: name.map(str::to_owned),
+        api_url: format!("{}/graphql", server.uri()),
+        api_key: "key".into(),
+        ..UnraidConfig::default()
+    }
+}
+
+/// Swap the state's servers for the ones in `config`, with the helper at `socket`.
+fn connect(mut state: AppState, socket: &Path, allowed: bool, config: &Config) -> AppState {
+    let helper = HelperConfig {
         socket: Some(socket.to_owned()),
     };
     let me = rustix::process::geteuid().as_raw();
-    state.service = state
-        .service
-        .with_host(HostClient::new(&config, allowed).trusting_uid(me));
+    state.servers = UnraidServers::new(config)
+        .unwrap()
+        .with_host(&HostClient::new(&helper, allowed).trusting_uid(me));
     state.config.allow_host_actions = allowed;
     state
+}
+
+/// One server, which is the helper's own box.
+async fn here() -> (MockServer, Config) {
+    let server = unraid(HERE).await;
+    let config = Config {
+        unraid: api(&server, None),
+        ..Config::default()
+    };
+    (server, config)
 }
 
 async fn post(state: &AppState, method: &str, params: Value, token: Option<&str>) -> Value {
@@ -135,10 +177,11 @@ const ACTIONS: [&str; 3] = ["disk_usage", "disk_usage_result", "disk_usage_cance
 #[tokio::test]
 async fn the_bearer_token_gains_nothing_until_the_owner_allows_it() {
     let dir = TempDir::new().unwrap();
+    let (_unraid, config) = here().await;
     let socket = dir.path().join("h.sock");
     let seen = stand_in(&socket, true);
 
-    let state = connect(testing::bearer_state("t"), &socket, false);
+    let state = connect(testing::bearer_state("t"), &socket, false, &config);
     assert!(!listed(&state, Some("t")).await);
     for action in ACTIONS {
         let reply = call(&state, json!({ "action": action }), Some("t")).await;
@@ -149,7 +192,7 @@ async fn the_bearer_token_gains_nothing_until_the_owner_allows_it() {
     assert_eq!(status["unavailable_actions"], json!(ACTIONS));
     assert!(seen.lock().unwrap().is_empty());
 
-    let state = connect(testing::bearer_state("t"), &socket, true);
+    let state = connect(testing::bearer_state("t"), &socket, true, &config);
     assert!(listed(&state, Some("t")).await);
     let reply = call(
         &state,
@@ -180,10 +223,11 @@ async fn the_bearer_token_gains_nothing_until_the_owner_allows_it() {
 #[tokio::test]
 async fn only_the_host_scope_opens_the_helper_to_oauth_clients() {
     let dir = TempDir::new().unwrap();
+    let (_unraid, config) = here().await;
     let socket = dir.path().join("h.sock");
     let seen = stand_in(&socket, true);
     let (state, auth) = testing::oauth_state_with_auth_state(dir.path()).await;
-    let allowed = connect(state.clone(), &socket, true);
+    let allowed = connect(state.clone(), &socket, true, &config);
     for scope in [
         "",
         "unraid:read",
@@ -203,7 +247,7 @@ async fn only_the_host_scope_opens_the_helper_to_oauth_clients() {
 
     // A token issued while it was allowed stops working when it no longer is.
     let host = oauth_token(&auth, "unraid:host");
-    let refused = connect(state, &socket, false);
+    let refused = connect(state, &socket, false, &config);
     let reply = call(&refused, json!({"action": "disk_usage"}), Some(&host)).await;
     assert_eq!(reply["result"]["isError"], true, "{reply}");
     assert!(!listed(&refused, Some(&host)).await);
@@ -225,9 +269,10 @@ async fn only_the_host_scope_opens_the_helper_to_oauth_clients() {
 #[tokio::test]
 async fn a_server_without_sign_in_never_reaches_the_helper() {
     let dir = TempDir::new().unwrap();
+    let (_unraid, config) = here().await;
     let socket = dir.path().join("h.sock");
     let seen = stand_in(&socket, true);
-    let state = connect(testing::loopback_state(), &socket, true);
+    let state = connect(testing::loopback_state(), &socket, true, &config);
     assert!(!listed(&state, None).await);
     for action in ACTIONS {
         let reply = call(&state, json!({ "action": action }), None).await;
@@ -240,6 +285,7 @@ async fn a_server_without_sign_in_never_reaches_the_helper() {
 #[tokio::test]
 async fn a_missing_or_switched_off_helper_hides_its_actions_and_nothing_else() {
     let dir = TempDir::new().unwrap();
+    let (_unraid, config) = here().await;
     let off = dir.path().join("off.sock");
     stand_in(&off, false);
     for (socket, expected) in [
@@ -251,11 +297,11 @@ async fn a_missing_or_switched_off_helper_hides_its_actions_and_nothing_else() {
             McpProjectionMode::Atomic,
             McpProjectionMode::Both,
         ] {
-            let mut state = connect(testing::bearer_state("t"), &socket, true);
+            let mut state = connect(testing::bearer_state("t"), &socket, true, &config);
             state.config.projection = projection;
             assert!(!listed(&state, Some("t")).await);
         }
-        let state = connect(testing::bearer_state("t"), &socket, true);
+        let state = connect(testing::bearer_state("t"), &socket, true, &config);
         let status = helper_status(&state, Some("t")).await;
         assert_eq!(status["state"], expected);
         assert_eq!(status["unavailable_actions"], json!(ACTIONS));
@@ -278,9 +324,10 @@ async fn a_missing_or_switched_off_helper_hides_its_actions_and_nothing_else() {
 #[tokio::test]
 async fn mistyped_and_unknown_arguments_never_reach_the_helper() {
     let dir = TempDir::new().unwrap();
+    let (_unraid, config) = here().await;
     let socket = dir.path().join("h.sock");
     let seen = stand_in(&socket, true);
-    let state = connect(testing::bearer_state("t"), &socket, true);
+    let state = connect(testing::bearer_state("t"), &socket, true, &config);
     for arguments in [
         json!({"action": "disk_usage", "shares": "appdata"}),
         json!({"action": "disk_usage", "share": "appdata"}),
@@ -291,6 +338,58 @@ async fn mistyped_and_unknown_arguments_never_reach_the_helper() {
     ] {
         let reply = call(&state, arguments.clone(), Some("t")).await;
         assert!(reply["error"].is_object(), "{arguments}: {reply}");
+    }
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_call_for_another_box_is_refused_whichever_server_it_names() {
+    let dir = TempDir::new().unwrap();
+    let socket = dir.path().join("h.sock");
+    let seen = stand_in(&socket, true);
+    let (tower, backup) = (unraid(HERE).await, unraid("4242-ELSEWHERE").await);
+    // The helper's box is the first server, then the second one.
+    for (first, second, first_is_here) in [(&tower, &backup, true), (&backup, &tower, false)] {
+        let mut config = Config {
+            unraid: api(first, Some("one")),
+            ..Config::default()
+        };
+        config.servers.insert("two".into(), api(second, None));
+        let state = connect(testing::bearer_state("t"), &socket, true, &config);
+        for action in ACTIONS {
+            for (server, is_here) in [
+                (json!("one"), first_is_here),
+                (json!("two"), !first_is_here),
+                // Without a name it goes to the first server, not to the helper's.
+                (Value::Null, first_is_here),
+            ] {
+                let arguments = json!({"action": action, "server": server});
+                let reply = call(&state, arguments, Some("t")).await["result"].clone();
+                let text = reply["content"][0]["text"].as_str().unwrap();
+                assert_eq!(reply["isError"], !is_here, "{action} {server}: {text}");
+                assert_eq!(text.contains("answered"), is_here, "{text}");
+                assert_eq!(text.contains("another box"), !is_here, "{text}");
+            }
+        }
+    }
+    assert_eq!(seen.lock().unwrap().len(), 2 * 3 + 3);
+}
+
+#[tokio::test]
+async fn an_unraid_that_does_not_say_which_box_it_is_gets_no_answer() {
+    let dir = TempDir::new().unwrap();
+    let socket = dir.path().join("h.sock");
+    let seen = stand_in(&socket, true);
+    let silent = unraid("").await;
+    let gone = MockServer::builder().start().await;
+    for server in [&silent, &gone] {
+        let config = Config {
+            unraid: api(server, None),
+            ..Config::default()
+        };
+        let state = connect(testing::bearer_state("t"), &socket, true, &config);
+        let reply = call(&state, json!({"action": "disk_usage"}), Some("t")).await;
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
     }
     assert!(seen.lock().unwrap().is_empty());
 }

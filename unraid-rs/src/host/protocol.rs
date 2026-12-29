@@ -25,6 +25,9 @@ pub struct RequestEnvelope {
     /// Who asked, as the MCP server authenticated them. For the log only: the
     /// helper can't check it and grants nothing because of it.
     pub caller: String,
+    /// The box this is for, by the GUIDs its Unraid API reports. The helper does
+    /// nothing for another box. A greeting leaves it empty.
+    pub boxes: Vec<String>,
     pub request: HostRequest,
 }
 
@@ -110,6 +113,8 @@ pub enum ErrorCode {
     NotFound,
     /// Unraid isn't in a state where this can run, such as a stopped array.
     Unavailable,
+    /// The request is meant for another Unraid box.
+    OtherBox,
     /// The two sides speak different versions.
     Version,
     Internal,

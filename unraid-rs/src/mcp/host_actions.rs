@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::host::{
     client::HostClient,
-    protocol::{ErrorCode, Features, HostRequest},
+    protocol::{ErrorCode, Features, HostError, HostRequest},
 };
 
 use super::{AppState, tool_filter::enabled_action_names, tools::ToolError};
@@ -57,8 +57,8 @@ pub(super) fn state_for(state: &AppState, auth: Option<&AuthContext>) -> AppStat
     if let Some(auth) = auth
         && auth.scopes.iter().any(|scope| scope == HOST_SCOPE)
     {
-        let bound = state.service.host().for_caller(&auth.sub);
-        state.service = state.service.with_host(bound);
+        let bound = state.servers.host().for_caller(&auth.sub);
+        state.servers = state.servers.with_host(&bound);
     }
     state
 }
@@ -67,7 +67,7 @@ pub(super) fn state_for(state: &AppState, auth: Option<&AuthContext>) -> AppStat
 pub(super) async fn usable_action_names(state: &AppState) -> Vec<&'static str> {
     let mut names = enabled_action_names(&state.config.tools);
     if names.iter().any(|name| is_host_action(name)) {
-        let off = switched_off(state.service.host()).await;
+        let off = switched_off(state.servers.host()).await;
         names.retain(|name| !off.contains(name));
     }
     names
@@ -96,13 +96,9 @@ pub(super) async fn status(host: &HostClient) -> Value {
     availability.status(&off_with(&availability.features()))
 }
 
-/// Turn the action's arguments into a request and send it. Unknown and mistyped
-/// arguments are refused, so a filter with a typo can't widen a scan.
-pub(super) async fn run(
-    host: &HostClient,
-    action: &str,
-    arguments: &Value,
-) -> Result<Value, ToolError> {
+/// Turn the action's arguments into a request. Unknown and mistyped arguments are
+/// refused, so a filter with a typo can't widen a scan.
+pub(super) fn parse(action: &str, arguments: &Value) -> Result<HostRequest, ToolError> {
     let operation = HOST_ACTIONS
         .iter()
         .find(|host| host.name == action)
@@ -116,19 +112,18 @@ pub(super) async fn run(
     // Many clients send null for an argument they leave out.
     fields.retain(|_, value| !value.is_null());
     fields.insert("op".to_owned(), json!(operation));
-    let request = HostRequest::deserialize(Value::Object(fields))
-        .map_err(|error| ToolError::InvalidParams(format!("{action}: {error}")))?;
-    host.request(request)
-        .await
-        .map_err(|error| match error.code {
-            ErrorCode::InvalidRequest | ErrorCode::NotFound => {
-                ToolError::InvalidParams(error.message)
-            }
-            _ => ToolError::Host(format!(
-                "ERROR: {action} didn't run\nReason: {}",
-                error.message
-            )),
-        })
+    HostRequest::deserialize(Value::Object(fields))
+        .map_err(|error| ToolError::InvalidParams(format!("{action}: {error}")))
+}
+
+pub(super) fn failed(action: &str, error: HostError) -> ToolError {
+    match error.code {
+        ErrorCode::InvalidRequest | ErrorCode::NotFound => ToolError::InvalidParams(error.message),
+        _ => ToolError::Host(format!(
+            "ERROR: {action} didn't run\nReason: {}",
+            error.message
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -154,8 +149,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn every_advertised_parameter_is_one_the_helper_takes() {
+    #[test]
+    fn every_advertised_parameter_is_one_the_helper_takes() {
         let sample = |parameter: &str| match parameter {
             "shares" | "disks" => json!(["x"]),
             "wake_disks" | "dry_run" => json!(true),
@@ -171,9 +166,7 @@ mod tests {
             for parameter in parameters {
                 arguments[*parameter] = sample(parameter);
             }
-            // The arguments are fine, and there is no helper to send them to.
-            let error = run(&HostClient::default(), action, &arguments).await;
-            assert!(matches!(error, Err(ToolError::Host(_))), "{error:?}");
+            assert!(parse(action, &arguments).is_ok(), "{action}");
             for (field, value) in [
                 ("path", json!("/etc")),
                 ("op", json!("hello")),
@@ -181,7 +174,7 @@ mod tests {
             ] {
                 let mut arguments = arguments.clone();
                 arguments[field] = value;
-                let error = run(&HostClient::default(), action, &arguments).await;
+                let error = parse(action, &arguments);
                 assert!(matches!(error, Err(ToolError::InvalidParams(_))), "{field}");
             }
         }

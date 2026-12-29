@@ -30,7 +30,7 @@ use super::{
         ErrorCode, Hello, HostError, HostRequest, MAX_REQUEST_BYTES, PROTOCOL_VERSION, Reply,
         RequestEnvelope, read_message, write_message,
     },
-    storage::Locations,
+    storage::{Locations, ensure_this_box},
     switches,
 };
 
@@ -124,6 +124,10 @@ impl Helper {
                 "This is switched off on the Unraid box. Its owner can turn it on in \
                  Settings > Unraid MCP, under Host helper.",
             ));
+        }
+        if let Err(error) = ensure_this_box(&self.locations, &envelope.boxes) {
+            tracing::warn!(?caller, request = %shown, "refused: {}", error.message);
+            return Err(error);
         }
         tracing::info!(?caller, request = %shown, "request");
         self.run(request)
@@ -307,6 +311,8 @@ mod tests {
         let file = dir.join("host-helper.cfg");
         fs::write(&file, switches).unwrap();
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::create_dir(dir.join("state")).unwrap();
+        set_guids(dir, "4242-AAAA", "4242-AAAA");
         Arc::new(Helper {
             switches: file,
             locations: Locations {
@@ -318,6 +324,11 @@ mod tests {
         })
     }
 
+    fn set_guids(dir: &Path, flash: &str, registered: &str) {
+        let vars = format!("flashGUID=\"{flash}\"\nregGUID=\"{registered}\"\n");
+        fs::write(dir.join("state/var.ini"), vars).unwrap();
+    }
+
     fn code(reply: Reply) -> ErrorCode {
         match reply {
             Reply::Error(error) => error.code,
@@ -326,7 +337,12 @@ mod tests {
     }
 
     fn request(request: Value) -> Value {
-        json!({"version": PROTOCOL_VERSION, "caller": "test", "request": request})
+        json!({
+            "version": PROTOCOL_VERSION,
+            "caller": "test",
+            "boxes": ["4242-AAAA"],
+            "request": request,
+        })
     }
 
     #[test]
@@ -351,16 +367,43 @@ mod tests {
     }
 
     #[test]
+    fn a_request_for_another_box_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let helper = helper(dir.path(), "HELPER=\"enabled\"\nDISK_USAGE=\"enabled\"\n");
+        let ask = |op: &str, boxes: Value| {
+            let mut request = request(json!({ "op": op }));
+            request["boxes"] = boxes;
+            code(helper.answer(request))
+        };
+        for op in ["disk_usage_start", "disk_usage_result", "disk_usage_cancel"] {
+            for boxes in [json!([]), json!([""]), json!(["4242-BBBB", "4242-AAA"])] {
+                assert_eq!(ask(op, boxes.clone()), ErrorCode::OtherBox, "{op} {boxes}");
+            }
+        }
+        // Let in, and stopped by there being no scan to show.
+        let result = "disk_usage_result";
+        assert_eq!(ask(result, json!(["x", "4242-aaaa"])), ErrorCode::NotFound);
+        set_guids(dir.path(), "", "4242-CCCC");
+        assert_eq!(ask(result, json!(["4242-CCCC"])), ErrorCode::NotFound);
+        // A box that doesn't know its own GUID matches nothing, not everything.
+        set_guids(dir.path(), "", "");
+        assert_eq!(ask(result, json!([""])), ErrorCode::OtherBox);
+        fs::remove_file(dir.path().join("state/var.ini")).unwrap();
+        assert_eq!(ask(result, json!(["4242-AAAA"])), ErrorCode::Unavailable);
+    }
+
+    #[test]
     fn malformed_and_other_version_requests_are_refused() {
         let dir = tempfile::tempdir().unwrap();
         let helper = helper(dir.path(), "HELPER=\"enabled\"\nDISK_USAGE=\"enabled\"\n");
         for bad in [
             json!(null),
             json!([]),
-            json!({"caller": "x", "request": {"op": "hello"}}),
-            json!({"version": 1, "request": {"op": "hello"}}),
-            json!({"version": 1, "caller": "x", "request": {"op": "exec"}}),
-            json!({"version": 1, "caller": "x", "request": {"op": "hello"}, "sudo": true}),
+            json!({"caller": "x", "boxes": [], "request": {"op": "hello"}}),
+            json!({"version": 1, "boxes": [], "request": {"op": "hello"}}),
+            json!({"version": 1, "caller": "x", "request": {"op": "hello"}}),
+            json!({"version": 1, "caller": "x", "boxes": [], "request": {"op": "exec"}}),
+            json!({"version": 1, "caller": "x", "boxes": [], "request": {"op": "hello"}, "sudo": true}),
         ] {
             assert_eq!(
                 code(helper.answer(bad.clone())),
@@ -368,7 +411,8 @@ mod tests {
                 "{bad}"
             );
         }
-        let newer = json!({"version": 2, "caller": "x", "request": {"op": "new"}, "field": 1});
+        let newer =
+            json!({"version": 2, "caller": "x", "boxes": [], "request": {"op": "new"}, "field": 1});
         assert_eq!(code(helper.answer(newer)), ErrorCode::Version);
     }
 

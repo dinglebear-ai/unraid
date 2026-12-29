@@ -67,20 +67,45 @@ pub(super) struct Storage {
     pub parity_running: bool,
 }
 
+fn read_ini(locations: &Locations, file: &str) -> Result<Vec<Section>, HostError> {
+    fs::read(locations.state.join(file))
+        .map(|bytes| parse_ini(&String::from_utf8_lossy(&bytes)))
+        .map_err(|error| {
+            HostError::new(
+                ErrorCode::Unavailable,
+                format!("Couldn't read Unraid's {file}: {error}"),
+            )
+        })
+}
+
+fn find<'a>(sections: &'a [Section], key: &str) -> Option<&'a str> {
+    sections.iter().find_map(|section| section.get(key))
+}
+
+/// Refuse a request that is meant for another Unraid box. The MCP server can
+/// manage several, and only this one's disks are here to answer about.
+pub(super) fn ensure_this_box(locations: &Locations, boxes: &[String]) -> Result<(), HostError> {
+    let vars = read_ini(locations, "var.ini")?;
+    let is_this_box = ["flashGUID", "regGUID"]
+        .iter()
+        .filter_map(|key| find(&vars, key))
+        .filter(|guid| !guid.is_empty())
+        .any(|guid| boxes.iter().any(|other| other.eq_ignore_ascii_case(guid)));
+    if is_this_box {
+        return Ok(());
+    }
+    Err(HostError::new(
+        ErrorCode::OtherBox,
+        "This is about another Unraid box than the one the host helper runs on. It only works for \
+         the box that the Unraid MCP plugin is installed on.",
+    ))
+}
+
 impl Storage {
     pub fn read(locations: &Locations) -> Result<Self, HostError> {
-        let read = |file: &str| {
-            fs::read(locations.state.join(file))
-                .map(|bytes| parse_ini(&String::from_utf8_lossy(&bytes)))
-                .map_err(|error| {
-                    HostError::new(
-                        ErrorCode::Unavailable,
-                        format!("Couldn't read Unraid's {file}: {error}"),
-                    )
-                })
-        };
+        let read = |file: &str| read_ini(locations, file);
         let vars = read("var.ini")?;
-        let var = |key: &str| vars.iter().find_map(|section| section.get(key));
+        let var = |key: &str| find(&vars, key);
         if var("fsState") != Some("Started") {
             return Err(HostError::new(
                 ErrorCode::Unavailable,

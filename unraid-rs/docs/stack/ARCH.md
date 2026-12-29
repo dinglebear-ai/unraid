@@ -74,6 +74,11 @@ switches from a root-only file for each one, and keeps only the capabilities its
 features need. `src/host/client.rs` refuses to send anything until it is bound to a
 caller who signed in with `unraid:host`.
 
+Every request also says which box it is for, by the flash and license GUIDs that the
+chosen server's API reports. The helper refuses one that doesn't match its own, so
+with several servers a call for another box never gets this box's data. A helper
+reached some other way, such as over SSH, gets the same check.
+
 ## Typed wire contract and output
 
 Cynic validates operations against `schema/unraid-schema.graphql`; the shared

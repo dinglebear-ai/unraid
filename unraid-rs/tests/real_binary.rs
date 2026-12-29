@@ -196,3 +196,272 @@ async fn binary_passes_id_argument() {
     assert!(ok, "api-key lookup should exit 0; stdout:\n{stdout}");
     assert!(stdout.contains("apiKey"), "got:\n{stdout}");
 }
+
+// ── several servers ───────────────────────────────────────────────────────────
+
+/// Run the binary in an empty home and folder with only the given variables.
+fn run_clean(dir: &std::path::Path, args: &[&str], env: &[(&str, &str)]) -> (String, String, bool) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_runraid"));
+    cmd.args(args)
+        .current_dir(dir)
+        .env_clear()
+        .env("HOME", dir)
+        .env("UNRAID_HOME", dir);
+    for (key, value) in env {
+        cmd.env(key, value);
+    }
+    let out = cmd.output().expect("spawn runraid");
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+        out.status.success(),
+    )
+}
+
+async fn calls_to(server: &MockServer) -> usize {
+    server.received_requests().await.unwrap().len()
+}
+
+#[tokio::test]
+async fn cli_commands_go_to_the_named_server() {
+    let (tootie, shart) = (mock_server("healthy").await, mock_server("healthy").await);
+    let (tootie_url, shart_url) = (tootie.uri(), shart.uri());
+    let env = [
+        ("UNRAID_API_NAME", "tootie"),
+        ("UNRAID_API_URL", tootie_url.as_str()),
+        ("UNRAID_API_KEY", "tootie-key"),
+        ("UNRAID_SERVERS", "shart"),
+        ("UNRAID_SERVER_SHART_API_URL", shart_url.as_str()),
+        ("UNRAID_SERVER_SHART_API_KEY", "shart-key"),
+    ];
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| run_clean(home.path(), args, &env);
+
+    // A read without a server uses the first one and says so, away from stdout.
+    let (stdout, stderr, ok) = run(&["online", "--json"]);
+    assert!(ok, "{stderr}");
+    assert!(stderr.contains("Server: tootie") && !stdout.contains("tootie"));
+    assert_eq!((calls_to(&tootie).await, calls_to(&shart).await), (1, 0));
+
+    for args in [
+        &["--server", "shart", "docker-restart", "a1b2c3d4e5f6"][..],
+        &["docker-restart", "a1b2c3d4e5f6", "--server=shart"],
+    ] {
+        let (_, stderr, ok) = run(args);
+        assert!(ok, "{stderr}");
+    }
+    assert_eq!((calls_to(&tootie).await, calls_to(&shart).await), (1, 2));
+    for request in shart.received_requests().await.unwrap() {
+        assert_eq!(request.headers["x-api-key"], "shart-key");
+    }
+
+    for args in [
+        &["docker-restart", "a1b2c3d4e5f6"][..],
+        &["parity-check-start"],
+        &["parity-check-start", "--sever", "shart"],
+        &["docker-restart", "a1b2c3d4e5f6", "--server", "tower"],
+        &["docker-restart", "a1b2c3d4e5f6", "--server"],
+        &["docker-restart", "a1b2c3d4e5f6", "--server="],
+        &["--server", "tootie", "vm-stop", "x", "--server", "shart"],
+        &["doctor", "--server", "shart"],
+    ] {
+        let (_, stderr, ok) = run(args);
+        assert!(!ok, "{args:?} must be refused; stderr:\n{stderr}");
+    }
+    assert_eq!((calls_to(&tootie).await, calls_to(&shart).await), (1, 2));
+
+    let (stdout, _, ok) = run(&["servers-configured"]);
+    assert!(ok && stdout.contains("tootie") && stdout.contains("shart"));
+}
+
+#[tokio::test]
+async fn servers_can_come_from_config_toml_with_keys_from_the_environment() {
+    let shart = mock_server("healthy").await;
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(
+        home.path().join("config.toml"),
+        format!(
+            "default_server = \"shart\"\n\
+             [servers.shart]\napi_url = \"{}\"\n\
+             [servers.backup-box]\napi_url = \"http://127.0.0.1:1\"\napi_key = \"b\"\n",
+            shart.uri()
+        ),
+    )
+    .unwrap();
+    let key = ("UNRAID_SERVER_SHART_API_KEY", "shart-key");
+    let (stdout, stderr, ok) = run_clean(home.path(), &["online", "--json"], &[key]);
+    assert!(ok && stdout.contains("online"), "{stderr}");
+    assert_eq!(calls_to(&shart).await, 1);
+
+    // The variable for a name with a hyphen.
+    let moved = ("UNRAID_SERVER_BACKUP_BOX_API_URL", &*shart.uri());
+    let args = ["online", "--server", "backup-box"];
+    let (_, stderr, ok) = run_clean(home.path(), &args, &[key, moved]);
+    assert!(!ok && stderr.contains("same address"), "{stderr}");
+
+    // UNRAID_SERVERS adds to the tables, so it can't drop one by leaving it out.
+    let listed = ("UNRAID_SERVERS", "third");
+    let third = ("UNRAID_SERVER_THIRD_API_URL", "http://127.0.0.1:2");
+    let third_key = ("UNRAID_SERVER_THIRD_API_KEY", "c");
+    let args = ["docker-restart", "x"];
+    let (_, stderr, ok) = run_clean(home.path(), &args, &[key, listed, third, third_key]);
+    let all = "Configured servers: backup-box, shart, third.";
+    assert!(!ok && stderr.contains(all), "{stderr}");
+}
+
+/// Without this, a change that names no server would run on the one that's left.
+#[tokio::test]
+async fn settings_for_an_unlisted_server_stop_the_start() {
+    let tootie = mock_server("healthy").await;
+    let url = tootie.uri();
+    let home = tempfile::tempdir().unwrap();
+    let env = [
+        ("UNRAID_API_URL", url.as_str()),
+        ("UNRAID_API_KEY", "k"),
+        ("UNRAID_SERVER_SHART_API_URL", "http://127.0.0.1:1"),
+        ("UNRAID_SERVER_SHART_API_KEY", "0therkey"),
+    ];
+    for args in [
+        &["docker-restart", "x"][..],
+        &["online"],
+        &["mcp"],
+        &["serve"],
+    ] {
+        let (_, stderr, ok) = run_clean(home.path(), args, &env);
+        assert!(
+            !ok && stderr.contains("UNRAID_SERVER_SHART_API_KEY"),
+            "{stderr}"
+        );
+        assert!(!stderr.contains("0therkey"), "{stderr}");
+    }
+    assert_eq!(calls_to(&tootie).await, 0);
+}
+
+/// A broken setting is often a badly quoted key, so the message may name the
+/// setting but not show the line.
+#[test]
+fn startup_errors_never_show_a_key() {
+    const KEY: &str = "5ecre7key";
+    for broken in [
+        format!("[servers.shart]\napi_key = {KEY}\n"),
+        "[servers.shart]\napi_key = 573773\n".to_owned(),
+        format!("[servers.shart]\napi_key = [\"{KEY}\"]\n"),
+        format!("[servers.shart]\napi_key = \"{KEY}\"\nurl = \"x\"\n"),
+        format!("[unraid]\napi_key = \"{KEY}\n"),
+        format!("[servers]\nshart = \"{KEY}\"\n"),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join("config.toml"), &broken).unwrap();
+        let (stdout, stderr, ok) = run_clean(home.path(), &["online"], &[]);
+        assert!(!ok && stderr.contains("config.toml"), "{broken}: {stderr}");
+        assert!(
+            !format!("{stdout}{stderr}").contains(KEY) && !stderr.contains("573773"),
+            "{broken}: {stderr}"
+        );
+    }
+    for broken in [
+        format!("UNRAID_SERVER_SHART_API_KEY={KEY} \"x\n"),
+        format!("UNRAID_SERVER_SHART_API_KEY='{KEY}\n"),
+        format!("{KEY}\n"),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join(".env"), &broken).unwrap();
+        let (_, stderr, ok) = run_clean(home.path(), &["online"], &[]);
+        assert!(!ok && stderr.contains(".env"), "{broken}: {stderr}");
+        assert!(!stderr.contains(KEY), "{broken}: {stderr}");
+    }
+}
+
+#[tokio::test]
+async fn logs_never_show_a_key() {
+    let shart = mock_server("healthy").await;
+    let url = shart.uri();
+    let home = tempfile::tempdir().unwrap();
+    let env = [
+        ("UNRAID_SERVERS", "shart"),
+        ("UNRAID_SERVER_SHART_API_URL", url.as_str()),
+        ("UNRAID_SERVER_SHART_API_KEY", "5ecre7key"),
+        ("RUST_LOG", "trace"),
+    ];
+    let (_, stderr, ok) = run_clean(home.path(), &["online"], &env);
+    assert!(ok && stderr.contains("TRACE"), "{stderr}");
+    assert!(!stderr.contains("5ecre7key"), "{stderr}");
+}
+
+/// `setup repair` rewrites `.env` from what it loaded.
+#[test]
+fn setup_repair_keeps_every_server() {
+    let home = tempfile::tempdir().unwrap();
+    let settings = [
+        "UNRAID_API_NAME=tootie",
+        "UNRAID_API_URL=https://10.0.0.2/graphql",
+        "UNRAID_API_KEY=k1",
+        "UNRAID_API_SKIP_TLS_VERIFY=true",
+        "UNRAID_DEFAULT_SERVER=shart",
+        "UNRAID_SERVERS=backup-box,shart",
+        "UNRAID_SERVER_BACKUP_BOX_API_URL=https://10.0.0.4/graphql",
+        "UNRAID_SERVER_BACKUP_BOX_API_KEY=k3",
+        "UNRAID_SERVER_BACKUP_BOX_API_SKIP_TLS_VERIFY=false",
+        "UNRAID_SERVER_BACKUP_BOX_API_CA_BUNDLE=/ca.pem",
+        "UNRAID_SERVER_BACKUP_BOX_API_TIMEOUT_SECS=30",
+        "UNRAID_SERVER_SHART_API_URL=https://10.0.0.3/graphql",
+        "UNRAID_SERVER_SHART_API_KEY=k2",
+        "UNRAID_SERVER_SHART_API_SKIP_TLS_VERIFY=true",
+        "UNRAID_RMCP_TOKEN=t",
+    ];
+    // Settings that `.env` overrides must still be overridden after the rewrite.
+    let table = "[servers.backup-box]\nskip_tls_verify = true\ntimeout_secs = 90\n";
+    std::fs::write(home.path().join("config.toml"), table).unwrap();
+    let env_file = home.path().join(".env");
+    std::fs::write(&env_file, settings.join("\n")).unwrap();
+    let (stdout, stderr, ok) = run_clean(home.path(), &["setup", "repair"], &[]);
+    assert!(ok, "{stdout}{stderr}");
+    let written = std::fs::read_to_string(&env_file).unwrap();
+    for setting in settings {
+        assert!(
+            written.lines().any(|line| line == setting),
+            "{setting} is gone:\n{written}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn doctor_checks_each_server_with_its_own_key() {
+    let (tootie, shart) = (mock_server("healthy").await, mock_server("healthy").await);
+    let away = MockServer::start().await;
+    Mock::given(wiremock::matchers::method("POST"))
+        .respond_with(ResponseTemplate::new(307).insert_header("location", shart.uri()))
+        .mount(&away)
+        .await;
+    let (tootie_url, shart_url, away_url) = (tootie.uri(), shart.uri(), away.uri());
+    let home = tempfile::tempdir().unwrap();
+    let env = [
+        ("UNRAID_API_NAME", "tootie"),
+        ("UNRAID_API_URL", tootie_url.as_str()),
+        ("UNRAID_API_KEY", "tootie-key"),
+        ("UNRAID_SERVERS", "shart,away"),
+        ("UNRAID_SERVER_SHART_API_URL", shart_url.as_str()),
+        ("UNRAID_SERVER_SHART_API_KEY", "shart-key"),
+        ("UNRAID_SERVER_AWAY_API_URL", away_url.as_str()),
+        ("UNRAID_SERVER_AWAY_API_KEY", "away-key"),
+    ];
+    let (stdout, stderr, _) = run_clean(home.path(), &["doctor", "--json"], &env);
+    for (server, key) in [
+        (&tootie, "tootie-key"),
+        (&shart, "shart-key"),
+        (&away, "away-key"),
+    ] {
+        let received = server.received_requests().await.unwrap();
+        assert_eq!(received.len(), 1);
+        assert_eq!(received[0].headers["x-api-key"], key);
+    }
+    let checks: Value = serde_json::from_str(&stdout).unwrap();
+    let reachable = |name: &str| {
+        let wanted = format!("Upstream reachable ({name})");
+        let checks = checks.as_array().unwrap();
+        checks.iter().find(|check| check["name"] == wanted).unwrap()["ok"].clone()
+    };
+    assert_eq!(reachable("shart"), true);
+    assert_eq!(reachable("away"), false);
+    assert!(!format!("{stdout}{stderr}").contains("-key"));
+}

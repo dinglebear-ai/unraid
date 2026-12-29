@@ -136,6 +136,11 @@ impl UnraidService {
         self.client.vars().await
     }
 
+    /// The GUIDs that say which Unraid box this server is.
+    pub async fn box_ids(&self) -> Result<Vec<String>> {
+        self.client.box_ids().await
+    }
+
     pub async fn registration(&self) -> Result<Value> {
         self.client.registration().await
     }

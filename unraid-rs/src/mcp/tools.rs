@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use thiserror::Error;
 
 use crate::graphql::UpstreamError;
+use crate::servers::ServerIdentity;
 use crate::token_limit::truncate_if_needed;
 
 use self::arg_helpers::{i64_arg, string_arg, string_array_arg, usize_arg};
@@ -12,7 +13,11 @@ use self::paginate::paginate_array;
 use super::AppState;
 use super::host_actions::{self, is_host_action, usable_action_names};
 use super::schemas::{ACTIONS, Scope};
-use super::tool_filter::{action_is_enabled, ensure_tool_call_enabled};
+#[cfg(any(test, feature = "test-support"))]
+use super::server_selection::take_target;
+use super::server_selection::{ServerContext, Target, mark_result};
+use super::tool_filter::{action_is_enabled, enabled_action_names, ensure_tool_call_enabled};
+use crate::config::McpToolsConfig;
 
 /// Typed outcome of a tool dispatch, used to *route* failures at the MCP protocol
 /// boundary without matching on message prose.
@@ -61,7 +66,18 @@ impl ToolError {
 /// Routing is by typed source: if the error chain contains an [`UpstreamError`]
 /// (produced by `graphql.rs`), classify by its variant and wrap the message with
 /// helpful, action-specific guidance. Anything else is an internal failure.
-fn classify_service_error(err: anyhow::Error, action: &str, status_enabled: bool) -> ToolError {
+fn classify_service_error(
+    err: anyhow::Error,
+    action: &str,
+    server: &ServerIdentity,
+    status_enabled: bool,
+) -> ToolError {
+    let url = server.variable("URL");
+    let key = server.variable("KEY");
+    let on_server = server
+        .name()
+        .map(|name| format!(" on server {name}"))
+        .unwrap_or_default();
     let status_hint = if status_enabled {
         "\nUse action=status to check server health."
     } else {
@@ -69,9 +85,9 @@ fn classify_service_error(err: anyhow::Error, action: &str, status_enabled: bool
     };
     match err.downcast_ref::<UpstreamError>() {
         Some(UpstreamError::Unreachable(msg)) => ToolError::UpstreamUnreachable(format!(
-            "ERROR: {action} failed — upstream unreachable\n\
+            "ERROR: {action} failed{on_server} — upstream unreachable\n\
              Reason: {msg}\n\
-             Hint: check that UNRAID_API_URL is reachable and UNRAID_API_KEY is valid.\
+             Hint: check that {url} is reachable and {key} is valid.\
              {status_hint}"
         )),
         Some(UpstreamError::Timeout(msg)) => {
@@ -88,23 +104,24 @@ fn classify_service_error(err: anyhow::Error, action: &str, status_enabled: bool
                 )
             };
             ToolError::UpstreamTimeout(format!(
-                "ERROR: {action} timed out{outcome}\n\
+                "ERROR: {action} timed out{on_server}{outcome}\n\
                  Reason: {msg}\n\
                  Hint: {hint}\n\
-                 UNRAID_API_TIMEOUT_SECS sets how long to wait."
+                 {} sets how long to wait.",
+                server.variable("TIMEOUT_SECS")
             ))
         }
         Some(UpstreamError::Auth(msg)) => ToolError::UpstreamAuth(format!(
-            "ERROR: {action} failed — API key rejected\n\
+            "ERROR: {action} failed{on_server} — API key rejected\n\
              Reason: {msg}\n\
-             Hint: check that UNRAID_API_KEY is correct and has not expired."
+             Hint: check that {key} is correct and has not expired."
         )),
         Some(UpstreamError::Other(msg)) => ToolError::Upstream(format!(
-            "ERROR: {action} failed\n\
+            "ERROR: {action} failed{on_server}\n\
              Reason: {msg}\n\
-             Hint: check UNRAID_API_URL and UNRAID_API_KEY.{status_hint}"
+             Hint: check {url} and {key}.{status_hint}"
         )),
-        None => ToolError::Internal(err.context(format!("{action} failed"))),
+        None => ToolError::Internal(err.context(format!("{action} failed{on_server}"))),
     }
 }
 
@@ -114,8 +131,8 @@ fn is_write_action(action: &str) -> bool {
         .any(|spec| spec.name == action && spec.scope == Scope::Write)
 }
 
-fn enabled_action_hint<'a>(state: &AppState, action: &str, hint: &'a str) -> &'a str {
-    if action_is_enabled(&state.config.tools, action) {
+fn enabled_action_hint<'a>(tools: &McpToolsConfig, action: &str, hint: &'a str) -> &'a str {
+    if action_is_enabled(tools, action) {
         hint
     } else {
         ""
@@ -130,23 +147,41 @@ fn enabled_action_hint<'a>(state: &AppState, action: &str, hint: &'a str) -> &'a
 /// Exposed at `pub(crate)` so in-crate test-support helpers (gated behind
 /// `#[cfg(any(test, feature = "test-support"))]`, see [`crate::testing`]) can
 /// drive a tool by name + args without going through the HTTP/stdio transports.
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) async fn execute_tool(
     state: &AppState,
+    name: &str,
+    mut args: Value,
+) -> Result<Value, ToolError> {
+    let action = string_arg(&args, "action").unwrap_or_default();
+    ensure_tool_call_enabled(&state.config.tools, name, &action)
+        .map_err(ToolError::InvalidParams)?;
+    let target = take_target(state, &action, &mut args).map_err(ToolError::InvalidParams)?;
+    execute_tool_on(state, target, name, args).await
+}
+
+/// Dispatch a tool call whose server is already picked. `args` no longer holds the
+/// `server` argument.
+pub(super) async fn execute_tool_on(
+    state: &AppState,
+    target: Target<'_>,
     name: &str,
     args: Value,
 ) -> Result<Value, ToolError> {
     let action = string_arg(&args, "action").unwrap_or_default();
     // Deliberate double enforcement: rmcp_server's call_tool checks policy early
-    // (before elicitation); this check covers the test-support entry point
-    // (testing::execute_tool) that bypasses call_tool entirely.
+    // (before elicitation); this check covers every other way to get here.
     ensure_tool_call_enabled(&state.config.tools, name, &action)
         .map_err(ToolError::InvalidParams)?;
 
     match name {
-        "unraid" => dispatch(state, args).await,
+        "unraid" => dispatch(state, target, args).await,
         _ => {
-            let help_hint =
-                enabled_action_hint(state, "help", "\nUse action=help for documentation.");
+            let help_hint = enabled_action_hint(
+                &state.config.tools,
+                "help",
+                "\nUse action=help for documentation.",
+            );
             Err(ToolError::InvalidParams(format!(
                 "unknown tool: {name}\n\
                  Hint: the only supported tool is \"unraid\".{help_hint}"
@@ -163,7 +198,7 @@ pub(super) fn serialize_response(value: Value) -> anyhow::Result<String> {
 
 // ── dispatch ──────────────────────────────────────────────────────────────────
 
-async fn dispatch(state: &AppState, args: Value) -> Result<Value, ToolError> {
+async fn dispatch(state: &AppState, target: Target<'_>, args: Value) -> Result<Value, ToolError> {
     let action = match string_arg(&args, "action") {
         Some(a) => a,
         None => {
@@ -175,8 +210,11 @@ async fn dispatch(state: &AppState, args: Value) -> Result<Value, ToolError> {
                 .find(|action| *action != "help")
                 .or_else(|| enabled.first().copied())
                 .unwrap_or("help");
-            let help_hint =
-                enabled_action_hint(state, "help", "\nSee: action=help for full documentation.");
+            let help_hint = enabled_action_hint(
+                &state.config.tools,
+                "help",
+                "\nSee: action=help for full documentation.",
+            );
             return Err(ToolError::InvalidParams(format!(
                 "\"action\" is required.\n\
                  Valid actions: {valid}\n\
@@ -190,7 +228,24 @@ async fn dispatch(state: &AppState, args: Value) -> Result<Value, ToolError> {
     // failures (missing/unknown action) and serialization errors — is counted
     // exactly once. `inc_upstream`/`inc_upstream_err` (the upstream-specific
     // metrics) stay in the dispatch layer where the upstream call happens.
-    dispatch_action(state, &action, &args).await
+    match target {
+        Target::Local => dispatch_local(state, &action).await,
+        Target::Server(context) => {
+            let mut result = dispatch_action(context, &action, &args).await?;
+            mark_result(&mut result, context.identity);
+            Ok(result)
+        }
+    }
+}
+
+fn unknown_action(tools: &McpToolsConfig, valid: &[&str], action: &str) -> ToolError {
+    let valid = valid.join(", ");
+    let help_hint =
+        enabled_action_hint(tools, "help", "\nSee: action=help for full documentation.");
+    ToolError::InvalidParams(format!(
+        "unknown unraid action: \"{action}\"\n\
+         Valid actions: {valid}{help_hint}"
+    ))
 }
 
 /// Run the action. Argument-validation / unknown-action failures are returned as
@@ -202,7 +257,11 @@ fn require_id(args: &Value, action: &str) -> Result<String, ToolError> {
         .ok_or_else(|| ToolError::InvalidParams(format!("\"id\" is required for action={action}.")))
 }
 
-async fn dispatch_action(state: &AppState, action: &str, args: &Value) -> Result<Value, ToolError> {
+async fn dispatch_action(
+    state: ServerContext<'_>,
+    action: &str,
+    args: &Value,
+) -> Result<Value, ToolError> {
     // Helper: run a service call and classify any failure by its typed source.
     //
     // This is the single seam where every upstream-hitting action funnels through
@@ -214,7 +273,12 @@ async fn dispatch_action(state: &AppState, action: &str, args: &Value) -> Result
             state.counters.inc_upstream();
             ($fut).await.map_err(|e| {
                 state.counters.inc_upstream_err();
-                classify_service_error(e, action, action_is_enabled(&state.config.tools, "status"))
+                classify_service_error(
+                    e,
+                    action,
+                    state.identity,
+                    action_is_enabled(&state.config.tools, "status"),
+                )
             })
         }};
     }
@@ -239,8 +303,7 @@ async fn dispatch_action(state: &AppState, action: &str, args: &Value) -> Result
 
         "docker_logs" => {
             let id = string_arg(args, "id").ok_or_else(|| {
-                let lookup_hint = enabled_action_hint(
-                    state,
+                let lookup_hint = enabled_action_hint(&state.config.tools,
                     "docker",
                     "\nHint: call action=docker first to list available container IDs.",
                 );
@@ -294,8 +357,7 @@ async fn dispatch_action(state: &AppState, action: &str, args: &Value) -> Result
 
         "log_file" => {
             let path = string_arg(args, "path").ok_or_else(|| {
-                let lookup_hint = enabled_action_hint(
-                    state,
+                let lookup_hint = enabled_action_hint(&state.config.tools,
                     "log_files",
                     "\nHint: call action=log_files first to list available log file paths.",
                 );
@@ -1139,6 +1201,33 @@ async fn dispatch_action(state: &AppState, action: &str, args: &Value) -> Result
             ))
         }
 
+        host if is_host_action(host) => {
+            let request = host_actions::parse(host, args)?;
+            let helper = state.service.host();
+            // Ask Unraid nothing for a call that the helper would never see.
+            helper
+                .caller()
+                .map_err(|error| host_actions::failed(host, error))?;
+            let boxes = svc!(state.service.box_ids())?;
+            helper
+                .request(request, boxes)
+                .await
+                .map_err(|error| host_actions::failed(host, error))
+        }
+
+        other => Err(unknown_action(
+            &state.config.tools,
+            &enabled_action_names(&state.config.tools),
+            other,
+        )),
+    }
+}
+
+/// Run an action that this program answers itself.
+async fn dispatch_local(state: &AppState, action: &str) -> Result<Value, ToolError> {
+    match action {
+        "servers_configured" => Ok(state.servers.overview().await),
+
         "status" => {
             let snap = state.counters.snapshot();
             Ok(json!({
@@ -1148,11 +1237,9 @@ async fn dispatch_action(state: &AppState, action: &str, args: &Value) -> Result
                     "pid": std::process::id(),
                 },
                 "counters": snap,
-                "host_helper": host_actions::status(state.service.host()).await,
+                "host_helper": host_actions::status(state.servers.host()).await,
             }))
         }
-
-        host if is_host_action(host) => host_actions::run(state.service.host(), host, args).await,
 
         "help" => {
             let enabled_actions = usable_action_names(state).await;
@@ -1162,15 +1249,11 @@ async fn dispatch_action(state: &AppState, action: &str, args: &Value) -> Result
             }))
         }
 
-        other => {
-            let valid = usable_action_names(state).await.join(", ");
-            let help_hint =
-                enabled_action_hint(state, "help", "\nSee: action=help for full documentation.");
-            Err(ToolError::InvalidParams(format!(
-                "unknown unraid action: \"{other}\"\n\
-                 Valid actions: {valid}{help_hint}"
-            )))
-        }
+        other => Err(unknown_action(
+            &state.config.tools,
+            &usable_action_names(state).await,
+            other,
+        )),
     }
 }
 
@@ -1217,7 +1300,7 @@ mod tests {
     #[test]
     fn classify_maps_unreachable_upstream_error() {
         let err = anyhow::Error::from(UpstreamError::Unreachable("nope".into()));
-        let classified = classify_service_error(err, "array", true);
+        let classified = classify_service_error(err, "array", &ServerIdentity::first(None), true);
         assert!(matches!(classified, ToolError::UpstreamUnreachable(_)));
         assert!(!classified.is_invalid_params());
         // Helpful, action-specific message text is preserved.
@@ -1227,7 +1310,12 @@ mod tests {
     #[test]
     fn classify_timeout_on_a_mutation_warns_before_retrying() {
         let err = anyhow::Error::from(UpstreamError::Timeout("slow".into()));
-        let classified = classify_service_error(err, "docker_update_container", true);
+        let classified = classify_service_error(
+            err,
+            "docker_update_container",
+            &ServerIdentity::first(None),
+            true,
+        );
         assert!(matches!(classified, ToolError::UpstreamTimeout(_)));
         assert!(!classified.is_invalid_params());
         let text = classified.to_string();
@@ -1241,7 +1329,8 @@ mod tests {
     #[test]
     fn classify_timeout_on_a_read_allows_retrying() {
         let err = anyhow::Error::from(UpstreamError::Timeout("slow".into()));
-        let text = classify_service_error(err, "docker", true).to_string();
+        let text =
+            classify_service_error(err, "docker", &ServerIdentity::first(None), true).to_string();
         assert!(text.contains("Retrying this read is safe"), "{text}");
         assert!(!text.contains("may still be running"), "{text}");
         assert!(!text.contains("outcome unknown"), "{text}");
@@ -1250,7 +1339,7 @@ mod tests {
     #[test]
     fn classify_omits_status_hint_when_status_is_disabled() {
         let err = anyhow::Error::from(UpstreamError::Unreachable("nope".into()));
-        let classified = classify_service_error(err, "array", false);
+        let classified = classify_service_error(err, "array", &ServerIdentity::first(None), false);
         assert!(
             !classified.to_string().contains("action=status"),
             "disabled status action must not be recommended"
@@ -1260,7 +1349,7 @@ mod tests {
     #[test]
     fn classify_maps_auth_upstream_error() {
         let err = anyhow::Error::from(UpstreamError::Auth("rejected".into()));
-        let classified = classify_service_error(err, "disks", true);
+        let classified = classify_service_error(err, "disks", &ServerIdentity::first(None), true);
         assert!(matches!(classified, ToolError::UpstreamAuth(_)));
         assert!(!classified.is_invalid_params());
         assert!(classified.to_string().contains("API key rejected"));
@@ -1269,7 +1358,7 @@ mod tests {
     #[test]
     fn classify_maps_other_upstream_error() {
         let err = anyhow::Error::from(UpstreamError::Other("HTTP 500".into()));
-        let classified = classify_service_error(err, "metrics", true);
+        let classified = classify_service_error(err, "metrics", &ServerIdentity::first(None), true);
         assert!(matches!(classified, ToolError::Upstream(_)));
         assert!(!classified.is_invalid_params());
     }
@@ -1279,7 +1368,7 @@ mod tests {
         // An error with no UpstreamError in its chain is an internal failure, and
         // routes in-band (not invalid_params).
         let err = anyhow::anyhow!("some non-upstream failure");
-        let classified = classify_service_error(err, "info", false);
+        let classified = classify_service_error(err, "info", &ServerIdentity::first(None), false);
         assert!(matches!(classified, ToolError::Internal(_)));
         assert!(!classified.is_invalid_params());
     }
@@ -1290,7 +1379,7 @@ mod tests {
         // it does not match on the top-level message.
         let err = anyhow::Error::from(UpstreamError::Auth("401".into()))
             .context("while fetching docker containers");
-        let classified = classify_service_error(err, "docker", true);
+        let classified = classify_service_error(err, "docker", &ServerIdentity::first(None), true);
         assert!(matches!(classified, ToolError::UpstreamAuth(_)));
     }
 }

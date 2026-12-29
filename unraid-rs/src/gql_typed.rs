@@ -3471,6 +3471,21 @@ pub struct CoreVersionsRead {
     pub kernel: Option<String>,
 }
 
+/// What tells one Unraid box from another.
+#[derive(cynic::QueryFragment, serde::Serialize)]
+#[cynic(graphql_type = "Query")]
+pub struct BoxIdsQuery {
+    pub vars: BoxIds,
+}
+
+#[derive(cynic::QueryFragment, serde::Serialize)]
+#[cynic(graphql_type = "Vars", rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
+pub struct BoxIds {
+    pub flash_guid: Option<String>,
+    pub reg_guid: Option<String>,
+}
+
 // from orig_server
 #[derive(cynic::QueryFragment, serde::Serialize)]
 #[cynic(graphql_type = "Query")]

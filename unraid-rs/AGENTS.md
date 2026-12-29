@@ -22,6 +22,8 @@ implemented. Read actions require `unraid:read`; mutating actions require
 | `src/mock.rs` | Scenario-driven offline mock + `classify_query` router (behind `test-support`) |
 | `src/api_key_secrets.rs` | Creates API keys and returns a secret only for a key that is new |
 | `src/app.rs` | `UnraidService` — thin pass-through to `UnraidClient` (no business logic) |
+| `src/servers.rs` | `UnraidServers`: the configured servers, their names, and which one a call may use |
+| `src/mcp/server_selection.rs` | Takes `server` out of a tool call, picks the server, adds `server` to the tool schemas |
 | `src/mcp/tools.rs` | Dispatches JSON args to service methods, returns `Value` |
 | `src/mcp/schemas.rs` | MCP tool JSON Schema and action enum |
 | `src/mcp/rmcp_server.rs` | RMCP `ServerHandler`: tools, resources, prompts, scope checks |
@@ -44,6 +46,8 @@ implemented. Read actions require `unraid:read`; mutating actions require
 
 **Projection-only MCP boundary.** `legacy` mode exposes the single `unraid(action=...)` tool; `atomic` exposes focused `unraid_<action>` tools; `both` exposes both during migration. Selectors are applied to canonical actions before projection. `rmcp_server.rs` normalizes either surface to a canonical action before scope checks, destructive elicitation, and the same `mcp/tools.rs` dispatcher. Never add a second dispatcher for atomic tools.
 
+**One server per call.** `AppState` holds every server and no service. `take_target` picks the server before confirmation and dispatch, and an action gets a `ServerContext` that reaches only that one. Actions never read `server` themselves, so leave it out of `ACTION_PARAMETERS`. A change never falls back to a default server. An action that asks nothing of Unraid goes in `LOCAL_ACTIONS` and in `dispatch_local`.
+
 **GraphQL as the data layer.** `graphql.rs` POSTs to `UNRAID_API_URL` with `x-api-key: UNRAID_API_KEY`. Responses are `serde_json::Value` throughout the dispatch/CLI/MCP layers.
 
 **Typed at the wire, `Value` downstream (cynic).** Most operations are defined as typed cynic structs in `gql_typed.rs`, checked against the vendored SDL at **compile time** — a query/mutation that selects a non-existent field or wrong arg won't compile. `run_typed` runs the op over the existing reqwest client (cynic's `http-reqwest` integration is deliberately disabled) and serialises the typed result back to `Value`, so dispatch/formatters/MCP are unchanged. cynic owns response **deserialization** (its derives generate serde `Deserialize`); structs add `serde::Serialize` for the `Value` round-trip with `#[serde(rename_all = "camelCase")]`. Input objects add `serde::Deserialize` so MCP JSON args build them via `from_value`.
@@ -52,7 +56,7 @@ implemented. Read actions require `unraid:read`; mutating actions require
 
 **Scope model (`schemas.rs::Scope`).** `ActionSpec.scope` is `Scope::None` (only `help`), `Scope::Read` (`unraid:read` — queries + `status`), or `Scope::Write` (`unraid:admin` — mutations). `unraid:admin` satisfies `unraid:read`, so a read-scoped token can't reach a mutation. `required_scope_for` derives gating from this single source.
 
-**Host helper actions.** `Scope::Host` (`unraid:host`) is satisfied by no other scope. These actions go to the helper over a local socket, not to GraphQL. To add one, extend `HostRequest` in `src/host/protocol.rs`, handle it in `src/host/helper.rs` behind a switch in `Features`, and add it to `HOST_ACTIONS`. A request may carry names that the helper looks up in Unraid's own lists. It must never carry a path or a command. Rights the feature needs go in the capability list in the plugin's `rc.unraid-mcp-helper`. An action that changes something also needs the destructive confirmation below.
+**Host helper actions.** `Scope::Host` (`unraid:host`) is satisfied by no other scope. These actions go to the helper over a local socket, not to GraphQL. To add one, extend `HostRequest` in `src/host/protocol.rs`, handle it in `src/host/helper.rs` behind a switch in `Features`, and add it to `HOST_ACTIONS`. A request may carry names that the helper looks up in Unraid's own lists. It must never carry a path or a command. The helper refuses a request whose `boxes` don't match its own GUIDs, so keep that check ahead of anything new. Rights the feature needs go in the capability list in the plugin's `rc.unraid-mcp-helper`. An action that changes something also needs the destructive confirmation below.
 
 **Adding an action.** Extend `ACTIONS` in `schemas.rs` with its scope and `action_params.rs` with the action's parameter contract. Add the typed operation, client method, service pass-through, shared dispatch arm, applicable CLI handling, and scenario fixtures. Review the mock router and catalog-derived test lists rather than assuming every new operation is covered automatically. Run the affected schema, projection, selector, scope, and destructive-confirmation tests so legacy and atomic tools retain the same behavior.
 
@@ -68,6 +72,10 @@ UNRAID_API_KEY                API key for x-api-key header (required)
 UNRAID_API_SKIP_TLS_VERIFY    Skip TLS cert check (default false)
 UNRAID_API_CA_BUNDLE          PEM CA bundle to trust; verifies instead of skipping
 UNRAID_API_TIMEOUT_SECS       Seconds to wait for one API response (default 30)
+UNRAID_API_NAME               Name of that server; required once there are more
+UNRAID_SERVERS                Comma-separated names of more servers
+UNRAID_SERVER_<NAME>_API_*    URL, KEY, SKIP_TLS_VERIFY, CA_BUNDLE, TIMEOUT_SECS for one of them
+UNRAID_DEFAULT_SERVER         Server that reads use when none is named (default: the first)
 UNRAID_HOME                   Exact data directory; overrides /data or ~/.unraid
 UNRAID_RMCP_HOST               Bind host (default 0.0.0.0)
 UNRAID_RMCP_PORT               Bind port (default 40010)
@@ -151,6 +159,7 @@ parallel atomic dispatcher or authorization list.
 | `tests/cli_help.rs` | `--help` and `--version` flags |
 | `tests/oauth_flow.rs` | RS256 JWT acceptance/rejection, scope checks, expired/wrong-issuer tokens |
 | `tests/rmcp_compat.rs` | RMCP stateless JSON-response mode, SSE negotiation |
+| `tests/several_servers.rs` | Several servers: changes name one, approvals stay on it, keys go only to their own server |
 | `tests/stdio_mcp.rs` | stdio child-process transport: `tools/list` then `tools/call` |
 | `tests/spike_rmcp_extensions.rs` | Axum extension propagation into tool handlers |
 | `tests/scenarios.rs` | Scenario-driven mock: every action dispatches across all scenarios (also proves `classify_query` routing) |
@@ -214,6 +223,7 @@ Most data actions exist on both surfaces, but the two are **not** a perfect mirr
 there are known, intentional gaps:
 
 - **`status`** is **MCP-only** — it is an observability action with no CLI command.
+- **`--server <name>`** goes with any CLI command that asks one server. The CLI asks for no confirmation, so this is its only guard against changing the wrong box.
 - **`doctor`** and **`setup`** (incl. `setup install` / `setup plugin-hook`) are
   **CLI-only** — they are not exposed as MCP actions.
 - **Pagination/filtering** (`limit`/`offset`/`state`/`name`) and the **~40 KB
@@ -248,6 +258,7 @@ The `help` MCP action maps to `runraid --help`.
 | `service.rclone()` | `unraid(action="rclone")` | `runraid rclone` |
 | `service.remote_access()` | `unraid(action="remote_access")` | `runraid remote-access` |
 | `service.connect()` | `unraid(action="connect")` | `runraid connect` |
+| `servers.overview()` | `unraid(action="servers_configured")` | `runraid servers-configured` |
 | `service.status()` | `unraid(action="status")` | _(MCP-only — no CLI command)_ |
 | _(meta)_ | `unraid(action="help")` | `runraid --help` |
 | _(CLI-only)_ | _(no MCP action)_ | `runraid doctor` |

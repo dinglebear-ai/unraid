@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::{AppState, confirmation_details::visible_json};
+use super::{confirmation_details::visible_json, server_selection::ServerContext};
 
 /// How long the form may wait for a name before it is shown without one.
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
@@ -50,7 +50,7 @@ impl Target {
         }
     }
 
-    async fn list(self, state: &AppState) -> anyhow::Result<Value> {
+    async fn list(self, state: ServerContext<'_>) -> anyhow::Result<Value> {
         match self {
             Self::ApiKey => state.service.api_keys().await,
             Self::Container => state.service.docker().await,
@@ -64,7 +64,7 @@ impl Target {
 /// One line per ID saying which thing it is, or that the server could not tell.
 /// Empty when the action does not take an ID.
 pub(super) async fn confirmation_names(
-    state: &AppState,
+    state: ServerContext<'_>,
     action: &str,
     arguments: &Value,
 ) -> String {

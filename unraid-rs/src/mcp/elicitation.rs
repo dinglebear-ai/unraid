@@ -18,7 +18,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::{
-    AppState, confirmation_details::confirmation_details, confirmation_names::confirmation_names,
+    confirmation_details::confirmation_details, confirmation_names::confirmation_names,
+    server_selection::ServerContext,
 };
 
 /// Actions that need the user's explicit approval.
@@ -233,6 +234,8 @@ pub(super) struct GuardedCall<'a> {
     pub principal: Option<&'a str>,
     pub tool_name: &'a str,
     pub action: &'a str,
+    /// Name of the Unraid server the call goes to, if it has one.
+    pub server: Option<&'a str>,
     pub arguments: &'a Value,
 }
 
@@ -272,6 +275,7 @@ struct PendingConfirmation {
     created_at: Instant,
     principal: Option<String>,
     tool_name: String,
+    server: Option<String>,
     arguments: Value,
 }
 
@@ -279,6 +283,7 @@ impl PendingConfirmation {
     fn matches(&self, call: GuardedCall<'_>) -> bool {
         self.principal.as_deref() == call.principal
             && self.tool_name == call.tool_name
+            && self.server.as_deref() == call.server
             && self.arguments == *call.arguments
     }
 }
@@ -323,6 +328,7 @@ impl PendingConfirmations {
                 created_at: now,
                 principal: call.principal.map(str::to_owned),
                 tool_name: call.tool_name.to_owned(),
+                server: call.server.map(str::to_owned),
                 arguments: call.arguments.clone(),
             },
         );
@@ -440,7 +446,7 @@ impl PendingConfirmations {
             ElicitationSchema::from_type::<DestructiveConfirmation>().map_err(|error| {
                 ErrorData::internal_error(format!("confirmation schema error: {error}"), None)
             })?;
-        let mut message = confirmation_message(call.action, description);
+        let mut message = confirmation_message(call.action, call.server, description);
         if self.recently_approved(call, now) {
             message.push_str(
                 "\n\nYou approved this same call in the last 15 minutes, so it may already have run.",
@@ -505,9 +511,12 @@ fn judge_answer(action: &str, answer: &Value) -> Confirmation {
     }
 }
 
-fn confirmation_message(action: &str, description: &str) -> String {
+fn confirmation_message(action: &str, server: Option<&str>, description: &str) -> String {
+    let on_server = server
+        .map(|name| format!("\nOn server: {name}"))
+        .unwrap_or_default();
     format!(
-        "Confirm destructive Unraid action: {action}\n\n{description}\n\nCheck the confirmation box to proceed."
+        "Confirm destructive Unraid action: {action}{on_server}\n\n{description}\n\nCheck the confirmation box to proceed."
     )
 }
 
@@ -552,7 +561,7 @@ fn unsupported_legacy_message(action: &str) -> String {
 /// elicitation request, which needs a connection that stays open (stdio).
 pub(super) async fn require_destructive_confirmation(
     pending: &PendingConfirmations,
-    state: &AppState,
+    server: Option<ServerContext<'_>>,
     context: &RequestContext<RoleServer>,
     call: GuardedCall<'_>,
     request_state: Option<&str>,
@@ -560,6 +569,15 @@ pub(super) async fn require_destructive_confirmation(
 ) -> Result<Confirmation, ErrorData> {
     let Some(description) = destructive_action_description(call.action, call.arguments) else {
         return Ok(Confirmation::Proceed);
+    };
+    let Some(server) = server else {
+        return Err(ErrorData::internal_error(
+            format!(
+                "action={} has no server to run on, so nothing ran.",
+                call.action
+            ),
+            None,
+        ));
     };
     let details = confirmation_details(call.action, call.arguments)?;
 
@@ -587,7 +605,7 @@ pub(super) async fn require_destructive_confirmation(
         )));
     }
 
-    let names = confirmation_names(state, call.action, call.arguments).await;
+    let names = confirmation_names(server, call.action, call.arguments).await;
     let mut description = description;
     for (heading, lines) in [("It affects:", names), ("It will run with:", details)] {
         if !lines.is_empty() {
@@ -597,15 +615,16 @@ pub(super) async fn require_destructive_confirmation(
     if multi_round_trip {
         return pending.ask(call, &description, Instant::now());
     }
-    Ok(elicit_from_peer(&context.peer, call.action, &description).await)
+    Ok(elicit_from_peer(&context.peer, call, &description).await)
 }
 
 async fn elicit_from_peer(
     peer: &Peer<RoleServer>,
-    action: &str,
+    call: GuardedCall<'_>,
     description: &str,
 ) -> Confirmation {
-    let message = confirmation_message(action, description);
+    let action = call.action;
+    let message = confirmation_message(action, call.server, description);
     let refusal = match peer.elicit::<DestructiveConfirmation>(message).await {
         Ok(Some(response)) if response.confirmed => {
             tracing::info!(action, "destructive action approved via MCP elicitation");
@@ -686,6 +705,7 @@ mod tests {
             principal,
             tool_name: "unraid",
             action: "vm_reset",
+            server: None,
             arguments,
         }
     }

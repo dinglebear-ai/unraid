@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use lab_auth::AuthLayer;
 
-use crate::{app::UnraidService, config::McpConfig, observability::Counters};
+use crate::{config::McpConfig, observability::Counters, servers::UnraidServers};
 
 mod action_params;
 mod confirmation_details;
@@ -14,6 +14,7 @@ mod prompts;
 mod rmcp_server;
 mod routes;
 mod schemas;
+mod server_selection;
 mod tool_filter;
 pub(crate) mod tools;
 
@@ -60,7 +61,9 @@ impl std::fmt::Debug for AuthPolicy {
 pub struct AppState {
     pub config: McpConfig,
     pub auth_policy: AuthPolicy,
-    pub service: UnraidService,
+    /// Every Unraid server this install manages. A tool call reaches one of them
+    /// only through `server_selection`, so none is picked by accident.
+    pub servers: UnraidServers,
     /// Shared atomic counters (all clones share the same Arc).
     pub counters: Arc<Counters>,
 }

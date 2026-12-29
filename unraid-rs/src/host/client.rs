@@ -95,15 +95,18 @@ impl HostClient {
         if !self.allowed {
             return Availability::NotAllowed;
         }
-        let hello = match self.exchange("status", HostRequest::Hello {}).await {
+        let hello = match self
+            .exchange("status", Vec::new(), HostRequest::Hello {})
+            .await
+        {
             Ok(value) => serde_json::from_value(value).map_err(|error| error.to_string()),
             Err(error) => Err(error.message),
         };
         hello.map_or_else(Availability::Unreachable, Availability::Ready)
     }
 
-    /// Send a request for the signed-in caller.
-    pub async fn request(&self, request: HostRequest) -> Result<Value, HostError> {
+    /// Who this client acts for, or why it can't send anything.
+    pub fn caller(&self) -> Result<&str, HostError> {
         let Some(caller) = &self.caller else {
             return Err(HostError::new(
                 ErrorCode::Disabled,
@@ -114,16 +117,32 @@ impl HostClient {
         if !self.allowed {
             return Err(Availability::NotAllowed.refusal());
         }
-        self.exchange(caller, request).await
+        Ok(caller)
     }
 
-    async fn exchange(&self, caller: &str, request: HostRequest) -> Result<Value, HostError> {
+    /// Send a request for the signed-in caller. `boxes` says which Unraid box it
+    /// is for, and the helper refuses it on any other.
+    pub async fn request(
+        &self,
+        request: HostRequest,
+        boxes: Vec<String>,
+    ) -> Result<Value, HostError> {
+        self.exchange(self.caller()?, boxes, request).await
+    }
+
+    async fn exchange(
+        &self,
+        caller: &str,
+        boxes: Vec<String>,
+        request: HostRequest,
+    ) -> Result<Value, HostError> {
         let Some(Transport::Socket(socket)) = &self.transport else {
             return Err(Availability::NotInstalled.refusal());
         };
         let envelope = RequestEnvelope {
             version: PROTOCOL_VERSION,
             caller: caller.to_owned(),
+            boxes,
             request,
         };
         let reply = async {
@@ -191,7 +210,8 @@ impl Availability {
                  Unraid box can turn it on in {WHERE}."
             ),
             Self::Ready(_) => {
-                "The host helper is running. Its actions need a token with the unraid:host scope."
+                "The host helper is running. Its actions need a token with the unraid:host scope, and \
+                 work only for the Unraid box this server is installed on."
                     .to_owned()
             }
         }
@@ -246,7 +266,10 @@ mod tests {
                 ErrorCode::Unavailable,
             ),
         ] {
-            assert_eq!(client.request(hello()).await.unwrap_err().code, code);
+            assert_eq!(
+                client.request(hello(), Vec::new()).await.unwrap_err().code,
+                code
+            );
         }
     }
 }
