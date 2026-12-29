@@ -36,6 +36,9 @@ const FRESH_FOR: Duration = Duration::from_secs(6 * 60 * 60);
 /// After a failed refresh, how long the old copy is used before trying again.
 const RETRY_AFTER: Duration = Duration::from_secs(10 * 60);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(45);
+/// Results stop here, short of the MCP response limit, which cuts text mid-JSON.
+/// Indentation inside the response adds about a tenth.
+const MAX_PAGE_BYTES: usize = 30_000;
 /// Refuse anything far larger than the feed, counted after decompression.
 const MAX_FEED_BYTES: usize = 80 * 1024 * 1024;
 
@@ -73,6 +76,8 @@ pub struct Page {
 pub struct NotListed {
     pub blacklisted: usize,
     pub deprecated: usize,
+    /// Left out of Community Applications for another reason.
+    pub hidden: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -146,12 +151,22 @@ impl AppCatalog {
         let (feed, refresh_failed) = self.current().await?;
         let found = search::search(&feed, query.text, query.kind);
         let total = found.matches.len();
-        let items: Vec<Match> = found
+        let mut items: Vec<Match> = Vec::new();
+        let mut room = MAX_PAGE_BYTES;
+        for item in found
             .matches
             .into_iter()
             .skip(query.offset)
             .take(query.limit)
-            .collect();
+        {
+            let size = serde_json::to_string_pretty(&item).map_or(0, |text| text.len());
+            // Always at least one, so paging can't get stuck.
+            if size > room && !items.is_empty() {
+                break;
+            }
+            room = room.saturating_sub(size);
+            items.push(item);
+        }
         let end = query.offset.saturating_add(items.len());
         let has_more = end < total && !items.is_empty();
         Ok(Results {

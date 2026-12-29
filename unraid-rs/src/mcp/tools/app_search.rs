@@ -4,7 +4,7 @@ use super::ToolError;
 use crate::apps::{Kind, Query};
 use crate::mcp::AppState;
 
-/// A result can take 1.5 KB, so this many fit under the response limit.
+/// Long results can end a page sooner. See `next_offset`.
 const MAX_RESULTS: usize = 20;
 const MAX_QUERY_CHARS: usize = 200;
 

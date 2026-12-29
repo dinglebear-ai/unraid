@@ -97,6 +97,32 @@ async fn the_page_size_is_capped_and_a_far_offset_is_empty() {
 }
 
 #[tokio::test]
+async fn the_longest_possible_results_still_come_as_whole_json() {
+    let long = "🦀".repeat(1_200);
+    let apps = (0..30)
+        .map(|n| {
+            json!({ "Name": format!("tool{n}{long}"), "Repo": format!("{n}{long}"), "Repository": long,
+                "Overview": long, "Requires": long, "CAComment": long, "ModeratorComment": long,
+                "MinVer": long, "MaxVer": long, "CategoryList": vec![long.clone(); 50] })
+        })
+        .collect();
+    let server = feed_server(apps).await;
+    let mut offset = 0;
+    let mut seen = 0;
+    loop {
+        let args = json!({ "query": "tool", "limit": 20, "offset": offset });
+        let page = search(&server, args).await.unwrap();
+        assert!(serde_json::to_string_pretty(&page).unwrap().len() < 40_000);
+        seen += page["apps"]["items"].as_array().unwrap().len();
+        if page["apps"]["has_more"] == false {
+            break;
+        }
+        offset = page["apps"]["next_offset"].as_u64().unwrap();
+    }
+    assert_eq!(seen, 30);
+}
+
+#[tokio::test]
 async fn bad_arguments_are_refused_before_any_download() {
     let server = feed_server(vec![app("a", "x")]).await;
     for args in [

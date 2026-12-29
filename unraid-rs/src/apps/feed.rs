@@ -3,15 +3,22 @@
 //! Templates are written by hand by thousands of people, so any field can be
 //! missing or have an odd type. One bad entry must not lose the rest.
 
+use std::collections::{HashMap, HashSet};
+
 use chrono::DateTime;
 use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize as DeriveDeserialize, Serialize};
+use serde_json::value::RawValue;
 
 use super::FeedError;
 
 /// Longest description kept, in characters. It's searched and shown in part.
 const MAX_OVERVIEW: usize = 1_000;
 const MAX_SHORT: usize = 300;
+const MAX_CATEGORY: usize = 60;
+const MAX_CATEGORIES: usize = 10;
+/// About ten times the feed's size at the end of 2026.
+const MAX_APPS: usize = 50_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -33,7 +40,10 @@ impl Kind {
 #[derive(Debug, Clone)]
 pub(super) struct App {
     pub name: String,
+    /// Who publishes the template, as shown.
     pub publisher: String,
+    /// The same as the feed has it, which tells look-alike publishers apart.
+    pub repo: String,
     pub kind: Kind,
     /// Docker image, or the address of a plugin's `.plg` file.
     pub repository: String,
@@ -46,11 +56,14 @@ pub(super) struct App {
     pub beta: bool,
     pub privileged: bool,
     pub blacklisted: bool,
+    /// Community Applications keeps it out of its own list.
+    pub hidden: bool,
     pub deprecated: bool,
     pub min_version: String,
     pub max_version: String,
     pub requires: String,
     pub comment: String,
+    pub moderator_comment: String,
     pub project: String,
     pub support: String,
     pub template_url: String,
@@ -147,11 +160,15 @@ impl<'de> Deserialize<'de> for List {
             }
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<List, A::Error> {
                 let mut out = Vec::new();
-                while let Some(Text(item)) = seq.next_element()? {
+                while out.len() < MAX_CATEGORIES {
+                    let Some(Text(item)) = seq.next_element()? else {
+                        return Ok(List(out));
+                    };
                     if !item.is_empty() {
-                        out.push(clean(&item, MAX_SHORT));
+                        out.push(clean(&item, MAX_CATEGORY));
                     }
                 }
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
                 Ok(List(out))
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<List, A::Error> {
@@ -183,36 +200,37 @@ struct RawApp {
     privileged: Text,
     blacklist: Text,
     deprecated: Text,
+    #[serde(rename = "CABlacklist")]
+    ca_blacklist: Text,
+    #[serde(rename = "hideFromCA")]
+    hide_from_ca: Text,
     min_ver: Text,
     max_ver: Text,
     requires: Text,
     #[serde(rename = "CAComment")]
     ca_comment: Text,
+    moderator_comment: Text,
     project: Text,
     support: Text,
     #[serde(rename = "TemplateURL")]
     template_url: Text,
 }
 
-/// Turns each entry into an [`App`] as it's read, so the whole feed is never held
-/// twice.
-#[derive(DeriveDeserialize)]
-#[serde(from = "RawApp")]
-struct Entry(Option<App>);
-
-impl From<RawApp> for Entry {
-    fn from(raw: RawApp) -> Self {
+impl App {
+    fn from_raw(raw: RawApp) -> Option<Self> {
         // Templates that failed to parse have no name, and language packs have no
         // repository.
         let name = clean(&raw.name.0, MAX_SHORT);
         let repository = clean(&raw.repository.0, MAX_SHORT);
         if name.is_empty() || repository.is_empty() {
-            return Self(None);
+            return None;
         }
-        Self(Some(App {
+        let repo = clean(&raw.repo.0, MAX_SHORT);
+        Some(App {
             name,
             repository,
-            publisher: publisher(&clean(&raw.repo.0, MAX_SHORT)),
+            publisher: publisher(&repo),
+            repo,
             kind: if raw.plugin.is_true() {
                 Kind::Plugin
             } else {
@@ -228,45 +246,103 @@ impl From<RawApp> for Entry {
             privileged: raw.privileged.is_true(),
             blacklisted: raw.blacklist.is_true(),
             deprecated: raw.deprecated.is_true(),
+            hidden: raw.ca_blacklist.is_true() || raw.hide_from_ca.is_true(),
             min_version: clean(&raw.min_ver.0, MAX_SHORT),
             max_version: clean(&raw.max_ver.0, MAX_SHORT),
             requires: clean(&raw.requires.0, MAX_SHORT),
             comment: clean(&raw.ca_comment.0, MAX_SHORT),
+            moderator_comment: clean(&raw.moderator_comment.0, MAX_SHORT),
             project: web_address(&raw.project.0),
             support: web_address(&raw.support.0),
             template_url: web_address(&raw.template_url.0),
-        }))
+        })
+    }
+}
+
+/// The apps, read one entry at a time. An entry that doesn't parse is skipped,
+/// and nothing is held for one that has no app in it.
+#[derive(Default)]
+struct Apps(Vec<App>);
+
+impl<'de> Deserialize<'de> for Apps {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Entries;
+        impl<'de> Visitor<'de> for Entries {
+            type Value = Apps;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a list of apps")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Apps, A::Error> {
+                let mut apps = Vec::new();
+                while let Some(entry) = seq.next_element::<&RawValue>()? {
+                    if apps.len() >= MAX_APPS {
+                        return Err(serde::de::Error::custom("too many apps"));
+                    }
+                    let raw = serde_json::from_str::<RawApp>(entry.get());
+                    apps.extend(raw.ok().and_then(App::from_raw));
+                }
+                Ok(Apps(apps))
+            }
+        }
+        deserializer.deserialize_seq(Entries)
     }
 }
 
 #[derive(DeriveDeserialize)]
 struct RawFeed {
-    applist: Vec<Entry>,
+    applist: Apps,
+    /// How many apps the feed says it has.
+    #[serde(default)]
+    apps: Text,
     #[serde(default)]
     last_updated_timestamp: Text,
 }
 
 impl Feed {
     pub(super) fn parse(body: &[u8]) -> Result<Self, FeedError> {
-        let raw: RawFeed = serde_json::from_slice(body).map_err(|error| {
-            tracing::warn!(%error, "the app feed did not parse");
-            FeedError::Format
-        })?;
-        let apps: Vec<App> = raw
-            .applist
-            .into_iter()
-            .filter_map(|entry| entry.0)
-            .collect();
-        // An empty list would answer every search with "nothing found".
-        if apps.is_empty() {
+        let raw: RawFeed =
+            serde_json::from_str(&String::from_utf8_lossy(body)).map_err(|error| {
+                tracing::warn!(%error, "the app feed did not parse");
+                FeedError::Format
+            })?;
+        let mut apps = raw.applist.0;
+        // A list that lost most of its apps would answer searches with a false
+        // "nothing found".
+        let expected = raw.apps.number().unwrap_or(1).max(1);
+        if (apps.len() as u64) < expected.div_ceil(2) {
+            tracing::warn!(expected, usable = apps.len(), "the app feed is incomplete");
             return Err(FeedError::Format);
         }
+        tell_publishers_apart(&mut apps);
         let updated = raw
             .last_updated_timestamp
             .number()
             .and_then(|seconds| DateTime::from_timestamp(i64::try_from(seconds).ok()?, 0))
             .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
         Ok(Self { apps, updated })
+    }
+}
+
+/// Where two publishers would be shown under one name, show what the feed has.
+fn tell_publishers_apart(apps: &mut [App]) {
+    let mut repos: HashMap<String, String> = HashMap::new();
+    let mut shared: HashSet<String> = HashSet::new();
+    for app in apps.iter() {
+        let key = app.publisher.to_lowercase();
+        match repos.get(&key) {
+            Some(repo) if *repo != app.repo => {
+                shared.insert(key);
+            }
+            Some(_) => {}
+            None => {
+                repos.insert(key, app.repo.clone());
+            }
+        }
+    }
+    for app in apps {
+        if shared.contains(&app.publisher.to_lowercase()) {
+            app.publisher = app.repo.clone();
+        }
     }
 }
 
@@ -383,6 +459,48 @@ mod tests {
         assert_eq!(apps[0].publisher, "Muse 360");
         assert_eq!(apps[1].publisher, "SmartPhoneLover");
         assert_eq!(apps[1].kind, Kind::Plugin);
+    }
+
+    #[test]
+    fn a_broken_entry_is_skipped() {
+        let bad = [
+            "null",
+            "5",
+            "\"x\"",
+            r#"{"Name":"a","Name":"b","Repository":"x"}"#,
+            r#"{"Name":"a\ud800","Repository":"x"}"#,
+            r#"{"Name":"a","Repository":"x","downloads":1e999}"#,
+        ];
+        for entry in bad {
+            let apps = parse(&format!(r#"{entry},{{"Name":"ok","Repository":"x/ok"}}"#));
+            assert!(apps.iter().any(|app| app.name == "ok"), "{entry}");
+        }
+    }
+
+    #[test]
+    fn a_feed_that_lost_most_of_its_apps_is_refused() {
+        let one = r#"{"Name":"ok","Repository":"x/ok"}"#;
+        let feed = |count| format!(r#"{{"apps":{count},"applist":[{one}]}}"#);
+        assert!(Feed::parse(feed(2).as_bytes()).is_ok());
+        assert!(Feed::parse(feed(5610).as_bytes()).is_err());
+    }
+
+    #[test]
+    fn look_alike_publishers_stay_apart() {
+        let entry = |repo: &str| format!(r#"{{"Name":"x","Repository":"x","Repo":"{repo}"}}"#);
+        let apps = parse(
+            &[
+                "linuxserver's Repository",
+                "linuxserver",
+                "linuxserver\u{200b}'s Repository",
+                "hotio's Repository",
+            ]
+            .map(entry)
+            .join(","),
+        );
+        let shown: HashSet<&str> = apps.iter().map(|app| app.publisher.as_str()).collect();
+        assert_eq!(shown.len(), 4, "{shown:?}");
+        assert!(shown.contains("hotio"));
     }
 
     #[test]

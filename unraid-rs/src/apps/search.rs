@@ -11,6 +11,7 @@ use super::feed::{App, Feed, Kind};
 const MAX_WORDS: usize = 10;
 /// Characters of the description to show.
 const SHOWN_DESCRIPTION: usize = 300;
+const SHOWN_PUBLISHERS: usize = 10;
 
 #[derive(Debug, Serialize)]
 pub struct Match {
@@ -19,6 +20,9 @@ pub struct Match {
     /// Other listed publishers with an app of this name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub also_from: Vec<String>,
+    /// How many more there are than `also_from` has room for.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub also_from_more: usize,
     pub kind: Kind,
     /// Docker image, or the address of a plugin's `.plg` file.
     pub repository: String,
@@ -43,12 +47,19 @@ pub struct Match {
     pub requires: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub comment: String,
+    /// A warning or note from Community Applications' moderators.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub moderator_comment: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub project: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub support: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub template_url: String,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 pub(super) struct Found {
@@ -159,6 +170,10 @@ impl From<&App> for Lowered {
     }
 }
 
+fn is_listed(app: &App) -> bool {
+    !(app.blacklisted || app.deprecated || app.hidden)
+}
+
 pub(super) fn search(feed: &Feed, text: &str, kind: Option<Kind>) -> Found {
     let words = words(text);
     let whole = squash(text);
@@ -202,8 +217,10 @@ pub(super) fn search(feed: &Feed, text: &str, kind: Option<Kind>) -> Found {
             not_listed.blacklisted += 1;
         } else if app.deprecated {
             not_listed.deprecated += 1;
+        } else if app.hidden {
+            not_listed.hidden += 1;
         }
-        !app.blacklisted && !app.deprecated
+        is_listed(app)
     });
     // Popularity settles near ties. Its logarithm keeps it from drowning the match.
     let rank = |score: u32, app: &App| {
@@ -219,7 +236,7 @@ pub(super) fn search(feed: &Feed, text: &str, kind: Option<Kind>) -> Found {
     // Same names across the whole feed, so a publisher that ranks far down, or on
     // another page, is still mentioned.
     let mut publishers: HashMap<String, BTreeSet<&str>> = HashMap::new();
-    for app in feed.apps.iter().filter(|a| !a.blacklisted && !a.deprecated) {
+    for app in feed.apps.iter().filter(|app| is_listed(app)) {
         publishers
             .entry(squash(&app.name))
             .or_default()
@@ -228,15 +245,14 @@ pub(super) fn search(feed: &Feed, text: &str, kind: Option<Kind>) -> Found {
     let matches = ranked
         .into_iter()
         .map(|(_, app)| {
-            let also_from = publishers
+            let others: Vec<&str> = publishers
                 .get(&squash(&app.name))
                 .into_iter()
                 .flatten()
-                .filter(|publisher| **publisher != app.publisher)
-                .take(10)
-                .map(ToString::to_string)
+                .copied()
+                .filter(|publisher| *publisher != app.publisher)
                 .collect();
-            present(app, also_from)
+            present(app, &others)
         })
         .collect();
     Found {
@@ -246,7 +262,7 @@ pub(super) fn search(feed: &Feed, text: &str, kind: Option<Kind>) -> Found {
     }
 }
 
-fn present(app: &App, also_from: Vec<String>) -> Match {
+fn present(app: &App, others: &[&str]) -> Match {
     let mut description: String = app.overview.chars().take(SHOWN_DESCRIPTION).collect();
     if app.overview.chars().count() > SHOWN_DESCRIPTION {
         description.push('…');
@@ -254,12 +270,17 @@ fn present(app: &App, also_from: Vec<String>) -> Match {
     Match {
         name: app.name.clone(),
         publisher: app.publisher.clone(),
-        also_from,
+        also_from: others
+            .iter()
+            .take(SHOWN_PUBLISHERS)
+            .map(|name| name.chars().take(60).collect())
+            .collect(),
+        also_from_more: others.len().saturating_sub(SHOWN_PUBLISHERS),
         kind: app.kind,
         repository: app.repository.clone(),
         official_image: app.official,
         description,
-        categories: app.categories.iter().take(10).cloned().collect(),
+        categories: app.categories.clone(),
         downloads: app.downloads,
         stars: app.stars,
         beta: app.beta,
@@ -268,6 +289,7 @@ fn present(app: &App, also_from: Vec<String>) -> Match {
         max_unraid_version: app.max_version.clone(),
         requires: app.requires.clone(),
         comment: app.comment.clone(),
+        moderator_comment: app.moderator_comment.clone(),
         project: app.project.clone(),
         support: app.support.clone(),
         template_url: app.template_url.clone(),
@@ -359,13 +381,24 @@ mod tests {
         bad["Blacklist"] = true.into();
         let mut old = app("jellyfin", "old", "x", 5);
         old["Deprecated"] = true.into();
-        let feed = feed(serde_json::json!([bad, old, app("jellyfin", "ok", "x", 1)]));
+        let mut hidden = app("jellyfin", "hidden", "x", 5);
+        hidden["hideFromCA"] = "true".into();
+        let feed = feed(serde_json::json!([
+            bad,
+            old,
+            hidden,
+            app("jellyfin", "ok", "x", 1)
+        ]));
         let found = search(&feed, "jellyfin", None);
         assert_eq!(names(&found), ["ok/jellyfin"]);
         assert!(found.matches[0].also_from.is_empty());
         assert_eq!(
-            (found.not_listed.blacklisted, found.not_listed.deprecated),
-            (1, 1)
+            (
+                found.not_listed.blacklisted,
+                found.not_listed.deprecated,
+                found.not_listed.hidden
+            ),
+            (1, 1, 1)
         );
     }
 

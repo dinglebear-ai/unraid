@@ -273,7 +273,9 @@ is installed.
 
 - **Publishers:** many apps share a name, so each result names its publisher, and `also_from`
   lists the others. A template can run code as root on your server, so the choice matters.
-- **Not listed:** apps the feed marks as blacklisted or deprecated are counted, not shown.
+- **Not listed:** apps that are blacklisted, deprecated or hidden from Community Applications
+  are counted, not shown.
+- **Pages:** up to 20 results at a time, fewer when they're long. Follow `next_offset`.
 - **Where it looks:** the first search downloads the public app list that Community
   Applications uses (about 25 MB, sent compressed where the host supports it). The server
   keeps a small index of it in memory, writes nothing to disk, and asks for a newer list at
