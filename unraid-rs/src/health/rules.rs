@@ -719,7 +719,8 @@ fn parity(r: &Readings, disk_trouble: bool, out: &mut Vec<Finding>) {
                     "Parity",
                     "The array has no parity disk, so a failed disk can't be rebuilt.",
                 )
-                .evidence(evidence("array", "no parity disk is listed")),
+                .evidence(evidence("array", "no parity disk is listed"))
+                .next("If it should have one, open the Main page in Unraid. Its API leaves out a disk that's gone, a failed parity disk too."),
             );
         }
         return;
