@@ -41,3 +41,6 @@ Settings are read from the environment first and then from `~/.unraid/.env`, or
 `/data/.env` in a container. Restart the server after changing them.
 `UNRAID_API_TIMEOUT_SECS` sets how long the server waits for Unraid, 30 seconds by
 default.
+
+With several servers, each has its own settings, such as `UNRAID_SERVER_BACKUP_API_URL` for
+one named `backup`. The error names the setting to check, and the other servers keep working.

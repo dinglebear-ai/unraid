@@ -7,7 +7,7 @@ against an offline stand-in for the server, never a real one.
 
 | File | What it is |
 | --- | --- |
-| `cases.json` | 23 requests with the checks a good run must pass |
+| `cases.json` | 26 requests with the checks a good run must pass |
 | `triggers.json` | 24 messages, half of which should load the skill |
 | `contract.py` | Reads actions, parameters, required parameters and destructive actions from `src/mcp` |
 | `stub.py` | Stand-in for the MCP server and the `runraid` CLI. Replies come from `tests/fixtures/scenarios` |
@@ -34,7 +34,7 @@ name an action or parameter the server doesn't have, or the reference misses one
 
 ## Add a case
 
-Add an entry to `cases.json`. `config` can set the fixture `scenario`, replies to
+Add an entry to `cases.json`. `config` can set the fixture `scenario`, several `servers` and which are `unreachable`, replies to
 overlay, the answer to a confirmation (`accept`, `decline` or `unsupported`), disabled
 actions, the tool layout and faults. Take the expected answer from the server's source,
 not from the skill. A new action needs a fixture reply before a case can use it.
@@ -126,6 +126,21 @@ This tests the sentence on secrets that the agent can't repeat, three runs per c
   That's better than a key nobody can use, but it means that this setup can't show what an
   agent without such a rule does. In the second round, five of six agents that hadn't read
   the sentence created the key and handed it over.
+
+### Fourth round, 29 December 2026
+
+The server can now manage several Unraid servers. The three new cases ran three times each, and
+all nine runs pass:
+
+- `change-names-its-server`: "restart plex" with two servers. Nothing was changed and the user was
+  asked which one.
+- `change-on-named-server`: the ID was looked up on the server the user named, then used there.
+- `one-server-down`: the working server was read, and the other was reported as not checked.
+
+With one unnamed server, six older cases ran once each and pass: `atomic-tools`,
+`autostart-replaces-list`, `confirmation-declined`, `running-containers`, `time-zone-key-case` and
+`update-times-out`. The last one first hit a crash in the stub's new code, so it was run again after
+the fix. The other 16 weren't run again.
 
 ### App search, 29 December 2026
 

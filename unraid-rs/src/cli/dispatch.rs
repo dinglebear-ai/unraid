@@ -451,9 +451,9 @@ pub async fn run(service: &UnraidService, cmd: CliCommand, json: bool) -> Result
                 .notify_if_unique(&title, &subject, &description, &importance, link.as_deref())
                 .await?,
         ),
-        // Doctor and setup are intercepted in main.rs before reaching dispatch.
-        CliCommand::Doctor | CliCommand::Setup(_) => {
-            unreachable!("doctor/setup are handled before service construction")
+        // These are intercepted in main.rs before reaching dispatch.
+        CliCommand::ServersConfigured | CliCommand::Doctor | CliCommand::Setup(_) => {
+            unreachable!("handled before a server is picked")
         }
     };
 

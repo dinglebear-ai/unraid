@@ -796,6 +796,54 @@ async fn destructive_action_decline_stops_before_dispatch() {
     cancel_and_drain(service, stderr).await;
 }
 
+/// Declines every form and keeps its text.
+#[derive(Clone, Default)]
+struct FormReader(Arc<std::sync::Mutex<Vec<String>>>);
+
+impl ClientHandler for FormReader {
+    fn get_info(&self) -> ClientConfig {
+        ElicitingClient::new(ElicitationDecision::Decline, Arc::default()).get_info()
+    }
+
+    async fn create_elicitation(
+        &self,
+        request: ElicitRequestParams,
+        _context: RequestContext<RoleClient>,
+    ) -> Result<ElicitResult, ErrorData> {
+        if let ElicitRequestParams::FormElicitationParams { message, .. } = request {
+            self.0.lock().unwrap().push(message);
+        }
+        Ok(ElicitResult::new(ElicitationAction::Decline))
+    }
+}
+
+#[tokio::test]
+async fn the_stdio_form_names_the_server() {
+    let reader = FormReader::default();
+    let env = [
+        ("UNRAID_API_NAME", "tootie"),
+        ("UNRAID_SERVERS", "shart"),
+        ("UNRAID_SERVER_SHART_API_URL", "http://localhost:2/graphql"),
+        ("UNRAID_SERVER_SHART_API_KEY", "test"),
+    ];
+    let (service, stderr) = stdio_client_with_handler_and_env(reader.clone(), &env)
+        .await
+        .unwrap();
+    let reset = |arguments: serde_json::Value| {
+        CallToolRequestParams::new("unraid").with_arguments(arguments.as_object().unwrap().clone())
+    };
+    let named = json!({"action": "vm_reset", "id": "vm-1", "server": "shart"});
+    let result = service.call_tool(reset(named)).await.unwrap();
+    assert!(text_content(&result).contains("declined by the user"));
+    let unnamed = json!({"action": "vm_reset", "id": "vm-1"});
+    service.call_tool(reset(unnamed)).await.unwrap_err();
+
+    let forms = reader.0.lock().unwrap().clone();
+    assert_eq!(forms.len(), 1);
+    assert!(forms[0].contains("On server: shart"), "{}", forms[0]);
+    cancel_and_drain(service, stderr).await;
+}
+
 #[tokio::test]
 async fn ordinary_mutation_does_not_elicit() {
     let calls = Arc::new(AtomicUsize::new(0));

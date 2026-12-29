@@ -6,6 +6,30 @@ use serde_json::Value;
 
 // ── top-level dispatcher ──────────────────────────────────────────────────────
 
+/// Print `servers-configured`, which has no [`CliCommand`] service method.
+///
+/// [`CliCommand`]: super::CliCommand
+pub fn print_servers(overview: &Value, json: bool) -> anyhow::Result<()> {
+    if json {
+        println!("{}", serde_json::to_string_pretty(overview)?);
+        return Ok(());
+    }
+    for server in overview["servers"].as_array().into_iter().flatten() {
+        let name = server["name"].as_str().unwrap_or("(no name)");
+        let default = if server["default"] == true {
+            "  default for reads"
+        } else {
+            ""
+        };
+        let state = match server["error"].as_str() {
+            Some(error) => format!("not answering ({error})"),
+            None => "reachable".to_owned(),
+        };
+        println!("{name:<32}  {state}{default}");
+    }
+    Ok(())
+}
+
 pub fn print_human(cmd: &str, data: &Value) {
     match cmd {
         "array" => fmt_array(data),

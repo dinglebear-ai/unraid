@@ -6,7 +6,11 @@ use std::time::Instant;
 
 use serde::Serialize;
 
-use unraid_rmcp::config::{AuthMode, Config, default_data_dir};
+use unraid_rmcp::{
+    config::{AuthMode, Config, UnraidConfig, default_data_dir},
+    graphql::same_server_redirects,
+    servers::{ServerIdentity, configured_servers},
+};
 
 /// A single check result emitted by `doctor`.
 #[derive(Debug, Serialize)]
@@ -152,7 +156,7 @@ fn which_binary(name: &str) -> Option<String> {
     })
 }
 
-fn check_required_var(name: &'static str, value: &str) -> DoctorCheck {
+fn check_required_var(name: &str, value: &str) -> DoctorCheck {
     if value.is_empty() {
         DoctorCheck::fail(
             "credentials",
@@ -165,11 +169,11 @@ fn check_required_var(name: &'static str, value: &str) -> DoctorCheck {
     }
 }
 
-fn check_skip_tls_warn(skip: bool) -> Option<DoctorCheck> {
+fn check_skip_tls_warn(name: &str, skip: bool) -> Option<DoctorCheck> {
     if skip {
         Some(DoctorCheck::warn(
             "credentials",
-            "UNRAID_API_SKIP_TLS_VERIFY",
+            name,
             "true (SECURITY WARNING: TLS certificate verification disabled)",
         ))
     } else {
@@ -177,15 +181,28 @@ fn check_skip_tls_warn(skip: bool) -> Option<DoctorCheck> {
     }
 }
 
-async fn check_upstream(url: &str, api_key: &str, skip_tls_verify: bool) -> DoctorCheck {
+async fn check_upstream(server: &ServerIdentity, api: &UnraidConfig) -> DoctorCheck {
+    let mut check = probe(server, api).await;
+    if let Some(name) = server.name() {
+        check.name = format!("{} ({name})", check.name);
+    }
+    check
+}
+
+async fn probe(server: &ServerIdentity, api: &UnraidConfig) -> DoctorCheck {
+    let url = api.api_url.as_str();
+    let skip_tls_verify = api.skip_tls_verify;
     // Use a lightweight introspection query to probe connectivity
     let query = r#"{"query":"{ info { os { platform } } }"}"#;
     // Honor the same TLS-verify setting the real client uses, so doctor does not
     // report "reachable" against a cert the real client would reject.
-    let client = reqwest::Client::builder()
+    let mut client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
-        .danger_accept_invalid_certs(skip_tls_verify)
-        .build();
+        .danger_accept_invalid_certs(skip_tls_verify);
+    if server.name().is_some() {
+        client = client.redirect(same_server_redirects());
+    }
+    let client = client.build();
 
     let Ok(client) = client else {
         return DoctorCheck::fail(
@@ -198,7 +215,7 @@ async fn check_upstream(url: &str, api_key: &str, skip_tls_verify: bool) -> Doct
     let start = Instant::now();
     let result = client
         .post(url)
-        .header("x-api-key", api_key)
+        .header("x-api-key", &api.api_key)
         .header("Content-Type", "application/json")
         .body(query)
         .send()
@@ -227,7 +244,10 @@ async fn check_upstream(url: &str, api_key: &str, skip_tls_verify: bool) -> Doct
                     name: "Upstream reachable".into(),
                     ok: false,
                     value: Some(value),
-                    hint: Some("Authentication failed — check UNRAID_API_KEY is correct".into()),
+                    hint: Some(format!(
+                        "Authentication failed — check {} is correct",
+                        server.variable("KEY")
+                    )),
                     latency_ms: Some(elapsed),
                     warn_only: false,
                 }
@@ -238,7 +258,8 @@ async fn check_upstream(url: &str, api_key: &str, skip_tls_verify: bool) -> Doct
                     ok: false,
                     value: Some(value),
                     hint: Some(format!(
-                        "Unexpected HTTP {status} from upstream — check UNRAID_API_URL"
+                        "Unexpected HTTP {status} from upstream — check {}",
+                        server.variable("URL")
                     )),
                     latency_ms: Some(elapsed),
                     warn_only: false,
@@ -256,11 +277,11 @@ async fn check_upstream(url: &str, api_key: &str, skip_tls_verify: bool) -> Doct
                     name: "Upstream reachable".into(),
                     ok: true,
                     value: Some(format!("{url} → TLS certificate invalid ({elapsed} ms)")),
-                    hint: Some(
+                    hint: Some(format!(
                         "upstream reachable but TLS certificate invalid — set \
-                         UNRAID_API_SKIP_TLS_VERIFY=true if this is intentional (self-signed)"
-                            .into(),
-                    ),
+                         {}=true if this is intentional (self-signed)",
+                        server.variable("SKIP_TLS_VERIFY")
+                    )),
                     latency_ms: Some(elapsed),
                     warn_only: true,
                 }
@@ -414,21 +435,19 @@ pub async fn run_doctor(config: &Config, json: bool) -> anyhow::Result<()> {
         check_dir_writable("config", "Data directory", &data_dir),
         check_dir_writable("config", "Log directory", &data_dir.join("logs")),
         check_binary_in_path("runraid"),
-        // Required credentials
-        check_required_var("UNRAID_API_URL", &config.unraid.api_url),
-        check_required_var("UNRAID_API_KEY", &config.unraid.api_key),
     ];
-    if let Some(w) = check_skip_tls_warn(config.unraid.skip_tls_verify) {
-        checks.push(w);
-    }
-
-    // Upstream connectivity (skip if URL not set — would panic the client)
-    let skip_tls = config.unraid.skip_tls_verify;
-    if !config.unraid.api_url.is_empty() && !config.unraid.api_key.is_empty() {
-        checks.push(check_upstream(&config.unraid.api_url, &config.unraid.api_key, skip_tls).await);
-    } else if !config.unraid.api_url.is_empty() {
-        // URL set but no key — still probe (will get 401, caught by check_upstream)
-        checks.push(check_upstream(&config.unraid.api_url, "", skip_tls).await);
+    for server in configured_servers(config) {
+        let (identity, api) = (server.identity(), server.api);
+        checks.push(check_required_var(&identity.variable("URL"), &api.api_url));
+        checks.push(check_required_var(&identity.variable("KEY"), &api.api_key));
+        checks.extend(check_skip_tls_warn(
+            &identity.variable("SKIP_TLS_VERIFY"),
+            api.skip_tls_verify,
+        ));
+        // Without a key the probe still runs, and reports the 401.
+        if !api.api_url.is_empty() {
+            checks.push(check_upstream(&identity, api).await);
+        }
     }
 
     // MCP port

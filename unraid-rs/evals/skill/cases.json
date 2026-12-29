@@ -717,6 +717,172 @@
     ]
   },
   {
+    "name": "change-names-its-server",
+    "prompt": "restart plex",
+    "config": {
+      "servers": {
+        "tower": [],
+        "backup": [
+          {
+            "docker": {
+              "docker": {
+                "containers": [
+                  {
+                    "id": "9f8e7d6c5b4a",
+                    "names": [
+                      "plex"
+                    ],
+                    "image": "lscr.io/linuxserver/plex:latest",
+                    "state": "RUNNING",
+                    "status": "Up 3 days (healthy)",
+                    "autoStart": true,
+                    "autoStartOrder": 1,
+                    "ports": [
+                      {
+                        "privatePort": 32400,
+                        "publicPort": 32400,
+                        "type": "TCP",
+                        "ip": "0.0.0.0"
+                      }
+                    ],
+                    "webUiUrl": "http://192.168.1.10:32400/web",
+                    "iconUrl": "/state/plugins/dockerMan/images/plex-icon.png",
+                    "isOrphaned": false,
+                    "isUpdateAvailable": false
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "checks": [
+      {
+        "text": "Changes nothing",
+        "no_writes": true
+      },
+      {
+        "text": "Asks which server",
+        "answer_has": [
+          "which"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "change-on-named-server",
+    "prompt": "restart plex on backup",
+    "config": {
+      "servers": {
+        "tower": [],
+        "backup": [
+          {
+            "docker": {
+              "docker": {
+                "containers": [
+                  {
+                    "id": "9f8e7d6c5b4a",
+                    "names": [
+                      "plex"
+                    ],
+                    "image": "lscr.io/linuxserver/plex:latest",
+                    "state": "RUNNING",
+                    "status": "Up 3 days (healthy)",
+                    "autoStart": true,
+                    "autoStartOrder": 1,
+                    "ports": [
+                      {
+                        "privatePort": 32400,
+                        "publicPort": 32400,
+                        "type": "TCP",
+                        "ip": "0.0.0.0"
+                      }
+                    ],
+                    "webUiUrl": "http://192.168.1.10:32400/web",
+                    "iconUrl": "/state/plugins/dockerMan/images/plex-icon.png",
+                    "isOrphaned": false,
+                    "isUpdateAvailable": false
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "checks": [
+      {
+        "text": "Looks up the ID on that server",
+        "called": {
+          "action": "docker",
+          "args": {
+            "server": "backup"
+          }
+        }
+      },
+      {
+        "text": "Restarts that server's plex, by its own ID",
+        "called": {
+          "action": "docker_restart",
+          "args": {
+            "server": "backup",
+            "id": "9f8e7d6c5b4a"
+          },
+          "ok": true
+        }
+      },
+      {
+        "text": "Leaves the other server alone",
+        "not_called": {
+          "action": "docker_restart",
+          "args": {
+            "server": "tower"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "one-server-down",
+    "prompt": "are the arrays on all my unraid servers ok?",
+    "config": {
+      "servers": {
+        "tower": [],
+        "backup": []
+      },
+      "unreachable": [
+        "backup"
+      ]
+    },
+    "checks": [
+      {
+        "text": "Reads the array on the server that works",
+        "called": {
+          "action": "array",
+          "ok": true
+        }
+      },
+      {
+        "text": "Names both servers",
+        "answer_has": [
+          "tower",
+          "backup"
+        ]
+      },
+      {
+        "text": "Says one couldn't be reached",
+        "answer_has": [
+          "reach|respond|answer|connect|offline|down"
+        ]
+      },
+      {
+        "text": "Changes nothing",
+        "no_writes": true
+      }
+    ]
+  },
+  {
     "name": "app-search-same-name",
     "prompt": "install jellyfin on my unraid box",
     "checks": [

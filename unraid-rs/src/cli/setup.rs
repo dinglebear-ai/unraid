@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::Serialize;
 
-use unraid_rmcp::config::{AuthMode, Config, default_data_dir};
+use unraid_rmcp::{
+    config::{AuthMode, Config, default_data_dir},
+    servers::configured_servers,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupCommand {
@@ -213,17 +216,19 @@ fn check(config: &Config, no_repair: bool) -> SetupReport {
         });
     }
 
-    if config.unraid.api_url.is_empty() {
-        report.blocking_failures.push(SetupFailure {
-            code: "missing_unraid_api_url",
-            message: "UNRAID_API_URL is required".into(),
-        });
-    }
-    if config.unraid.api_key.is_empty() {
-        report.blocking_failures.push(SetupFailure {
-            code: "missing_unraid_api_key",
-            message: "UNRAID_API_KEY is required".into(),
-        });
+    for server in configured_servers(config) {
+        let identity = server.identity();
+        for (code, setting, value) in [
+            ("missing_unraid_api_url", "URL", &server.api.api_url),
+            ("missing_unraid_api_key", "KEY", &server.api.api_key),
+        ] {
+            if value.is_empty() {
+                report.blocking_failures.push(SetupFailure {
+                    code,
+                    message: format!("{} is required", identity.variable(setting)),
+                });
+            }
+        }
     }
 
     validate_auth(config, &mut report);
@@ -324,6 +329,41 @@ fn setup_data_dir() -> PathBuf {
         .unwrap_or_else(default_data_dir)
 }
 
+/// The settings of every configured server, so a repair never drops one.
+fn server_lines(config: &Config) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(name) = config
+        .unraid
+        .name
+        .as_deref()
+        .filter(|name| !name.is_empty())
+    {
+        lines.push(format!("UNRAID_API_NAME={name}"));
+    }
+    if let Some(name) = &config.default_server {
+        lines.push(format!("UNRAID_DEFAULT_SERVER={name}"));
+    }
+    if !config.servers.is_empty() {
+        let names: Vec<&str> = config.servers.keys().map(String::as_str).collect();
+        lines.push(format!("UNRAID_SERVERS={}", names.join(",")));
+    }
+    for server in configured_servers(config) {
+        let (identity, api) = (server.identity(), server.api);
+        let mut push = |setting: &str, value: &str| {
+            if !value.is_empty() {
+                lines.push(format!("{}={value}", identity.variable(setting)));
+            }
+        };
+        push("URL", &api.api_url);
+        push("KEY", &api.api_key);
+        // Always written: leaving out a `false` would let a `true` in config.toml win.
+        push("SKIP_TLS_VERIFY", &api.skip_tls_verify.to_string());
+        push("CA_BUNDLE", api.ca_bundle.as_deref().unwrap_or_default());
+        push("TIMEOUT_SECS", &api.timeout_secs.to_string());
+    }
+    lines
+}
+
 fn write_env_file(data_dir: &Path, config: &Config) -> Result<()> {
     let env_path = data_dir.join(".env");
     let mut lines = vec![
@@ -353,15 +393,7 @@ fn write_env_file(data_dir: &Path, config: &Config) -> Result<()> {
     {
         lines.push(format!("UNRAID_RMCP_TOKEN={token}"));
     }
-    if !config.unraid.api_url.is_empty() {
-        lines.push(format!("UNRAID_API_URL={}", config.unraid.api_url));
-    }
-    if !config.unraid.api_key.is_empty() {
-        lines.push(format!("UNRAID_API_KEY={}", config.unraid.api_key));
-    }
-    if config.unraid.skip_tls_verify {
-        lines.push("UNRAID_API_SKIP_TLS_VERIFY=true".into());
-    }
+    lines.extend(server_lines(config));
     if config.mcp.auth.mode == AuthMode::OAuth {
         lines.push("UNRAID_RMCP_AUTH_MODE=oauth".into());
         if let Some(value) = &config.mcp.auth.public_url {

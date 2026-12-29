@@ -17,6 +17,7 @@ pub mod mcp;
 pub mod mock;
 
 pub mod observability;
+pub mod servers;
 pub mod token_limit;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -26,10 +27,12 @@ pub mod testing {
 
     use crate::{
         app::UnraidService,
+        apps::AppCatalog,
         config::{McpConfig, UnraidConfig},
         graphql::UnraidClient,
         mcp::{AppState, AuthPolicy},
         observability::Counters,
+        servers::UnraidServers,
     };
 
     fn stub_service() -> UnraidService {
@@ -48,7 +51,8 @@ pub mod testing {
         AppState {
             config: McpConfig::default(),
             auth_policy: AuthPolicy::LoopbackDev,
-            service: stub_service(),
+            servers: UnraidServers::single(stub_service()),
+            apps: Arc::default(),
             counters: Counters::new(),
         }
     }
@@ -60,7 +64,8 @@ pub mod testing {
                 ..McpConfig::default()
             },
             auth_policy: AuthPolicy::Mounted { auth_state: None },
-            service: stub_service(),
+            servers: UnraidServers::single(stub_service()),
+            apps: Arc::default(),
             counters: Counters::new(),
         }
     }
@@ -85,7 +90,8 @@ pub mod testing {
             auth_policy: AuthPolicy::Mounted {
                 auth_state: Some(auth_state.clone()),
             },
-            service: stub_service(),
+            servers: UnraidServers::single(stub_service()),
+            apps: Arc::default(),
             counters: Counters::new(),
         };
         (state, auth_state)
@@ -139,7 +145,7 @@ pub mod testing {
     /// A loopback `AppState` with no Unraid server, whose app feed is at `url`.
     pub fn stub_state_with_app_feed(url: &str) -> AppState {
         AppState {
-            service: stub_service().with_app_feed(url),
+            apps: Arc::new(AppCatalog::for_tests(vec![url.to_string()])),
             ..state_with_upstream("http://127.0.0.1:1/graphql")
         }
     }
@@ -156,16 +162,28 @@ pub mod testing {
             api_url: url.to_string(),
             api_key: "test".into(),
             skip_tls_verify: true,
-            ca_bundle: None,
             timeout_secs,
+            ..UnraidConfig::default()
         })
         .expect("stub client should build");
         AppState {
             config: McpConfig::default(),
             auth_policy: AuthPolicy::LoopbackDev,
-            service: UnraidService::new(client),
+            servers: UnraidServers::single(UnraidService::new(client)),
+            apps: Arc::default(),
             counters: Counters::new(),
         }
+    }
+
+    /// A loopback `AppState` for a config that names its servers.
+    pub fn state_with_servers(config: &crate::config::Config) -> anyhow::Result<AppState> {
+        Ok(AppState {
+            config: config.mcp.clone(),
+            auth_policy: AuthPolicy::LoopbackDev,
+            servers: UnraidServers::new(config)?,
+            apps: Arc::default(),
+            counters: Counters::new(),
+        })
     }
 
     /// Drive the `unraid` tool dispatch by name + args without the transport layer.

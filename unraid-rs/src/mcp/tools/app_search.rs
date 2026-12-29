@@ -30,8 +30,8 @@ pub(super) async fn run(
         })
         .transpose()?;
     let results = state
-        .service
-        .app_search(Query {
+        .apps
+        .search(Query {
             text: query,
             kind,
             limit: limit.unwrap_or(10).clamp(1, MAX_RESULTS),

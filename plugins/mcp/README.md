@@ -98,6 +98,21 @@ The settings page exposes `UNRAID_RMCP_PROJECTION` with `legacy` (default), `ato
   readable file it cannot be migrated, and the service log says so at startup —
   set the bundle path yourself rather than disabling verification.
 
+## Several Unraid servers
+
+The settings page only knows the box it runs on. To manage others as well, add them to
+`/boot/config/plugins/unraid-mcp/.env` by hand and restart the service. The page keeps
+lines it doesn't manage, and never shows the keys.
+
+```bash
+UNRAID_API_NAME='tootie'
+UNRAID_SERVERS='shart'
+UNRAID_SERVER_SHART_API_URL='https://shart.example/graphql'
+UNRAID_SERVER_SHART_API_KEY='...'
+```
+
+[Several Unraid Servers](../../unraid-rs/README.md#several-unraid-servers) has the rules.
+
 ## Update integrity
 
 `Update` in Settings downloads the release binary and checks it three ways
