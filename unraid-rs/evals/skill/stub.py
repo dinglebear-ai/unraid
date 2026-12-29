@@ -215,6 +215,7 @@ class Stub:
         """Like `take_target`: pick the server and take its name out of the arguments."""
         args = dict(args)
         name = args.pop("server", None)
+        self.server = None
         if action in self.contract.local:
             if name is not None:
                 raise InvalidParams(f'"server" is not a parameter of action={action}, which doesn\'t ask one Unraid server.')

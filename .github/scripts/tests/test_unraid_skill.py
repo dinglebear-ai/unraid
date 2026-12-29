@@ -80,6 +80,16 @@ class EvalTests(unittest.TestCase):
         failed, text = self.answer({"faults": {"array": {"then_containers": []}}}, "array")
         self.assertTrue(failed and "\nUNRAID_API_TIMEOUT_SECS" in text, text)
 
+    def test_stub_local_actions_survive_a_server_that_is_down(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = {"servers": {"tower": [], "backup": []}, "unreachable": ["backup"]}
+            (Path(folder) / "config.json").write_text(json.dumps(config), encoding="utf-8")
+            session = stub.Stub(Path(folder))
+            self.assertTrue(session.call("unraid", {"action": "array", "server": "backup"})[0])
+            for action in ("servers_configured", "status", "help"):
+                failed, text = session.call("unraid", {"action": action})
+                self.assertFalse(failed or '"_server"' in text, text)
+
     def test_stub_refuses_a_change_without_a_server(self):
         servers = {"servers": {"tower": [], "backup": []}}
         for arguments in ({}, {"server": "bakup"}):
