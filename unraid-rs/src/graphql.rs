@@ -38,6 +38,9 @@ pub enum UpstreamError {
     /// The server's Unraid API has no such field.
     #[error("{0}")]
     MissingAction(&'static str),
+    /// Unraid has no restart of its own, and our stop and start did not go through.
+    #[error("{0}")]
+    ContainerNotRestarted(String),
     /// Any other upstream-side failure (5xx, GraphQL errors, malformed response).
     #[error("{0}")]
     Other(String),

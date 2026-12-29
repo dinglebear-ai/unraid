@@ -71,7 +71,7 @@ impl UnraidClient {
 }
 
 fn failed(reason: &str) -> anyhow::Error {
-    UpstreamError::Other(reason.to_string()).into()
+    UpstreamError::ContainerNotRestarted(reason.to_string()).into()
 }
 
 /// The one container a reference points at, with its state. Docker accepts an ID,

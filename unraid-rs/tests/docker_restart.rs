@@ -100,6 +100,7 @@ async fn an_unknown_container_is_left_alone() {
     let (answer, calls) = restart("RUNNING", false, "nope").await;
     let error = answer.unwrap_err();
     assert!(error.contains("nothing was stopped"), "{error}");
+    assert!(!error.contains("UNRAID_API_KEY"), "{error}");
     assert_eq!(calls, ["restart("]);
 }
 
