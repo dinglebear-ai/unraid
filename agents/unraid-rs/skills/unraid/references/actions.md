@@ -55,7 +55,7 @@ Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk
 | `docker_unpause` | W | **`id`** | Resume a paused container |
 | `docker_update_container` | W | **`id`** | Pull and apply the update for one container. Can take longer than the 30 second timeout |
 | `docker_update_containers` | W | **`ids`** | The same for several |
-| `docker_update_all_containers` | W |  | Update everything that has an update |
+| `docker_update_all_containers` | W |  | Update everything that `docker` lists with an update. Unraid 7.3.2 never lists Docker's official images, such as `nginx`: update those by ID |
 | `docker_remove_container` | W! | **`id`**, `with_image` | Remove a container, and its image with `with_image=true`. App data stays |
 | `docker_update_autostart_configuration` | W | **`entries`**, `persist_user_preferences` | Replace the whole autostart list; see SKILL.md |
 | `refresh_docker_digests` | W |  | Check again which containers have updates |
