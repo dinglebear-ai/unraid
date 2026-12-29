@@ -2,7 +2,7 @@
 //! can't answer costs that check only, not the whole report.
 //!
 //! These select fields that the plain read actions leave out (thresholds,
-//! unmountable disks, port conflicts) without changing what those actions return.
+//! unmountable disks) without changing what those actions return.
 
 use crate::gql_typed::schema;
 use crate::gql_typed::{
@@ -142,39 +142,6 @@ pub(crate) struct Container {
     pub state: ContainerState,
     pub status: String,
     pub auto_start: bool,
-}
-
-/// Separate from the containers, because older Unraid API versions lack it.
-#[derive(cynic::QueryFragment)]
-#[cynic(graphql_type = "Query")]
-pub(crate) struct PortConflictsSource {
-    pub docker: Option<DockerPorts>,
-}
-
-#[derive(cynic::QueryFragment)]
-#[cynic(graphql_type = "Docker", rename_all = "camelCase")]
-pub(crate) struct DockerPorts {
-    pub port_conflicts: PortConflicts,
-}
-
-#[derive(cynic::QueryFragment)]
-#[cynic(graphql_type = "DockerPortConflicts", rename_all = "camelCase")]
-pub(crate) struct PortConflicts {
-    pub lan_ports: Vec<LanPortConflict>,
-}
-
-#[derive(cynic::QueryFragment)]
-#[cynic(graphql_type = "DockerLanPortConflict", rename_all = "camelCase")]
-pub(crate) struct LanPortConflict {
-    pub lan_ip_port: String,
-    pub containers: Vec<PortConflictContainer>,
-}
-
-#[derive(cynic::QueryFragment)]
-#[cynic(graphql_type = "DockerPortConflictContainer")]
-pub(crate) struct PortConflictContainer {
-    pub id: crate::gql_typed::PrefixedID,
-    pub name: String,
 }
 
 #[derive(cynic::QueryFragment)]

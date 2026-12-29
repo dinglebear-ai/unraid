@@ -260,7 +260,6 @@ pub(crate) async fn check(
         metrics,
         notifications,
         docker,
-        ports,
         (ups_config, ups),
         log,
     ) = tokio::join!(
@@ -271,7 +270,6 @@ pub(crate) async fn check(
         g.read("metrics", queries::MetricsSource::build(())),
         g.read("notifications", queries::NotificationsSource::build(())),
         g.read("docker", queries::DockerSource::build(())),
-        g.read("docker", queries::PortConflictsSource::build(())),
         ups,
         log,
     );
@@ -314,21 +312,14 @@ pub(crate) async fn check(
             .map(|s| s.notifications.warnings_and_alerts),
         ..Readings::default()
     };
-    let (docker, ports) = if stopped {
-        let reason = || "containers don't run while the array is stopped".to_string();
-        (Outcome::Skipped(reason()), Outcome::Skipped(reason()))
+    let docker = if stopped {
+        Outcome::Skipped("containers don't run while the array is stopped".to_string())
     } else {
-        (docker, ports)
+        docker
     };
     readings.docker = seen.take_part("containers", docker, "Docker is off in Unraid", |s| {
         s.docker
     });
-    readings.ports = seen.take_part(
-        "container port conflicts",
-        ports,
-        "Docker is off in Unraid",
-        |s| s.docker.map(|docker| docker.port_conflicts),
-    );
     // Only the UPS itself is worth reporting. The setting just explains a gap.
     seen.calls += u64::from(!matches!(ups_config, Outcome::Skipped(_)));
     seen.failed_calls += u64::from(matches!(ups_config, Outcome::Failed(_)));

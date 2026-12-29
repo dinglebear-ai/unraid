@@ -5,9 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use super::queries::{
-    Array, ArrayDisk, Container, Docker, Metrics, Parity, PortConflicts, Thresholds, Vars,
-};
+use super::queries::{Array, ArrayDisk, Container, Docker, Metrics, Parity, Thresholds, Vars};
 use super::syslog::{DiskEvents, Event, Syslog, whole_disk};
 use super::{Evidence, Finding, Severity};
 use crate::gql_typed::{
@@ -37,7 +35,6 @@ pub(crate) struct Readings {
     pub metrics: Option<Metrics>,
     pub notifications: Option<Vec<NotificationRead>>,
     pub docker: Option<Docker>,
-    pub ports: Option<PortConflicts>,
     pub ups: Option<Vec<UpsDevice>>,
     pub syslog: Option<Syslog>,
 }
@@ -71,9 +68,6 @@ pub(crate) fn findings(r: &Readings) -> Vec<Finding> {
     }
     if let Some(docker) = &r.docker {
         containers(docker, r.syslog.as_ref(), &mut out);
-        if let Some(ports) = &r.ports {
-            port_conflicts(docker, ports, &mut out);
-        }
     }
     for ups in r.ups.iter().flatten() {
         ups_status(ups, &mut out);
@@ -716,7 +710,9 @@ fn parity(r: &Readings, disk_trouble: bool, out: &mut Vec<Finding>) {
         let died = out
             .iter()
             .any(|finding| finding.subject.starts_with("Parity"));
-        if !array.disks.is_empty() && !died {
+        // Any other state means that Unraid is asking about a missing disk.
+        let settled = matches!(array.state, ArrayState::Started | ArrayState::Stopped);
+        if settled && !array.disks.is_empty() && !died {
             out.push(
                 Finding::new(
                     Severity::Info,
@@ -1093,9 +1089,10 @@ fn containers(docker: &Docker, log: Option<&Syslog>, out: &mut Vec<Finding>) {
                 .evidence(evidence("docker", state))
                 .next("Read its logs. The last lines usually say why."),
             None => new(
-                Severity::Info,
+                Severity::Warning,
                 "This container has never started, although it's set to start automatically.",
-            ),
+            )
+            .next("Start it in Unraid and read the error. A port that another container already uses is a common reason."),
         });
     }
     if !others.is_empty() {
@@ -1109,48 +1106,6 @@ fn containers(docker: &Docker, log: Option<&Syslog>, out: &mut Vec<Finding>) {
                 ),
             )
             .evidence(evidence("docker", listed(&others))),
-        );
-    }
-}
-
-fn port_conflicts(docker: &Docker, ports: &PortConflicts, out: &mut Vec<Finding>) {
-    for conflict in &ports.lan_ports {
-        let state = |id: &str| docker.containers.iter().find(|c| c.id.0 == id);
-        let stopped: Vec<&Container> = conflict
-            .containers
-            .iter()
-            .filter_map(|c| state(&c.id.0))
-            .filter(|c| !matches!(c.state, ContainerState::Running))
-            .collect();
-        // If they all run, they don't really share the port.
-        if stopped.is_empty() {
-            continue;
-        }
-        let names: Vec<String> = conflict
-            .containers
-            .iter()
-            .map(|c| c.name.trim_start_matches('/').to_string())
-            .collect();
-        let wanted = stopped.iter().any(|c| c.auto_start);
-        out.push(
-            Finding::new(
-                if wanted {
-                    Severity::Warning
-                } else {
-                    Severity::Info
-                },
-                &format!("Port {}", conflict.lan_ip_port),
-                "More than one container is set to use this port, so only one of them can run at a time.",
-            )
-            .evidence(evidence("docker", format!("set on {}", listed(&names))))
-            .evidence(evidence(
-                "docker",
-                format!(
-                    "not running: {}",
-                    listed(&stopped.iter().map(|c| container_name(c)).collect::<Vec<_>>())
-                ),
-            ))
-            .next("Give one of them another port."),
         );
     }
 }

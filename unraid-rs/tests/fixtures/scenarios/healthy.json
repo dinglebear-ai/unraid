@@ -247,11 +247,7 @@
           "isOrphaned": false,
           "isUpdateAvailable": false
         }
-      ],
-      "portConflicts": {
-        "containerPorts": [],
-        "lanPorts": []
-      }
+      ]
     }
   },
   "docker_organizer_names": {

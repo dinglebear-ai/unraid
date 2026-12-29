@@ -8,7 +8,6 @@
       "memory",
       "unread alerts",
       "containers",
-      "container port conflicts",
       "UPS",
       "syslog, 5 lines from Dec 28 02:11:04 to Dec 28 02:11:05"
     ],
@@ -98,7 +97,6 @@
       "memory",
       "unread alerts",
       "containers",
-      "container port conflicts",
       "UPS",
       "syslog, 3 lines from Jun 15 17:58:01 to Jun 15 18:00:00"
     ],
@@ -206,7 +204,6 @@
       "memory",
       "unread alerts",
       "containers",
-      "container port conflicts",
       "UPS",
       "syslog, 3 lines from Jun 15 17:58:01 to Jun 15 18:00:00"
     ],
@@ -286,7 +283,6 @@
       "memory",
       "unread alerts",
       "containers",
-      "container port conflicts",
       "UPS",
       "syslog, 3 lines from Jun 15 17:58:01 to Jun 15 18:00:00"
     ],
@@ -322,7 +318,6 @@
       "memory",
       "unread alerts",
       "containers",
-      "container port conflicts",
       "UPS",
       "syslog, 3 lines from Jun 15 17:58:01 to Jun 15 18:00:00"
     ],

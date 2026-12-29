@@ -19,13 +19,7 @@ impl Respond for Server {
         let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
         let query = body["query"].as_str().unwrap_or_default();
         let key = classify_query(query).unwrap_or_default();
-        // The health check asks about port conflicts in a query of its own.
-        let port_conflicts = query.contains("portConflicts");
-        let replaced = port_conflicts
-            .then(|| self.replaced.get("port_conflicts"))
-            .flatten()
-            .or_else(|| self.replaced.get(&*key));
-        let reply = match replaced {
+        let reply = match self.replaced.get(&*key) {
             Some(Value::Null) => json!({ "errors": [{ "message": "no" }] }),
             Some(data) => json!({ "data": data }),
             None => self.scenario.respond(query),
@@ -109,11 +103,8 @@ fn container(name: &str, state: &str, status: &str, auto_start: bool) -> Value {
         "state": state, "status": status, "autoStart": auto_start })
 }
 
-fn docker(containers: Vec<Value>, lan_ports: Value) -> Value {
-    json!({ "docker": {
-        "containers": containers,
-        "portConflicts": { "lanPorts": lan_ports }
-    }})
+fn docker(containers: Vec<Value>) -> Value {
+    json!({ "docker": { "containers": containers } })
 }
 
 const CABLE_LOG: &str = "\
@@ -132,7 +123,7 @@ async fn a_healthy_server_has_no_problems_but_still_says_what_is_unknown() {
     assert!(summary.starts_with("No problems found in what could be checked."));
     assert!(gaps(&report).contains("SMART status and details"));
     assert!(gaps(&report).contains("ZFS and Btrfs"));
-    assert_eq!(report["checked"].as_array().unwrap().len(), 10);
+    assert_eq!(report["checked"].as_array().unwrap().len(), 9);
 }
 
 #[tokio::test]
@@ -223,7 +214,7 @@ async fn a_failed_source_is_named_and_the_rest_still_runs() {
     )
     .await;
     finding(&report, "disk1 (sdc)");
-    assert!(gaps(&report).contains("container port conflicts"));
+    assert!(gaps(&report).contains("containers"));
     assert!(gaps(&report).contains("syslog"));
     assert!(
         report["summary"]
@@ -281,7 +272,7 @@ async fn an_allowlist_with_only_the_health_check_runs_all_of_it() {
         ..McpToolsConfig::default()
     };
     let (_, asked) = check_with("healthy", [], tools).await;
-    assert_eq!(asked.len(), 11, "{asked:?}");
+    assert_eq!(asked.len(), 10, "{asked:?}");
 }
 
 #[tokio::test]
@@ -290,18 +281,15 @@ async fn containers_are_judged_by_exit_code_and_autostart() {
         "healthy",
         [(
             "docker",
-            docker(
-                vec![
-                    container("crashed", "EXITED", "Exited (1) 2 hours ago", true),
-                    container("stopped", "EXITED", "Exited (0) 2 hours ago", true),
-                    container("looping", "RUNNING", "Restarting (1) 5 seconds ago", true),
-                    container("sick", "RUNNING", "Up 3 days (unhealthy)", true),
-                    container("fine", "RUNNING", "Up 3 days (healthy)", true),
-                    container("parked", "EXITED", "Exited (0) 3 weeks ago", false),
-                    container("oldcrash", "EXITED", "Exited (2) 3 weeks ago", false),
-                ],
-                json!([]),
-            ),
+            docker(vec![
+                container("crashed", "EXITED", "Exited (1) 2 hours ago", true),
+                container("stopped", "EXITED", "Exited (0) 2 hours ago", true),
+                container("looping", "RUNNING", "Restarting (1) 5 seconds ago", true),
+                container("sick", "RUNNING", "Up 3 days (unhealthy)", true),
+                container("fine", "RUNNING", "Up 3 days (healthy)", true),
+                container("parked", "EXITED", "Exited (0) 3 weeks ago", false),
+                container("oldcrash", "EXITED", "Exited (2) 3 weeks ago", false),
+            ]),
         )],
     )
     .await;
@@ -333,15 +321,12 @@ async fn containers_are_judged_by_exit_code_and_autostart() {
 #[tokio::test]
 async fn a_killed_container_is_tied_to_memory_only_with_a_log_line() {
     let killed = || {
-        docker(
-            vec![container(
-                "plex",
-                "EXITED",
-                "Exited (137) 9 hours ago",
-                true,
-            )],
-            json!([]),
-        )
+        docker(vec![container(
+            "plex",
+            "EXITED",
+            "Exited (137) 9 hours ago",
+            true,
+        )])
     };
     let without = check("healthy", [("docker", killed())]).await;
     assert!(
@@ -362,29 +347,12 @@ async fn a_killed_container_is_tied_to_memory_only_with_a_log_line() {
 }
 
 #[tokio::test]
-async fn a_port_conflict_counts_only_when_it_stops_a_container() {
-    let conflict = json!([{ "lanIpPort": "192.168.1.10:8080", "publicPort": 8080, "type": "TCP",
-        "containers": [{ "id": "id-a", "name": "a" }, { "id": "id-b", "name": "b" }] }]);
-    let both_run = docker(
-        vec![
-            container("a", "RUNNING", "Up 1 day", true),
-            container("b", "RUNNING", "Up 1 day", true),
-        ],
-        conflict.clone(),
-    );
-    assert!(findings(&check("healthy", [("docker", both_run)]).await).is_empty());
-    let one_down = docker(
-        vec![
-            container("a", "RUNNING", "Up 1 day", true),
-            container("b", "EXITED", "Created", true),
-        ],
-        conflict,
-    );
-    let report = check("healthy", [("docker", one_down)]).await;
-    assert_eq!(
-        finding(&report, "Port 192.168.1.10:8080")["severity"],
-        "warning"
-    );
+async fn a_container_that_never_started_is_a_warning() {
+    let created = docker(vec![container("new", "EXITED", "Created", true)]);
+    let report = check("healthy", [("docker", created)]).await;
+    let new = finding(&report, "new");
+    assert_eq!(new["severity"], "warning");
+    assert!(new["next_step"].to_string().contains("port"));
 }
 
 #[tokio::test]
@@ -546,6 +514,17 @@ async fn a_dead_disk_that_the_api_leaves_out_is_found_by_its_alert() {
         .collect();
     assert_eq!(parity.len(), 1, "{report:#}");
     assert_eq!(parity[0]["severity"], "critical");
+    // The state on a real server that was started with its parity disk gone.
+    let array = array_with(|a| {
+        a["state"] = json!("DISABLE_DISK");
+        a["parities"] = json!([]);
+        for disk in a["disks"].as_array_mut().unwrap() {
+            disk["fsSize"] = json!(0);
+        }
+    });
+    let report = check("healthy", [("array", array)]).await;
+    assert_eq!(finding(&report, "Array")["severity"], "critical");
+    assert!(!report.to_string().contains("has no parity disk, so"));
     // An old alert about a disk that is back is only an unread alert.
     let report = check("healthy", [("notifications", dead_disk_alert("Disk 2"))]).await;
     assert_eq!(findings(&report).len(), 1, "{report:#}");
@@ -626,7 +605,7 @@ async fn a_huge_server_still_returns_whole_json() {
             )
         })
         .collect();
-    let report = check("degraded", [("docker", docker(many, json!([])))]).await;
+    let report = check("degraded", [("docker", docker(many))]).await;
     assert!(report["findings_left_out"].as_u64().unwrap() > 300);
     assert!(serde_json::to_string_pretty(&report).unwrap().len() < 40_000);
     finding(&report, "disk1 (sdc)");
@@ -665,26 +644,6 @@ async fn a_missing_data_disk_is_still_critical() {
     let array = array_with(|a| a["disks"][0]["status"] = json!("DISK_NP_DSBL"));
     let report = check("healthy", [("array", array)]).await;
     assert_eq!(finding(&report, "disk1")["severity"], "critical");
-}
-
-#[tokio::test]
-async fn an_older_api_without_port_conflicts_still_has_its_containers_checked() {
-    let containers = docker(
-        vec![container(
-            "crashed",
-            "EXITED",
-            "Exited (1) 1 hour ago",
-            true,
-        )],
-        json!([]),
-    );
-    let report = check(
-        "healthy",
-        [("docker", containers), ("port_conflicts", Value::Null)],
-    )
-    .await;
-    finding(&report, "crashed");
-    assert!(gaps(&report).contains("container port conflicts"));
 }
 
 #[tokio::test]
@@ -765,30 +724,24 @@ async fn repeated_parity_errors_mean_hardware_only_after_a_correcting_check() {
 async fn a_container_nobody_expects_to_run_is_not_blamed_on_memory() {
     let line =
         "Dec 28 03:00:02 Tower kernel: Out of memory: Killed process 991 (java) total-vm:1kB\n";
-    let parked = docker(
-        vec![container(
-            "parked",
-            "EXITED",
-            "Exited (137) 3 weeks ago",
-            false,
-        )],
-        json!([]),
-    );
+    let parked = docker(vec![container(
+        "parked",
+        "EXITED",
+        "Exited (137) 3 weeks ago",
+        false,
+    )]);
     let report = check("healthy", [("docker", parked), ("log_file", log(line))]).await;
     assert!(!report.to_string().contains("parked"), "{report:#}");
 }
 
 #[tokio::test]
 async fn wording_never_leans_on_a_log_that_was_not_read() {
-    let killed = docker(
-        vec![container(
-            "plex",
-            "EXITED",
-            "Exited (137) 9 hours ago",
-            true,
-        )],
-        json!([]),
-    );
+    let killed = docker(vec![container(
+        "plex",
+        "EXITED",
+        "Exited (137) 9 hours ago",
+        true,
+    )]);
     let report = check(
         "disk-failing",
         [("docker", killed), ("log_file", Value::Null)],
