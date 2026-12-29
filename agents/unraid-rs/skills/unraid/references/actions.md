@@ -20,9 +20,9 @@ Contents: [Array, disks and parity](#array-disks-and-parity), [Docker](#docker),
 | `shares` | R | `name`, `limit`, `offset` | User shares: size, free, used, cache setting |
 | `array_set_state` | W! | **`desired_state`**, `decryption_password`, `decryption_keyfile` | `desired_state` is `START` or `STOP`. Only `STOP` is confirmed. Starting an encrypted array takes `decryption_password` or `decryption_keyfile`: have the user unlock it on the Unraid page rather than send a passphrase through chat |
 | `array_add_disk_to_array` | W | **`id`**, `slot` | Add a disk, optionally to a given `slot` |
-| `array_remove_disk_from_array` | W! | **`id`**, `slot` | Remove a disk. The array must be stopped, and newer Unraid API versions don't support it |
+| `array_remove_disk_from_array` | W! | **`id`**, `slot` | Remove a disk. Unraid removes whatever is in `slot`, whichever `id` you send, so check both in `array`. The array must be stopped, and newer Unraid API versions don't support it |
 | `array_mount_array_disk` | W | **`id`** | Mount one array disk |
-| `array_unmount_array_disk` | W | **`id`** | Unmount one array disk |
+| `array_unmount_array_disk` | W! | **`id`** | Unmount one array disk |
 | `array_clear_array_disk_statistics` | W! | **`id`** | Reset one disk's counters, error count included, so note the errors first |
 | `parity_check_start` | W | `correct` | `correct=true` writes corrections, `false` (default) only reports |
 | `parity_check_pause` | W |  | Pause the running check |
@@ -125,7 +125,7 @@ Folders on Unraid's Docker page. They change the layout, not the containers. No 
 | `update_server_identity` | W | **`name`**, `comment`, `sys_model` | Change the name, comment or model. `name` is always required, so pass the current one to keep it |
 | `update_system_time` | W! | `input` | Time zone, NTP or manual time; shape in SKILL.md |
 | `update_temperature_config` | W | `input` | `input` keys, all optional: `enabled`, `polling_interval`, `default_unit`, `sensors` {`lm_sensors` {`enabled`, `config_path`}, `smartctl` {`enabled`}, `ipmi` {`enabled`, `args`}}, `thresholds` {`cpu_warning`, `cpu_critical`, `disk_warning`, `disk_critical`, `warning`, `critical`}, `history` {`max_readings`, `retention_ms`} |
-| `update_settings` | W | **`input`** | `input` is a JSON object of settings. Read `settings` first for the keys, and send only what changes |
+| `update_settings` | W! | **`input`** | `input` is a JSON object of settings. Read `settings` first for the keys, and send only what changes |
 | `update_ssh_settings` | W! | **`enabled`**, **`port`** | Turn SSH on or off and set its port. Can cut off the user's shell access |
 
 ## UPS
@@ -147,7 +147,7 @@ Folders on Unraid's Docker page. They change the layout, not the containers. No 
 | `unraid_plugins_install_language` | W! | `name`, **`url`**, `forced` | The same for a language pack |
 | `plugin_install_operations` | R |  | Running and finished installs |
 | `plugin_install_operation` | R | **`id`** | One install and its output |
-| `add_plugin` | W | `input` | Add Unraid API modules by package name; shape in SKILL.md |
+| `add_plugin` | W! | `input` | Add Unraid API modules by package name; shape in SKILL.md |
 | `remove_plugin` | W! | `input` | Remove Unraid API modules. It can't uninstall a `.plg` plugin, and no action does |
 
 ## API keys and permissions
@@ -156,17 +156,17 @@ Roles are `ADMIN`, `CONNECT`, `GUEST` and `VIEWER`. `permissions` is `[{"resourc
 
 | Action | | Arguments | What it does |
 | --- | --- | --- | --- |
-| `api_keys` | R |  | All keys. The answer holds the secret values: don't repeat them |
-| `api_key` | R | **`id`** | One key, secret included |
+| `api_keys` | R |  | All keys with their roles and permissions, without the secrets |
+| `api_key` | R | **`id`** | One key, without its secret |
 | `api_key_possible_roles` | R |  | Valid roles |
 | `api_key_possible_permissions` | R |  | Valid resources and actions |
 | `get_permissions_for_roles` | R | **`roles`** | What roles allow |
 | `preview_effective_permissions` | R | `roles`, `permissions` | What roles plus extra permissions would allow |
 | `get_available_auth_actions` | R |  | Valid permission verbs |
 | `get_api_key_creation_form_schema` | R |  | The web form's schema |
-| `api_key_create` | W | **`name`**, `description`, `roles`, `permissions`, `overwrite` | New key. `overwrite=true` replaces a key of the same name |
-| `api_key_update` | W | **`id`**, `name`, `description`, `roles`, `permissions` | Change a key |
-| `api_key_add_role` | W | **`api_key_id`**, **`role`** | Add a role |
+| `api_key_create` | W! | **`name`**, `description`, `roles`, `permissions`, `overwrite` | New key, at least one role or permission. Returns the secret once, and only for a new name. `overwrite=true` replaces the access of a key with that name |
+| `api_key_update` | W! | **`id`**, `name`, `description`, `roles`, `permissions` | Change a key. `roles` or `permissions` is needed every time, and replaces that list |
+| `api_key_add_role` | W! | **`api_key_id`**, **`role`** | Add a role |
 | `api_key_remove_role` | W | **`api_key_id`**, **`role`** | Remove a role |
 | `api_key_delete` | W! | **`ids`** | Delete keys. Whatever uses them loses access, possibly this server too |
 | `me` | R |  | The account behind the server's own key, and its roles |

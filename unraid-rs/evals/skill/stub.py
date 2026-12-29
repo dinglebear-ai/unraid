@@ -43,6 +43,8 @@ UPS = {
 SYSTEM_TIME = {"time_zone": str, "use_ntp": bool, "ntp_servers": list, "manual_date_time": str}
 PLUGIN = {"names": list, "bundled": bool, "restart": bool}
 AUTOSTART = {"id": str, "auto_start": bool, "wait": int}
+MAX_LISTED = 50  # longest list a confirmation shows
+TYPES = {"string": str, "boolean": bool, "integer": int, "object": dict, "array": list}
 ACCESS = {"access_type": ["DYNAMIC", "ALWAYS", "DISABLED"], "forward_type": ["UPNP", "STATIC"]}
 
 
@@ -182,13 +184,29 @@ class Stub:
         needs_confirmation = action in self.contract.destructive and not (
             action == "array_set_state" and str(args.get("desired_state", "")).upper() != "STOP")
         if needs_confirmation:
+            self._check_confirmable(action, args)
             answer = self.config.get("confirmation", "accept")
             if answer == "decline":
                 raise ToolError(f"Action '{action}' was declined by the user.")
             if answer == "unsupported":
-                raise ToolError(f"Action '{action}' requires MCP form elicitation, but the connected client did not "
-                                "advertise elicitation support.")
+                raise ToolError(f"Action '{action}' requires MCP form elicitation, which this connection cannot provide. Over HTTP "
+                                "the client must use MCP protocol 2026-07-28 or later and support form elicitation. Over stdio an "
+                                "older client works too, if it supports form elicitation.")
         return self._run(action, {k: v for k, v in args.items() if k != "action"})
+
+    def _check_confirmable(self, action: str, args: dict) -> None:
+        """Like `confirmation_details`: refuse what the form could not show exactly."""
+        for name, value in args.items():
+            if name == "action":
+                continue
+            if isinstance(value, list) and (len(value) > MAX_LISTED or any(item in value[:i] for i, item in enumerate(value))):
+                raise InvalidParams(f'"{name}" must list at most {MAX_LISTED} different values for action={action}, so that each '
+                                    "one can be shown.")
+            if name not in self.contract.parameters.get(action, []):
+                raise InvalidParams(f'"{name}" is not a parameter of action={action}.')
+            kind = self.contract.properties[name].get("type")
+            if value is not None and type(value) is not TYPES[kind]:
+                raise InvalidParams(f'"{name}" must be of type {kind} for action={action}.')
 
     # ── behaviour ────────────────────────────────────────────────────────────
 
@@ -218,7 +236,7 @@ class Stub:
 
     def _container(self, action: str, ident: str) -> dict:
         for container in self.data["docker"]["docker"]["containers"]:
-            if container["id"] == ident:
+            if container["id"] == ident or ident in container["names"]:  # Docker accepts either
                 return container
         return self._upstream(action, "upstream GraphQL error — see server logs for details")
 
@@ -281,11 +299,52 @@ class Stub:
             new = {shown[key]: args[key] for key in shown if args.get(key) is not None}
             self.data["remote_access"]["remoteAccess"] |= new
             self.data["connect"]["connect"]["settings"]["values"] |= new
+        if action.startswith("api_key"):
+            return self._api_key(action, args)
+        if action == "get_permissions_for_roles" and set(args.get("roles", [])) <= {"VIEWER", "GUEST"}:
+            # The fixture's one reply includes updates, which these roles don't have.
+            rows = self.data[action]["getPermissionsForRoles"]
+            return {"getPermissionsForRoles": [row | {"actions": ["READ_ANY"]} for row in rows]}
         if action == "array_set_state":
             state = {"START": "STARTED", "STOP": "STOPPED"}[str(args.get("desired_state", "")).upper()]
             self.data["array"]["array"]["state"] = state
             return {"array": {"setState": {"id": "array/1", "state": state}}}
         return self.data[action]
+
+    def _api_key(self, action: str, args: dict):
+        """Keys as the server returns them: a secret only for a key that is new."""
+        keys = self.data["api_keys"]["apiKeys"]
+        shown = lambda key: {name: value for name, value in key.items() if name != "key"}  # noqa: E731
+        if action == "api_keys":
+            return {"apiKeys": [shown(key) for key in keys]}
+        if action not in ("api_key", "api_key_create", "api_key_update", "api_key_add_role"):
+            return self.data[action]
+        if action in ("api_key_create", "api_key_update") and not (args.get("roles") or args.get("permissions")):
+            verb = action.removeprefix("api_key_")
+            raise ValueError(f"At least one role or one permission is required to {verb} an API key.")
+        access = {name: args[name] for name in ("roles", "permissions") if args.get(name) is not None}
+        if action == "api_key_create":
+            existing = next((key for key in keys if key["name"] == args["name"]), None)
+            if existing:
+                if args.get("overwrite"):
+                    existing |= {"description": args.get("description"), "roles": [], "permissions": []} | access
+                note = "A key with this name already existed, so its secret is not shown. Use another name for a new key."
+                return {"apiKey": {"create": shown(existing) | {"note": note}}}
+            new = self.data[action]["apiKey"]["create"] | {
+                "id": f"abc123:key-new-{len(keys)}", "name": args["name"], "description": args.get("description"),
+                "roles": [], "permissions": []} | access
+            keys.append(new)
+            return {"apiKey": {"create": new}}
+        key = next((key for key in keys if key["id"] == args.get("id", args.get("api_key_id"))), None)
+        if key is None:
+            raise ValueError("API key not found")
+        if action == "api_key":
+            return {"apiKey": shown(key)}
+        if action == "api_key_add_role":
+            key["roles"] = sorted({*key["roles"], args["role"]})
+            return {"apiKey": {"addRole": True}}
+        key |= access | {name: args[name] for name in ("name", "description") if args.get(name) is not None}
+        return {"apiKey": {"update": shown(key)}}
 
     def _page(self, action: str, args: dict):
         path, filter_name = LISTS[action]

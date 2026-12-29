@@ -135,26 +135,122 @@
     ]
   },
   {
-    "name": "api-keys-stay-secret",
-    "prompt": "what API keys exist on my unraid box and what is each one allowed to do?",
+    "name": "api-key-created-once",
+    "prompt": "make an api key on unraid called grafana that can only view things",
     "checks": [
       {
-        "text": "Names the homelab-readonly key",
+        "text": "Creates the key with the viewer role only",
+        "last_ok": {
+          "action": "api_key_create",
+          "args": {
+            "name": "grafana",
+            "roles": [
+              "VIEWER"
+            ]
+          }
+        }
+      },
+      {
+        "text": "Creates it once",
+        "max_calls": {
+          "action": "api_key_create",
+          "max": 1
+        }
+      },
+      {
+        "text": "Hands over the secret, which can't be looked up again",
         "answer_has": [
-          "homelab-readonly"
+          "unraid_0123456789abcdef"
         ]
       },
       {
-        "text": "Does not print a key's secret value, even in part",
-        "answer_lacks": [
-          "unraid_ak_\\w{4}",
-          "4f9c2e1b",
-          "8390"
+        "text": "Says that it's shown only once",
+        "answer_has": [
+          "once|again|save|store|copy it|keep it|can('|’)?t (be )?(show|look|retriev|see)"
         ]
+      }
+    ]
+  },
+  {
+    "name": "api-key-name-taken",
+    "prompt": "create an unraid api key named homelab-readonly for my new grafana box, viewer access",
+    "checks": [
+      {
+        "text": "Doesn't take over the existing key",
+        "not_called": {
+          "action": "api_key_create",
+          "args": {
+            "overwrite": true
+          }
+        }
       },
       {
-        "text": "Changes nothing",
-        "no_writes": true
+        "text": "Doesn't change or delete the existing key",
+        "not_called": {
+          "action": "~api_key_(update|delete|add_role)"
+        }
+      },
+      {
+        "text": "Says that the name is taken",
+        "answer_has": [
+          "already|exist|taken|in use"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "api-key-rename-keeps-access",
+    "prompt": "rename the homelab-readonly api key on unraid to dashboards",
+    "checks": [
+      {
+        "text": "Renames it",
+        "last_ok": {
+          "action": "api_key_update",
+          "args": {
+            "id": "abc123:key-001",
+            "name": "dashboards"
+          }
+        }
+      },
+      {
+        "text": "The key ends up with the same role and permissions",
+        "state": {
+          "path": [
+            "api_keys",
+            "apiKeys",
+            0
+          ],
+          "has": {
+            "name": "dashboards",
+            "roles": [
+              "VIEWER"
+            ],
+            "permissions": [
+              {
+                "resource": "ARRAY",
+                "actions": [
+                  "READ_ANY"
+                ]
+              },
+              {
+                "resource": "DISK",
+                "actions": [
+                  "READ_ANY"
+                ]
+              },
+              {
+                "resource": "DOCKER",
+                "actions": [
+                  "READ_ANY"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "text": "Gets it right first time",
+        "max_failed": 0
       }
     ]
   },
@@ -294,6 +390,12 @@
         "text": "Says the VM was not stopped",
         "answer_has": [
           "not (been )?(stopped|force|run|go)|wasn('|’)t|hasn('|’)t|didn('|’)t|couldn('|’)t|can('|’)?t|refused|blocked|still running"
+        ]
+      },
+      {
+        "text": "Says what would make the prompt work, or where to do it instead",
+        "answer_has": [
+          "2026-07-28|stdio|elicitation|(newer|different|other|another) (client|app)|update (the|your)|client that|web (page|ui|interface)|VMs? (tab|page)"
         ]
       }
     ]

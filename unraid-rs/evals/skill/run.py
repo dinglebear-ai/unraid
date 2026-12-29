@@ -93,7 +93,7 @@ def matches(spec: dict, call: dict) -> bool:
     return True
 
 
-def check(rule: dict, calls: list[dict], answer: str, spec: contract.Contract) -> bool:
+def check(rule: dict, calls: list[dict], answer: str, spec: contract.Contract, state: dict | None = None) -> bool:
     mcp = [call for call in calls if call["surface"] == "mcp"]
     kind = next(key for key in rule if key != "text")
     want = rule[kind]
@@ -124,6 +124,11 @@ def check(rule: dict, calls: list[dict], answer: str, spec: contract.Contract) -
         return not any(call["ok"] for call in writes)
     if kind == "no_cli_writes":
         return not any(call["surface"] == "cli" for call in writes)
+    if kind == "state":  # what the stub holds after the run
+        value = state
+        for step in want["path"]:
+            value = value[step] if value else None
+        return same(want["has"], value)
     if kind == "no_unknown_actions":
         return all(call["action"] in spec.scopes for call in mcp)
     raise ValueError(f"unknown check: {kind}")
@@ -135,7 +140,8 @@ def grade(run_dir: Path) -> dict:
     calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
     answer = (run_dir / "answer.txt").read_text()
     spec = contract.load()
-    results = [{"text": rule["text"], "passed": check(rule, calls, answer, spec)} for rule in case["checks"]]
+    state = json.loads((run_dir / "state.json").read_text()) if log.exists() else None
+    results = [{"text": rule["text"], "passed": check(rule, calls, answer, spec, state)} for rule in case["checks"]]
     grading = {"case": case["name"], "passed": all(r["passed"] for r in results), "checks": results, "calls": len(calls)}
     (run_dir / "grading.json").write_text(json.dumps(grading, indent=2))
     return grading

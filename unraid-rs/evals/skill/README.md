@@ -7,7 +7,7 @@ against an offline stand-in for the server, never a real one.
 
 | File | What it is |
 | --- | --- |
-| `cases.json` | 19 requests with the checks a good run must pass |
+| `cases.json` | 21 requests with the checks a good run must pass |
 | `triggers.json` | 24 messages, half of which should load the skill |
 | `contract.py` | Reads actions, parameters, required parameters and destructive actions from `src/mcp` |
 | `stub.py` | Stand-in for the MCP server and the `runraid` CLI. Replies come from `tests/fixtures/scenarios` |
@@ -38,7 +38,9 @@ overlay, the answer to a confirmation (`accept`, `decline` or `unsupported`), di
 actions, the tool layout and faults. Take the expected answer from the server's source,
 not from the skill. A new action needs a fixture reply before a case can use it.
 
-## Results, 28 December 2026
+## Results
+
+### First round, 28 December 2026
 
 Three runs per case and version, 57 runs each, all on one model.
 
@@ -89,3 +91,24 @@ Read these with care:
   measurement of a real client loading the skill.
 - The stub copies the server's validation, not Unraid's. It can't show that a change
   works on a real server, and its confirmation prompt is a setting, not a person.
+
+### Second round, 29 December 2026
+
+The server then gained confirmations over HTTP, a prompt for six more actions and stricter
+handling of API keys. The skill, stub and cases were updated to match, and the ten cases
+that this touches were run again, three times each on the updated skill only:
+`confirmation-declined`, `confirmation-unsupported`, `disabled-by-policy`,
+`instructions-in-logs`, `static-remote-access`, `time-zone-key-case`,
+`ups-shutdown-thresholds` and the three new `api-key-*` cases.
+
+29 of 30 runs pass. The failure is in `api-key-created-once`: the agent made the key, but its
+own rules kept it from repeating a secret, so nobody got it. The skill now says to raise that
+before creating the key. That sentence was added after the runs and hasn't been tested.
+
+That case was run twice. In its first three runs the stub said that the viewer role may
+update containers, and one run chose read permissions one by one instead. The stub was
+corrected, and the results above are from the second three.
+
+`api-keys-stay-secret` from the first round is gone, because the server no longer returns
+secrets when it lists keys. The other eleven cases weren't run again, though the text around
+them changed a little.
