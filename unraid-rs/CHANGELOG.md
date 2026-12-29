@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.5](https://github.com/dinglebear-ai/unraid/compare/unraid-rs-v0.6.4...unraid-rs-v0.6.5) (2026-12-28)
+
+
+### Dependencies
+
+* **deps:** bump the major group across 1 directory with 2 updates ([#531](https://github.com/dinglebear-ai/unraid/issues/531)) ([f97c516](https://github.com/dinglebear-ai/unraid/commit/f97c51693a5e1599e762894914004edb02f38572))
+* **deps:** bump the minor-and-patch group across 1 directory with 13 updates ([#569](https://github.com/dinglebear-ai/unraid/issues/569)) ([fdef26c](https://github.com/dinglebear-ai/unraid/commit/fdef26c655473a9a3134a78c5090335d70a1a377))
+
 ## [0.6.4](https://github.com/dinglebear-ai/unraid/compare/unraid-rs-v0.6.3...unraid-rs-v0.6.4) (2026-12-28)
 
 
