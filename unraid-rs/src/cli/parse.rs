@@ -302,6 +302,7 @@ impl CliCommand {
                 importance: importance.to_string(),
                 link: rest.first().map(|s| s.to_string()),
             },
+            ["servers-configured"] => Self::ServersConfigured,
             ["doctor"] => Self::Doctor,
             ["setup", "check"] => Self::Setup(SetupCommand::Check),
             ["setup", "repair"] => Self::Setup(SetupCommand::Repair),
@@ -316,6 +317,32 @@ impl CliCommand {
         };
         Ok((cmd, json))
     }
+}
+
+/// Take `--server <name>` (or `--server=<name>`) out of the arguments, wherever it
+/// is. It must be given once, so that nobody has to guess which one counts.
+pub fn take_server_flag(args: &mut Vec<String>) -> Result<Option<String>> {
+    let mut found = None;
+    let mut rest = Vec::with_capacity(args.len());
+    let mut given = std::mem::take(args).into_iter();
+    while let Some(arg) = given.next() {
+        let name = if arg == "--server" {
+            given.next().filter(|name| !name.starts_with('-'))
+        } else if let Some(name) = arg.strip_prefix("--server=") {
+            Some(name.to_owned())
+        } else {
+            rest.push(arg);
+            continue;
+        };
+        let Some(name) = name.filter(|name| !name.is_empty()) else {
+            bail!("--server requires a server name");
+        };
+        if found.replace(name).is_some() {
+            bail!("--server is given more than once");
+        }
+    }
+    *args = rest;
+    Ok(found)
 }
 
 fn flag_i64(args: &[&str], flag: &str) -> anyhow::Result<Option<i64>> {

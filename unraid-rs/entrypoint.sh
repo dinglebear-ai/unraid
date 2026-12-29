@@ -17,8 +17,14 @@ fi
 
 # ── 2. Required env vars ──────────────────────────────────────────────────────
 # Fail fast with a clear message rather than a cryptic runtime error.
+# With UNRAID_SERVERS the first server is optional, and the binary itself reports
+# which server lacks an address or a key.
+required_vars="UNRAID_API_URL UNRAID_API_KEY"
+if [ -n "${UNRAID_SERVERS:-}" ]; then
+    required_vars=""
+fi
 missing_vars=""
-for var in UNRAID_API_URL UNRAID_API_KEY; do
+for var in ${required_vars}; do
     # POSIX-safe indirect variable expansion
     eval "val=\${${var}:-}"
     if [ -z "${val}" ]; then
@@ -62,8 +68,10 @@ echo "[entrypoint] User:     1000:1000"
 [ -n "${UNRAID_RMCP_PORT:-}" ]  && echo "[entrypoint] MCP port: ${UNRAID_RMCP_PORT}"
 [ -n "${UNRAID_RMCP_HOST:-}" ]  && echo "[entrypoint] MCP host: ${UNRAID_RMCP_HOST}"
 # Confirm required vars are set without printing their values
-echo "[entrypoint] UNRAID_API_URL: set"
-echo "[entrypoint] UNRAID_API_KEY: set"
+for var in ${required_vars}; do
+    echo "[entrypoint] ${var}: set"
+done
+[ -n "${UNRAID_SERVERS:-}" ]    && echo "[entrypoint] More servers: ${UNRAID_SERVERS}"
 
 # ── 6. Signal handling ────────────────────────────────────────────────────────
 # Do NOT trap signals here — pass them through to the child process via exec.

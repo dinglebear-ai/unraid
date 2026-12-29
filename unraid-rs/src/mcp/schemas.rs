@@ -7,6 +7,7 @@ use super::{
         enabled_actions_for_parameter, required_parameter_names, visible_parameter_names,
     },
     elicitation::DESTRUCTIVE_ACTIONS,
+    server_selection::LOCAL_ACTIONS,
 };
 
 /// Canonical specification for one `unraid` tool action.
@@ -610,6 +611,10 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
         scope: Scope::Write,
     },
     ActionSpec {
+        name: "servers_configured",
+        scope: Scope::Read,
+    },
+    ActionSpec {
         name: "status",
         scope: Scope::Read,
     },
@@ -620,18 +625,18 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
     },
 ];
 
-/// Read actions that aren't one GraphQL query with one fixture: `status` is local,
-/// and `health_check` joins several queries. They have their own tests.
-const NOT_ONE_QUERY: &[&str] = &["status", "health_check"];
+/// Read actions that ask Unraid for more than one GraphQL query. They have their own tests.
+const NOT_ONE_QUERY: &[&str] = &["health_check"];
 
 /// The upstream-GraphQL-backed data actions (every read-only action that is one
-/// query, see [`NOT_ONE_QUERY`]). Re-exported so
+/// query, so not the local ones or [`NOT_ONE_QUERY`]). Re-exported so
 /// the scenario + schema-contract integration tests cover every action
 /// automatically — adding an entry to `ACTIONS` is enough.
 pub fn data_action_names() -> Vec<&'static str> {
     ACTIONS
         .iter()
-        .filter(|a| a.scope == Scope::Read && !NOT_ONE_QUERY.contains(&a.name))
+        .filter(|a| a.scope == Scope::Read)
+        .filter(|a| !LOCAL_ACTIONS.contains(&a.name) && !NOT_ONE_QUERY.contains(&a.name))
         .map(|a| a.name)
         .collect()
 }

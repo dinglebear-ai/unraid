@@ -6,11 +6,10 @@ use std::{collections::BTreeMap, sync::Arc};
 use tracing::info;
 
 use unraid_rmcp::{
-    app::UnraidService,
     config::{AuthMode, Config},
-    graphql::UnraidClient,
     mcp::{self, AppState, AuthPolicy},
     observability::Counters,
+    servers::{Access, UnraidServers},
 };
 
 mod cli;
@@ -137,6 +136,7 @@ async fn serve_mcp() -> Result<()> {
     info!(
         bind = %state.config.bind_addr(),
         server_name = %state.config.server_name,
+        unraid_servers = ?state.servers.names(),
         auth = ?state.auth_policy,
         "unraid-rmcp starting"
     );
@@ -160,11 +160,11 @@ async fn serve_stdio_mcp() -> Result<()> {
     // context" because a stdio pipe carries no `request::Parts`. Matches the
     // sibling servers (runifi, rgotify, rarcane), which hardcode this too.
     let config = Config::load()?;
-    let service = UnraidService::new(UnraidClient::new(&config.unraid)?);
+    let servers = UnraidServers::new(&config)?;
     let state = AppState {
         config: config.mcp,
         auth_policy: AuthPolicy::LoopbackDev,
-        service,
+        servers,
         counters: Counters::new(),
     };
     let svc = mcp::rmcp_server(state).serve(stdio()).await?;
@@ -172,7 +172,8 @@ async fn serve_stdio_mcp() -> Result<()> {
     Ok(())
 }
 
-async fn run_cli(args: Vec<String>) -> Result<()> {
+async fn run_cli(mut args: Vec<String>) -> Result<()> {
+    let requested = cli::take_server_flag(&mut args)?;
     let (cmd, json) = cli::CliCommand::parse(&args)?;
     // Translate CLAUDE_PLUGIN_OPTION_* into UNRAID_* env vars BEFORE Config::load()
     // so the plugin hook can call the binary directly (no plugin-setup.sh wrapper).
@@ -180,6 +181,9 @@ async fn run_cli(args: Vec<String>) -> Result<()> {
     // mapping must happen before the load, not inside the handler.
     if matches!(cmd, cli::CliCommand::Setup(_)) {
         cli::setup::apply_plugin_options();
+    }
+    if requested.is_some() && !cmd.asks_one_server() {
+        anyhow::bail!("--server only goes with commands that ask one Unraid server");
     }
     let config = Config::load()?;
 
@@ -191,17 +195,35 @@ async fn run_cli(args: Vec<String>) -> Result<()> {
         return cli::setup::run_setup(&config, command).await;
     }
 
-    let service = UnraidService::new(UnraidClient::new(&config.unraid)?);
-    cli::run(&service, cmd, json).await
+    let servers = UnraidServers::new(&config)?;
+    if matches!(cmd, cli::CliCommand::ServersConfigured) {
+        return cli::print_servers(&servers.overview().await, json);
+    }
+    let access = if cmd.only_reads() {
+        Access::Read
+    } else {
+        Access::Change
+    };
+    let server = servers
+        .select(requested.as_deref(), access)
+        .map_err(|error| anyhow::anyhow!("{error}\nUse --server <name>."))?;
+    // Say which server answered when the caller left it to the default.
+    if requested.is_none()
+        && servers.iter().len() > 1
+        && let Some(name) = server.identity.name()
+    {
+        eprintln!("Server: {name}");
+    }
+    cli::run(&server.service, cmd, json).await
 }
 
 async fn build_state(config: Config) -> Result<AppState> {
     let auth_policy = build_auth_policy(&config).await?;
-    let service = UnraidService::new(UnraidClient::new(&config.unraid)?);
+    let servers = UnraidServers::new(&config)?;
     Ok(AppState {
         config: config.mcp,
         auth_policy,
-        service,
+        servers,
         counters: Counters::new(),
     })
 }
@@ -316,6 +338,11 @@ fn print_usage() {
   unraid setup repair                   Create missing appdata/env setup files
   unraid setup plugin-hook [--no-repair]  Plugin hook JSON contract
 
+Several servers:
+  unraid servers-configured [--json]    Configured servers and which ones answer
+  unraid --server <name> <command>      Run a command on that server. A command
+                                        that changes something always needs it.
+
 Core:
   unraid health-check [--json]          What's wrong with the server, in one report
   unraid array [--json]                 Array state, disk health, parity
@@ -359,6 +386,10 @@ Environment:
   UNRAID_API_URL                  Unraid GraphQL endpoint (required)
   UNRAID_API_KEY                  Unraid API key (required)
   UNRAID_API_SKIP_TLS_VERIFY      Skip TLS cert check
+  UNRAID_API_NAME                 Name of that server, once there are more
+  UNRAID_SERVERS                  Names of more servers, comma-separated. Each one
+                                  has UNRAID_SERVER_<NAME>_API_URL, _API_KEY, ...
+  UNRAID_DEFAULT_SERVER           Server that reads use when none is named
   UNRAID_API_TIMEOUT_SECS         Seconds to wait for one API response (default 30)
   UNRAID_RMCP_HOST                 Bind host (default 0.0.0.0)
   UNRAID_RMCP_PORT                 Bind port (default 40010)

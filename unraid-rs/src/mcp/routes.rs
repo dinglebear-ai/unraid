@@ -11,7 +11,7 @@ use axum::{
 use serde_json::json;
 use tower_http::{cors::CorsLayer, limit::RequestBodyLimitLayer};
 
-use crate::observability::probe_upstream;
+use crate::observability::UpstreamHealth;
 
 use super::host_filter::allowed_origins;
 use super::rmcp_server::{streamable_http_config, streamable_http_service};
@@ -113,8 +113,7 @@ fn cors_layer(config: &crate::config::McpConfig) -> CorsLayer {
 /// No authentication required. Performs a lightweight, short-timeout upstream probe.
 async fn health(State(state): State<AppState>) -> impl IntoResponse {
     let started = Instant::now();
-    let (client, url, key) = state.service.raw_client_parts();
-    let upstream = probe_upstream(client, url, key).await;
+    let upstream = summarize(state.servers.probe().await);
     let status_str = if upstream.reachable { "ok" } else { "degraded" };
     let latency = started.elapsed().as_millis();
     Json(json!({
@@ -123,6 +122,20 @@ async fn health(State(state): State<AppState>) -> impl IntoResponse {
         "upstream": upstream,
         "latency_ms": latency,
     }))
+}
+
+/// One result for all Unraid servers. This endpoint is public, so it says how many
+/// don't answer and leaves out which. `servers_configured` gives the names.
+fn summarize(mut servers: Vec<UpstreamHealth>) -> UpstreamHealth {
+    if servers.len() == 1 {
+        return servers.remove(0);
+    }
+    let down = servers.iter().filter(|server| !server.reachable).count();
+    UpstreamHealth {
+        reachable: down == 0,
+        latency_ms: servers.iter().filter_map(|server| server.latency_ms).max(),
+        error: (down > 0).then(|| format!("{down} of {} servers don't answer", servers.len())),
+    }
 }
 
 /// GET /status — runtime state. Gated behind the auth layer when auth is

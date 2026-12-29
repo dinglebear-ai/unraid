@@ -35,6 +35,7 @@ through MCP tool arguments.
 - [MCP Tool Reference](#mcp-tool-reference)
 - [CLI Reference](#cli-reference)
 - [Configuration](#configuration)
+- [Several Unraid Servers](#several-unraid-servers)
 - [Authentication](#authentication)
 - [Safety And Trust Model](#safety-and-trust-model)
 - [Architecture](#architecture)
@@ -314,6 +315,7 @@ afresh at each boot.
 | `remote_access` | WAN access and port forwarding configuration. |
 | `connect` | Unraid Connect dynamic remote access state. |
 | `plugins` | Installed community plugins with versions. |
+| `servers_configured` | The Unraid servers this install manages, and which ones answer. |
 | `status` | Server observability: version, PID, uptime, and counters. |
 | `help` | Markdown reference for the actions enabled by server policy. |
 
@@ -325,6 +327,8 @@ with `items`, `total`, `limit`, `offset`, `has_more`, and `next_offset`.
 All CLI commands accept `--json` for machine-readable output.
 
 ```bash
+runraid servers-configured [--json]
+runraid --server <name> <command>   # with several servers
 runraid health-check [--json]
 runraid array [--json]
 runraid disks [--json]
@@ -372,6 +376,10 @@ inherit persisted `.env` values instead of clearing them. A present but malforme
 | `UNRAID_API_SKIP_TLS_VERIFY` | `false` | Skip TLS certificate verification for self-signed endpoints. |
 | `UNRAID_API_CA_BUNDLE` | _(unset)_ | Path to a PEM CA bundle to trust. Prefer this over skipping verification for a private CA; startup fails if the file is unreadable or not a PEM bundle. |
 | `UNRAID_API_TIMEOUT_SECS` | `30` | Seconds to wait for one Unraid API response. Raise it (and your MCP client's own timeout) to wait out slow Docker updates. |
+| `UNRAID_API_NAME` | _(unset)_ | Name of that server. Required once there are more. |
+| `UNRAID_SERVERS` | _(unset)_ | Comma-separated names of more servers. See [Several Unraid Servers](#several-unraid-servers). |
+| `UNRAID_SERVER_<NAME>_API_*` | _(unset)_ | `URL`, `KEY`, `SKIP_TLS_VERIFY`, `CA_BUNDLE` and `TIMEOUT_SECS` for one of them. |
+| `UNRAID_DEFAULT_SERVER` | first server | Server that reads use when none is named. Never used for changes. |
 | `UNRAID_HOME` | platform default | Exact data directory for `.env`, auth DB, and JWT key; overrides `/data` or `~/.unraid`. |
 | `UNRAID_RMCP_HOST` | `0.0.0.0` | HTTP bind host. |
 | `UNRAID_RMCP_PORT` | `40010` | HTTP bind port. |
@@ -402,6 +410,53 @@ value from `<UNRAID_HOME>/.env`, `~/.unraid/.env`, or `/data/.env` is loaded whe
 present, otherwise it behaves as unset. A non-empty value that parses to zero selectors (for example
 `","`) fails startup. This policy governs the MCP surface only; the `runraid`
 CLI is not filtered by `[mcp.tools]`.
+
+## Several Unraid Servers
+
+One install can manage several Unraid servers. With one server you don't need
+any of this, and your settings stay as they are.
+
+Give your first server a name and list the others:
+
+```bash
+UNRAID_API_NAME=tootie
+UNRAID_API_URL=https://tootie.example/graphql
+UNRAID_API_KEY=...
+
+UNRAID_SERVERS=shart,backup-box
+UNRAID_SERVER_SHART_API_URL=https://shart.example/graphql
+UNRAID_SERVER_SHART_API_KEY=...
+UNRAID_SERVER_BACKUP_BOX_API_URL=https://backup-box.example/graphql
+UNRAID_SERVER_BACKUP_BOX_API_KEY=...
+```
+
+Names use lowercase letters, digits and hyphens. A hyphen becomes `_` in the variable
+names. An address or key for a name that isn't listed stops the server from starting. `config.toml` takes the same settings as `[servers.shart]`, and
+`config.example.toml` shows them.
+
+- **Every change names its server.** Without `server`, or with a name that isn't
+  configured, nothing is sent. There is no default for changes.
+- **Reads can leave it out.** They use the first server, or `UNRAID_DEFAULT_SERVER`.
+  With only `UNRAID_SERVERS` and no default, reads need a name too.
+- **Results say where they came from**, in `_server`. Errors name the server as well.
+- **A confirmation names the server**, and approves the change on that server only.
+- **Each key only goes to its own server.** A redirect to anywhere else isn't followed,
+  and two servers with the same address are refused at startup.
+- **A server that is down only fails its own calls.** `servers_configured` lists the
+  servers and which ones answer. `/health` says how many don't, without names.
+
+```json
+{"action": "docker_restart", "id": "<container_id>", "server": "shart"}
+```
+
+```bash
+runraid servers-configured
+runraid --server shart docker
+```
+
+IDs belong to one server, so look them up on the server you're changing. The tool
+selectors apply to every server. `servers` is a different action: it returns what
+Unraid Connect knows.
 
 ## Authentication
 

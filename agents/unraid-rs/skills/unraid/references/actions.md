@@ -1,6 +1,8 @@
 # Action reference
 
-Every action of the Rust server. **Required** arguments are bold.
+Every action of the Rust server. **Required** arguments are bold. With more than one server
+configured, every action except `servers_configured`, `status` and `help` also takes `server`,
+and every change requires it.
 
 - **R**: read, needs `unraid:read`
 - **W**: change, needs `unraid:admin`
@@ -108,6 +110,7 @@ Folders on Unraid's Docker page. They change the layout, not the containers. No 
 | `metrics` | R |  | CPU, memory and temperature sensors right now. `unit` is `CELSIUS`, `FAHRENHEIT`, `KELVIN` or `RANKINE` |
 | `server` | R |  | Name, addresses, online status |
 | `servers` | R |  | Servers on the same Unraid account |
+| `servers_configured` | R |  | The servers this install manages, the default one, and whether each answers |
 | `online` | R |  | Whether the Unraid API answers |
 | `status` | R |  | The MCP server's own version and counters. Doesn't contact Unraid |
 | `help` | R |  | The names of the enabled actions |

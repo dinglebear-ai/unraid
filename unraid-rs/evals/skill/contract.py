@@ -22,6 +22,7 @@ class Contract:
     destructive: set[str]
     properties: dict[str, dict]  # parameter -> JSON schema
     cli: list[str]  # first words of `runraid` commands
+    local: list[str]  # actions that take no `server`
 
     @property
     def actions(self) -> list[str]:
@@ -30,8 +31,25 @@ class Contract:
     def is_write(self, action: str) -> bool:
         return self.scopes.get(action) == "Write"
 
-    def tools(self, enabled: list[str], projection: str = "legacy") -> list[dict]:
-        """Mirror `projected_tool_definitions` in schemas.rs."""
+    def tools(self, enabled: list[str], projection: str = "legacy", servers: list[str] | None = None) -> list[dict]:
+        """Mirror `projected_tool_definitions` in schemas.rs and `add_server_argument`."""
+        tools = self._tools(enabled, projection)
+        if not servers:
+            return tools
+        text = "The Unraid server to use. Only one is configured, so it may be left out."
+        if len(servers) > 1:
+            text = ("The Unraid server to use. Every action that changes something needs it. "
+                    f"Reads without it use {servers[0]}.")
+        for tool in tools:
+            action = tool["name"].removeprefix("unraid_")
+            if action in self.local:
+                continue
+            tool["inputSchema"]["properties"]["server"] = {"type": "string", "enum": servers, "description": text}
+            if len(servers) > 1 and self.is_write(action):
+                tool["inputSchema"]["required"] = [*tool["inputSchema"]["required"], "server"]
+        return tools
+
+    def _tools(self, enabled: list[str], projection: str) -> list[dict]:
         if projection == "atomic":
             return [self._atomic(action) for action in enabled]
         hint = " Use action=help for documentation." if "help" in enabled else ""
@@ -95,6 +113,7 @@ def load(crate: Path = CRATE) -> Contract:
         "{" + _block(schemas, "let mut properties = json!({", "\n    })").replace('"enum": action_names', '"enum": []') + "}"
     )
     del properties["action"]
+    selection = (mcp / "server_selection.rs").read_text(encoding="utf-8")
     parser = (crate / "src" / "cli" / "parse.rs").read_text(encoding="utf-8")
     contract = Contract(
         scopes=scopes,
@@ -103,6 +122,7 @@ def load(crate: Path = CRATE) -> Contract:
         destructive=set(re.findall(r'"(\w+)"', _block(elicitation, "DESTRUCTIVE_ACTIONS: &[&str] = &[", "];"))),
         properties=properties,
         cli=sorted(set(re.findall(r'\[\s*"([a-z][a-z-]*)"', _block(parser, "match rest.as_slice() {", "other => bail!")))),
+        local=re.findall(r'"(\w+)"', _block(selection, "LOCAL_ACTIONS: &[&str] = &[", "];")),
     )
     known = set(contract.scopes)
     if not known or not (set(contract.parameters) | set(contract.required) | contract.destructive) <= known:
