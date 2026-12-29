@@ -211,30 +211,42 @@ async fn http_500_body_is_not_relayed_to_caller() {
     );
 }
 
-/// Older Unraid versions, and boxes without Connect, lack some fields.
+/// Older Unraid versions, and boxes without Connect, lack some fields, and Unraid
+/// 7.4 dropped one. It also refuses introspection, so nothing may ask for the schema.
 #[tokio::test]
 async fn a_field_missing_from_the_schema_is_named_as_such() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .respond_with(ResponseTemplate::new(400).set_body_json(json!({
             "errors": [{
-                "message": "Cannot query field \"restart\" on type \"DockerMutations\".",
+                "message": "Cannot query field \"x\" on type \"SomeMutations\".",
                 "extensions": { "code": "GRAPHQL_VALIDATION_FAILED" }
             }]
         })))
         .mount(&server)
         .await;
     let state = state_with_upstream(&server.uri());
-    let error = execute_tool(
-        &state,
-        "unraid",
-        json!({ "action": "docker_restart", "id": "a1" }),
-    )
-    .await
-    .unwrap_err()
-    .to_string();
-    assert!(error.contains("doesn't have this action"), "{error}");
-    assert!(!error.contains("DockerMutations"), "{error}");
+    for (args, expected) in [
+        (
+            json!({ "action": "docker_restart", "id": "a1" }),
+            "doesn't have this action",
+        ),
+        (
+            json!({ "action": "array_remove_disk_from_array", "id": "d1", "slot": 3 }),
+            "can no longer remove a disk",
+        ),
+    ] {
+        let error = execute_tool(&state, "unraid", args)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("SomeMutations"), "{error}");
+    }
+    for request in server.received_requests().await.unwrap() {
+        let query = String::from_utf8_lossy(&request.body);
+        assert!(!query.contains("__"), "{query}");
+    }
 }
 
 /// Unraid can't always read the memory speed, and says so on that one field.

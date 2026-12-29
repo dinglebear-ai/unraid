@@ -35,6 +35,9 @@ pub enum UpstreamError {
     /// Unraid has no parity log yet, because no check has finished on this server.
     #[error("no parity check has finished on this server yet")]
     NoParityHistory,
+    /// The server's Unraid API has no such field.
+    #[error("{0}")]
+    MissingAction(&'static str),
     /// Any other upstream-side failure (5xx, GraphQL errors, malformed response).
     #[error("{0}")]
     Other(String),
@@ -306,10 +309,9 @@ impl UnraidClient {
             let body = resp.text().await.unwrap_or_default();
             tracing::error!(status = %status, body = %body, "upstream returned a non-success HTTP status");
             if is_missing_from_schema(&body) {
-                return Err(UpstreamError::Other(
+                return Err(UpstreamError::MissingAction(
                     "the connected server's Unraid API doesn't have this action — it may need a \
-                     newer Unraid version or the Unraid Connect plugin"
-                        .to_string(),
+                     newer Unraid version or the Unraid Connect plugin",
                 )
                 .into());
             }
@@ -356,31 +358,6 @@ impl UnraidClient {
         })?;
         tracing::debug!(status = %status, "GraphQL query ok");
         Ok(data)
-    }
-
-    /// Check whether a field exists on an upstream GraphQL object type.
-    ///
-    /// Used for compatibility-only operations that were removed from the current
-    /// Unraid SDL but still exist on older servers. Capability detection avoids
-    /// guessing from API version strings or intentionally sending invalid mutations.
-    async fn graphql_field_exists(&self, type_name: &str, field_name: &str) -> Result<bool> {
-        let data = self
-            .send_graphql(json!({
-                "query": "query Capability($name: String!) { __type(name: $name) { fields { name } } }",
-                "variables": { "name": type_name }
-            }))
-            .await?;
-
-        Ok(data
-            .get("__type")
-            .and_then(|value| value.get("fields"))
-            .and_then(Value::as_array)
-            .is_some_and(|fields| {
-                fields
-                    .iter()
-                    .filter_map(|field| field.get("name").and_then(Value::as_str))
-                    .any(|name| name == field_name)
-            }))
     }
 
     /// Expose the HTTP client and URL for the health probe.
@@ -1055,17 +1032,8 @@ impl UnraidClient {
     }
 
     pub async fn array_remove_disk_from_array(&self, id: &str, slot: Option<i32>) -> Result<Value> {
-        if !self
-            .graphql_field_exists("ArrayMutations", "removeDiskFromArray")
-            .await?
-        {
-            return Err(UpstreamError::Other(
-                "array_remove_disk_from_array is not supported by the connected Unraid API version"
-                    .to_string(),
-            )
-            .into());
-        }
-
+        // Newer Unraid APIs dropped this mutation. Don't ask the schema first: they
+        // refuse introspection too, so just send it and explain a refusal.
         self.send_graphql(json!({
             "query": "mutation RemoveDisk($input: ArrayDiskInput!) { array { removeDiskFromArray(input: $input) { id state } } }",
             "variables": {
@@ -1076,6 +1044,14 @@ impl UnraidClient {
             }
         }))
         .await
+        .map_err(|error| match error.downcast_ref() {
+            Some(UpstreamError::MissingAction(_)) => UpstreamError::MissingAction(
+                "this server's Unraid API can no longer remove a disk from the array — use the \
+                 Main page in Unraid",
+            )
+            .into(),
+            _ => error,
+        })
     }
 
     pub async fn array_mount_array_disk(&self, id: &str) -> Result<Value> {
