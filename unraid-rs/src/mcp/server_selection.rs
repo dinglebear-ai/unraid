@@ -26,7 +26,7 @@ pub(super) const SERVER_ARGUMENT: &str = "server";
 pub(super) const SERVER_RESULT_KEY: &str = "_server";
 
 /// Actions that ask nothing of Unraid, or of every server at once.
-pub(super) const LOCAL_ACTIONS: &[&str] = &["servers_configured", "status", "help"];
+pub(super) const LOCAL_ACTIONS: &[&str] = &["app_search", "servers_configured", "status", "help"];
 
 /// What a call can see and reach: this install's settings and one Unraid server.
 #[derive(Clone, Copy)]

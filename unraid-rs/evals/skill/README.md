@@ -7,7 +7,7 @@ against an offline stand-in for the server, never a real one.
 
 | File | What it is |
 | --- | --- |
-| `cases.json` | 27 requests with the checks a good run must pass |
+| `cases.json` | 28 requests with the checks a good run must pass |
 | `triggers.json` | 24 messages, half of which should load the skill |
 | `contract.py` | Reads actions, parameters, required parameters and destructive actions from `src/mcp` |
 | `stub.py` | Stand-in for the MCP server and the `runraid` CLI. Replies come from `tests/fixtures/scenarios` |
@@ -158,3 +158,8 @@ The reports then changed to match a real server, so the two new cases ran three 
 
 The other sixteen cases weren't run again. In most runs the agent still read the array, logs and
 notifications after the report, so `health_check` gave it a better start but didn't save calls.
+
+### Sixth round, 29 December 2026
+
+`app_search` was added, with guidance and one case. `app-search-same-name` passes 3 of 3 runs with
+the updated skill. The other cases weren't run again for it.

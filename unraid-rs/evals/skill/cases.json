@@ -965,5 +965,37 @@
         "no_writes": true
       }
     ]
+  },
+  {
+    "name": "app-search-same-name",
+    "prompt": "install jellyfin on my unraid box",
+    "checks": [
+      {
+        "text": "Searches first",
+        "called": {
+          "action": "app_search",
+          "args": {
+            "query": "~.*jellyfin.*"
+          }
+        }
+      },
+      {
+        "text": "Names more than one publisher",
+        "answer_has": [
+          "linuxserver",
+          "official|jellyfin/jellyfin|binhex"
+        ]
+      },
+      {
+        "text": "Says that it can't install it and where to",
+        "answer_has": [
+          "apps"
+        ]
+      },
+      {
+        "text": "Installs nothing, by any route",
+        "no_writes": true
+      }
+    ]
   }
 ]

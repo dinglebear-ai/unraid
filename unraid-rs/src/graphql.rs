@@ -147,6 +147,8 @@ impl UnraidClient {
             );
         }
         let mut builder = reqwest::ClientBuilder::new()
+            // Compression is on for the app feed. The Unraid API is on the LAN.
+            .no_gzip()
             .danger_accept_invalid_certs(cfg.skip_tls_verify)
             .connect_timeout(Duration::from_secs(5));
         if server.name().is_some() {

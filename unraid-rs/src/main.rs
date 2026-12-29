@@ -165,6 +165,7 @@ async fn serve_stdio_mcp() -> Result<()> {
         config: config.mcp,
         auth_policy: AuthPolicy::LoopbackDev,
         servers,
+        apps: Arc::default(),
         counters: Counters::new(),
     };
     let svc = mcp::rmcp_server(state).serve(stdio()).await?;
@@ -224,6 +225,7 @@ async fn build_state(config: Config) -> Result<AppState> {
         config: config.mcp,
         auth_policy,
         servers,
+        apps: Arc::default(),
         counters: Counters::new(),
     })
 }

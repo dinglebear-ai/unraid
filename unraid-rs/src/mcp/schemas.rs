@@ -43,6 +43,10 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
         scope: Scope::Read,
     },
     ActionSpec {
+        name: "app_search",
+        scope: Scope::Read,
+    },
+    ActionSpec {
         name: "array",
         scope: Scope::Read,
     },
@@ -679,6 +683,15 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                     "type": "string",
                     "description": "Container ID (docker_logs) or UPS ID (ups_device)."
                 },
+                "query": {
+                    "type": "string",
+                    "description": "Words to look for in app names and descriptions (app_search)."
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": ["docker", "plugin"],
+                    "description": "Only Docker apps or only plugins (app_search)."
+                },
                 "path": {
                     "type": "string",
                     "description": "Log file path — required for action=log_file."
@@ -871,7 +884,7 @@ fn atomic_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                     "readOnlyHint": read_only,
                     "destructiveHint": destructive,
                     "idempotentHint": idempotent_hint(spec),
-                    "openWorldHint": false
+                    "openWorldHint": *action == "app_search"
                 }
             })
         })

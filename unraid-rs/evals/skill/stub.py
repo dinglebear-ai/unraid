@@ -110,9 +110,10 @@ class Stub:
         self.data = json.loads((FIXTURES / "healthy.json").read_text())
         if scenario := self.config.get("scenario"):
             self.data |= json.loads((FIXTURES / f"{scenario}.json").read_text())
-        # The server works this one out itself, so it has no upstream fixture.
+        # The server works these two out itself, so they have no upstream fixture.
         reports = json.loads((REPLIES / "health_check.json").read_text())
         self.data["health_check"] = reports[self.config.get("health_report") or scenario or "healthy"]
+        self.data["app_search"] = json.loads((REPLIES / "app_search.json").read_text())
         for overlay in self.config.get("overlays", []) + own_overlays:
             self.data = merge(self.data, overlay)
         self._widen_containers()
@@ -321,6 +322,8 @@ class Stub:
                     "enabled_actions": self.enabled}
         if action in LISTS:
             return self._page(action, args)
+        if action == "app_search":
+            return self._app_search(args)
         if action in DOCKER_VERBS:
             field, state, status = DOCKER_VERBS[action]
             container = self._container(action, args.get("id", ""))
@@ -416,6 +419,16 @@ class Stub:
             return {"apiKey": {"addRole": True}}
         key |= access | {name: args[name] for name in ("name", "description") if args.get(name) is not None}
         return {"apiKey": {"update": shown(key)}}
+
+    def _app_search(self, args: dict):
+        """Every word must appear in the name, publisher or description. No ranking."""
+        found = json.loads(json.dumps(self.data["app_search"]))
+        words = args["query"].lower().split()
+        items = [app for app in found["apps"]["items"]
+                 if all(word in f"{app['name']} {app['publisher']} {app['description']}".lower() for word in words)
+                 and args.get("kind") in (None, app["kind"])]
+        found["apps"] |= {"items": items, "total": len(items), "next_offset": len(items)}
+        return found
 
     def _page(self, action: str, args: dict):
         path, filter_name = LISTS[action]

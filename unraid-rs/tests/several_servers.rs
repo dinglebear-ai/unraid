@@ -366,6 +366,11 @@ async fn actions_about_this_program_take_no_server() {
             .await;
         assert!(error(&refused).contains("is not a parameter"));
     }
+    // The app list is the same for every server, so a search names none.
+    let refused = pair
+        .call(json!({"action": "app_search", "query": "plex", "server": "shart"}))
+        .await;
+    assert!(error(&refused).contains("is not a parameter"));
 }
 
 // ── one dead server ───────────────────────────────────────────────────────────
@@ -527,7 +532,7 @@ async fn tools(app: &axum::Router) -> Vec<Value> {
 #[tokio::test]
 async fn the_schemas_say_which_actions_need_a_server() {
     let pair = Pair::with(|config| config.mcp.projection = McpProjectionMode::Both).await;
-    let local = BTreeSet::from(["servers_configured", "status", "help"]);
+    let local = BTreeSet::from(["app_search", "servers_configured", "status", "help"]);
     let writes: BTreeSet<_> = write_action_names().into_iter().collect();
     let listed = tools(&pair.app).await;
     assert_eq!(listed.len(), all_action_names().len() + 1);

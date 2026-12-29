@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use lab_auth::AuthLayer;
 
-use crate::{config::McpConfig, observability::Counters, servers::UnraidServers};
+use crate::{apps::AppCatalog, config::McpConfig, observability::Counters, servers::UnraidServers};
 
 mod action_params;
 mod confirmation_details;
@@ -63,6 +63,8 @@ pub struct AppState {
     /// Every Unraid server this install manages. A tool call reaches one of them
     /// only through `server_selection`, so none is picked by accident.
     pub servers: UnraidServers,
+    /// The Community Applications list. It's the same for every server, so all share one.
+    pub apps: Arc<AppCatalog>,
     /// Shared atomic counters (all clones share the same Arc).
     pub counters: Arc<Counters>,
 }
