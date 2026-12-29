@@ -138,5 +138,8 @@ updated skill only:
 - `running-containers`, `community-plugins`, `mover-not-available` and `parity-already-running`,
   one run each to see that the new text didn't upset them: 4 of 4.
 
+The reports then changed to match a real server, so the two new cases ran three more times and
+`failing-disk` once: 7 of 7.
+
 The other sixteen cases weren't run again. In most runs the agent still read the array, logs and
 notifications after the report, so `health_check` gave it a better start but didn't save calls.

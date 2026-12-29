@@ -3,6 +3,8 @@
 //! No rule states a cause as certain. A cause is there only when the evidence
 //! points at one, and the evidence is always listed beside it.
 
+use std::collections::BTreeMap;
+
 use super::queries::{
     Array, ArrayDisk, Container, Docker, Metrics, Parity, PortConflicts, Thresholds, Vars,
 };
@@ -149,7 +151,7 @@ pub(super) fn plural(count: usize, one: &str, many: &str) -> String {
 
 /// Unraid's API can keep serving an old array state after a change. A mounted
 /// filesystem shows that the array runs, whatever the state says.
-fn is_running(array: &Array) -> bool {
+pub(super) fn is_running(array: &Array) -> bool {
     matches!(array.state, ArrayState::Started) || array.disks.iter().any(is_mounted)
 }
 
@@ -470,44 +472,41 @@ fn with_cause_from_log(finding: Finding, device: &str, events: &DiskEvents) -> F
     }
 }
 
-/// Unraid's name for each disk in a mask such as `1,2,cache`.
-fn masked_disks(mask: &str) -> Vec<String> {
-    mask.split(',')
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .map(|name| match name.parse::<u32>() {
-            Ok(slot) => format!("disk{slot}"),
-            Err(_) => name.to_string(),
-        })
-        .collect()
-}
-
 /// Disks without a mounted filesystem while the array runs.
 ///
 /// `vars` names the disks that can't be mounted, but Unraid's API can keep serving
 /// it from before a change, so each disk's own size has to agree.
 fn unmountable(r: &Readings, out: &mut Vec<Finding>) {
     if let Some(array) = r.array.as_ref().filter(|array| is_running(array)) {
-        let named = r
+        // Slot numbers, such as `1,2,30`.
+        let named: Vec<i32> = r
             .vars
             .as_ref()
             .filter(|vars| vars.fs_num_unmountable.unwrap_or(0) > 0)
             .and_then(|vars| vars.fs_unmountable_mask.as_deref())
-            .map(masked_disks)
+            .map(|mask| {
+                mask.split(',')
+                    .filter_map(|n| n.trim().parse().ok())
+                    .collect()
+            })
             .unwrap_or_default();
         let others_mounted = array.disks.iter().any(is_mounted);
-        let is_named = |disk: &ArrayDisk| {
+        // The other disks of a pool, such as `cache2`, never have a size.
+        let is_pool_member = |disk: &ArrayDisk| {
             let name = disk.name.as_deref().unwrap_or_default();
-            named.iter().any(|named| named == name)
+            name.ends_with(|c: char| c.is_ascii_digit())
         };
         let empty = |disk: &&ArrayDisk| disk.fs_size.is_some() && !is_mounted(disk);
         let unmounted: Vec<String> = array
             .disks
             .iter()
+            .filter(|_| others_mounted)
+            .chain(array.caches.iter().filter(|disk| !is_pool_member(disk)))
+            .chain(all_disks(array).filter(|disk| named.contains(&disk.idx)))
             .filter(empty)
-            .filter(|disk| others_mounted || is_named(disk))
-            .chain(array.caches.iter().filter(empty).filter(|d| is_named(d)))
-            .map(label)
+            .map(|disk| (disk.idx, label(disk)))
+            .collect::<BTreeMap<_, _>>()
+            .into_values()
             .collect();
         if !unmounted.is_empty() {
             out.push(

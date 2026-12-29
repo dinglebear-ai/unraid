@@ -30,6 +30,7 @@ pub(crate) struct Array {
 #[derive(cynic::QueryFragment, Clone)]
 #[cynic(graphql_type = "ArrayDisk", rename_all = "camelCase")]
 pub(crate) struct ArrayDisk {
+    pub idx: i32,
     pub name: Option<String>,
     pub device: Option<String>,
     pub status: Option<ArrayDiskStatus>,

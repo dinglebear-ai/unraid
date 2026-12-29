@@ -95,6 +95,7 @@
       "parities": [
         {
           "id": "parity-1",
+          "idx": 0,
           "name": "parity",
           "device": "sdb",
           "size": 7810000000,
@@ -113,6 +114,7 @@
       "disks": [
         {
           "id": "disk-1",
+          "idx": 1,
           "name": "disk1",
           "device": "sdc",
           "size": 7810000000,
@@ -135,6 +137,7 @@
         },
         {
           "id": "disk-2",
+          "idx": 2,
           "name": "disk2",
           "device": "sdd",
           "size": 7810000000,
@@ -159,6 +162,7 @@
       "caches": [
         {
           "id": "cache-1",
+          "idx": 30,
           "name": "cache",
           "device": "nvme0n1",
           "size": 1000000000,

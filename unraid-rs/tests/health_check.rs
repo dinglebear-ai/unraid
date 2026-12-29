@@ -447,6 +447,44 @@ async fn an_old_answer_about_unmountable_disks_is_not_believed() {
 }
 
 #[tokio::test]
+async fn a_pool_that_is_not_mounted_is_found() {
+    // As on Unraid 7.3.2, where `cache` is slot 30.
+    let vars = json!({ "vars": { "fsNumUnmountable": 1, "fsUnmountableMask": "30", "configValid": true } });
+    let array = |name: &str| {
+        array_with(|a| {
+            a["caches"][0]["idx"] = json!(30);
+            a["caches"][0]["name"] = json!(name);
+            a["caches"][0]["fsSize"] = json!(0);
+        })
+    };
+    let report = check("healthy", [("array", array("cache2")), ("vars", vars)]).await;
+    assert!(
+        finding(&report, "Unmounted disks")
+            .to_string()
+            .contains("cache2")
+    );
+    // Without a word from `vars`, only the pool's first disk says something.
+    let report = check("healthy", [("array", array("cache"))]).await;
+    finding(&report, "Unmounted disks");
+    let report = check("healthy", [("array", array("cache2"))]).await;
+    assert!(findings(&report).is_empty(), "{report:#}");
+}
+
+#[tokio::test]
+async fn docker_is_not_a_failed_check_while_the_array_is_stopped() {
+    let array = array_with(|a| {
+        a["state"] = json!("STOPPED");
+        a["disks"] = json!([]);
+    });
+    let report = check("healthy", [("array", array), ("docker", Value::Null)]).await;
+    assert!(gaps(&report).contains("while the array is stopped"));
+    assert!(
+        !report["summary"].to_string().contains("failed"),
+        "{report:#}"
+    );
+}
+
+#[tokio::test]
 async fn an_old_array_state_is_not_believed_over_mounted_disks() {
     let array = array_with(|a| a["state"] = json!("STOPPED"));
     assert!(findings(&check("healthy", [("array", array)]).await).is_empty());
@@ -606,7 +644,7 @@ fn array_with(change: impl FnOnce(&mut Value)) -> Value {
 #[tokio::test]
 async fn an_empty_parity_slot_is_not_a_failed_disk() {
     let empty = json!({ "name": "parity", "device": "", "status": "DISK_NP_DSBL",
-        "rotational": null, "temp": null, "numErrors": 0, "fsSize": null, "fsFree": null,
+        "idx": 0, "rotational": null, "temp": null, "numErrors": 0, "fsSize": null, "fsFree": null,
         "warning": null, "critical": null, "isSpinning": null });
     let array = array_with(|a| a["parities"] = json!([empty]));
     let history = ("parity_history", Value::Null);

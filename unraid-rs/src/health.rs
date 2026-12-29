@@ -289,6 +289,8 @@ pub(crate) async fn check(
         ),
         (_, outcome) => outcome,
     };
+    // Docker's own service is off then, and the API returns an error.
+    let stopped = matches!(&array, Outcome::Read(source) if !rules::is_running(&source.array));
     let mut seen = Coverage::default();
     let mut readings = Readings {
         array: seen
@@ -311,6 +313,12 @@ pub(crate) async fn check(
             .take("unread alerts", notifications)
             .map(|s| s.notifications.warnings_and_alerts),
         ..Readings::default()
+    };
+    let (docker, ports) = if stopped {
+        let reason = || "containers don't run while the array is stopped".to_string();
+        (Outcome::Skipped(reason()), Outcome::Skipped(reason()))
+    } else {
+        (docker, ports)
     };
     readings.docker = seen.take_part("containers", docker, "Docker is off in Unraid", |s| {
         s.docker
