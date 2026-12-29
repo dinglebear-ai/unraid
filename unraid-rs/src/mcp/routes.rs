@@ -102,6 +102,10 @@ fn cors_layer(config: &crate::config::McpConfig) -> CorsLayer {
             header::CONTENT_TYPE,
             header::ACCEPT,
             HeaderName::from_static("mcp-session-id"),
+            // Required on every request from protocol 2026-07-28 on.
+            HeaderName::from_static("mcp-protocol-version"),
+            HeaderName::from_static("mcp-method"),
+            HeaderName::from_static("mcp-name"),
         ])
 }
 

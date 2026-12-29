@@ -20,10 +20,14 @@ implemented. Read actions require `unraid:read`; mutating actions require
 | `build.rs` | Registers `schema/unraid-schema.graphql` with cynic for compile-time query checking |
 | `schema/unraid-schema.graphql` | Vendored Unraid SDL (provenance header at top) — the contract source |
 | `src/mock.rs` | Scenario-driven offline mock + `classify_query` router (behind `test-support`) |
+| `src/api_key_secrets.rs` | Creates API keys and returns a secret only for a key that is new |
 | `src/app.rs` | `UnraidService` — thin pass-through to `UnraidClient` (no business logic) |
 | `src/mcp/tools.rs` | Dispatches JSON args to service methods, returns `Value` |
 | `src/mcp/schemas.rs` | MCP tool JSON Schema and action enum |
 | `src/mcp/rmcp_server.rs` | RMCP `ServerHandler`: tools, resources, prompts, scope checks |
+| `src/mcp/elicitation.rs` | Destructive-action catalog and user confirmation: `input_required` round trips on protocol `2026-07-28`+, server-sent elicitation on older stdio sessions |
+| `src/mcp/confirmation_details.rs` | Validates a destructive call's arguments and lists every one of them for the confirmation form |
+| `src/mcp/confirmation_names.rs` | Looks up the names of the containers, VMs, disks, and API keys a destructive call targets, for the confirmation form |
 | `src/mcp/routes.rs` | Axum router: `/mcp`, `/health`, OAuth discovery routes |
 | `src/mcp/prompts.rs` | MCP prompts (`server_summary`) |
 | `src/mcp.rs` | `AppState`, `AuthPolicy`, `build_auth_layer` |
@@ -136,6 +140,7 @@ parallel atomic dispatcher or authorization list.
 | File | What it tests |
 |------|---------------|
 | `tests/auth_modes.rs` | Auth middleware: LoopbackDev, bearer, OAuth; `/health`, `/mcp`, well-known routes |
+| `tests/confirmations.rs` | Nothing destructive reaches Unraid before approval, names in the form, API key secrets |
 | `tests/cli_help.rs` | `--help` and `--version` flags |
 | `tests/oauth_flow.rs` | RS256 JWT acceptance/rejection, scope checks, expired/wrong-issuer tokens |
 | `tests/rmcp_compat.rs` | RMCP stateless JSON-response mode, SSE negotiation |

@@ -31,7 +31,7 @@ missing_safety_doc = "deny"
 
 [package]
 name = "unraid-rmcp"
-version = "0.6.4"
+version = "0.6.5"
 edition.workspace = true
 rust-version.workspace = true
 categories = ["command-line-utilities", "development-tools"]
@@ -98,6 +98,8 @@ toml = "1.1"
 # OAuth + JWT
 lab-auth = { version = "=0.15.0", path = "crates/lab-auth" }
 url = "2"
+# Unguessable handles for pending destructive-action confirmations
+getrandom = "0.4"
 
 # Logging
 tracing = "0.1"
