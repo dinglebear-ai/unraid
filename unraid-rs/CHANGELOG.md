@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.6](https://github.com/dinglebear-ai/unraid/compare/unraid-rs-v0.6.5...unraid-rs-v0.6.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **unraid-rs:** confirm destructive actions over HTTP and keep API key secrets private ([#582](https://github.com/dinglebear-ai/unraid/issues/582)) ([32106d2](https://github.com/dinglebear-ai/unraid/commit/32106d2bed400bfc469b8e346978481dda0ae66c))
+* **unraid-rs:** correct the unraid skill and add evals for it ([#583](https://github.com/dinglebear-ai/unraid/issues/583)) ([4e7cbc0](https://github.com/dinglebear-ai/unraid/commit/4e7cbc006b9f8b119c015ac109ad2fcad1e9cd53))
+
+
+### Dependencies
+
+* **unraid-rs:** update rmcp from 3.12.0 to 3.17.1 ([#589](https://github.com/dinglebear-ai/unraid/issues/589)) ([1dac3d7](https://github.com/dinglebear-ai/unraid/commit/1dac3d7d7d3658d5576e467d90b082db2e32fa1a))
+
 ## [0.6.5](https://github.com/dinglebear-ai/unraid/compare/unraid-rs-v0.6.4...unraid-rs-v0.6.5) (2026-12-28)
 
 
