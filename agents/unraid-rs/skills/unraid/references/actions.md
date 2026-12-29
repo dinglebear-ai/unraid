@@ -24,7 +24,7 @@ Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk
 | `array_set_state` | W! | **`desired_state`**, `decryption_password`, `decryption_keyfile` | `desired_state` is `START` or `STOP`. Only `STOP` is confirmed. Starting an encrypted array takes `decryption_password` or `decryption_keyfile`: have the user unlock it on the Unraid page rather than send a passphrase through chat |
 | `array_add_disk_to_array` | W | **`id`**, `slot` | Add a disk, optionally to a given `slot` |
 | `array_remove_disk_from_array` | W! | **`id`**, `slot` | Remove a disk. Unraid removes whatever is in `slot`, whichever `id` you send, so check both in `array`. The array must be stopped, and newer Unraid API versions don't support it |
-| `array_mount_array_disk` | W | **`id`** | Mount one array disk |
+| `array_mount_array_disk` | W | **`id`** | Mount one array disk. Unraid 7.3.2 reports success for this and the next two but does nothing |
 | `array_unmount_array_disk` | W! | **`id`** | Unmount one array disk |
 | `array_clear_array_disk_statistics` | W! | **`id`** | Reset one disk's counters, error count included, so note the errors first |
 | `parity_check_start` | W | `correct` | `correct=true` writes corrections, `false` (default) only reports |
@@ -135,7 +135,7 @@ Folders on Unraid's Docker page. They change the layout, not the containers. No 
 | `settings` | R |  | Unified settings, with the schema of their keys |
 | `system_time` | R |  | Time, time zone, NTP |
 | `time_zone_options` | R |  | Valid time zones |
-| `update_server_identity` | W! | **`name`**, `comment`, `sys_model` | Change the name, comment or model. `name` is always required, so pass the current one to keep it. Unraid restarts its services: every container and VM stops, and only those set to autostart come back |
+| `update_server_identity` | W! | **`name`**, `comment`, `sys_model` | Change the name, comment or model. `name` is always required, so pass the current one to keep it. A new name needs the array stopped. A new comment or model restarts Unraid's services: every container and VM stops, and only those set to autostart come back |
 | `update_system_time` | W! | `input` | Time zone, NTP or manual time; shape in SKILL.md |
 | `update_temperature_config` | W | `input` | `input` keys, all optional: `enabled`, `polling_interval`, `default_unit`, `sensors` {`lm_sensors` {`enabled`, `config_path`}, `smartctl` {`enabled`}, `ipmi` {`enabled`, `args`}}, `thresholds` {`cpu_warning`, `cpu_critical`, `disk_warning`, `disk_critical`, `warning`, `critical`}, `history` {`max_readings`, `retention_ms`} |
 | `update_settings` | W! | **`input`** | `input` is a JSON object of settings. Read `settings` first for the keys, and send only what changes |
@@ -148,7 +148,7 @@ Folders on Unraid's Docker page. They change the layout, not the containers. No 
 | `ups` | R | `limit`, `offset` | Battery, runtime, load, voltage |
 | `ups_device_by_id` | R | **`id`** | One UPS |
 | `ups_config` | R |  | Shutdown thresholds and connection settings |
-| `configure_ups` | W! | `config` | Change them. `ups_cable`: `USB`, `SIMPLE`, `SMART`, `ETHER`, `CUSTOM` (with `custom_ups_cable`). `ups_type`: `USB`, `APCSMART`, `NET`, `SNMP`, `DUMB`, `PCNET`, `MODBUS`. Other keys: `device`, `override_ups_capacity` |
+| `configure_ups` | W! | `config` | Change them. Unraid 7.3.2 refuses every value, so use Settings > UPS Settings there. `ups_cable`: `USB`, `SIMPLE`, `SMART`, `ETHER`, `CUSTOM` (with `custom_ups_cable`). `ups_type`: `USB`, `APCSMART`, `NET`, `SNMP`, `DUMB`, `PCNET`, `MODBUS`. Other keys: `device`, `override_ups_capacity` |
 
 ## Apps
 
@@ -194,10 +194,10 @@ Roles are `ADMIN`, `CONNECT`, `GUEST` and `VIEWER`. `permissions` is `[{"resourc
 
 | Action | | Arguments | What it does |
 | --- | --- | --- | --- |
-| `rclone` | R |  | Rclone remotes and drives |
+| `rclone` | R |  | Rclone remotes and drives. The three `rclone` actions fail on Unraid 7.3.2: its API can't reach rclone |
 | `rclone_create_r_clone_remote` | W | **`name`**, **`type`**, `parameters` | New remote. `parameters` depends on `type`; let the user enter secrets on the Unraid page |
 | `rclone_delete_r_clone_remote` | W! | **`name`** | Delete a remote |
-| `initiate_flash_backup` | W! | **`remote_name`**, **`source_path`**, **`destination_path`**, `options` | Copy the boot drive to a remote. Overwrites what is at the destination. `options` takes rclone flags, such as `{"--dry-run": true}` |
+| `initiate_flash_backup` | W! | **`remote_name`**, **`source_path`**, **`destination_path`**, `options` | Copy the boot drive to a remote. Unraid 7.3.2 refuses every call. Overwrites what is at the destination. `options` takes rclone flags, such as `{"--dry-run": true}` |
 
 ## Remote access and Unraid Connect
 

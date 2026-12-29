@@ -256,6 +256,41 @@ async fn info_survives_one_unreadable_field() {
     assert!(result.is_ok(), "{result:?}");
 }
 
+/// Unraid runs a parity command, then fails to read the history it answers with.
+#[tokio::test]
+async fn a_parity_command_works_before_the_first_check_has_finished() {
+    for (action, message, works) in [
+        (
+            "parity_check_start",
+            "Parity history file not found: /x",
+            true,
+        ),
+        (
+            "parity_check_cancel",
+            "Parity history file not found: /x",
+            true,
+        ),
+        ("parity_history", "Parity history file not found: /x", true),
+        (
+            "parity_check_start",
+            "Invalid parity check state: start",
+            false,
+        ),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "errors": [{ "message": message }],
+                "data": null
+            })))
+            .mount(&server)
+            .await;
+        let state = state_with_upstream(&server.uri());
+        let result = execute_tool(&state, "unraid", json!({ "action": action })).await;
+        assert_eq!(result.is_ok(), works, "{action} {message}: {result:?}");
+    }
+}
+
 #[tokio::test]
 async fn graphql_errors_array_is_not_relayed_to_caller() {
     let server = MockServer::start().await;

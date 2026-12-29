@@ -188,7 +188,7 @@ pub(super) fn destructive_action_description(action: &str, args: &Value) -> Opti
             "Overwrite the current UPS monitoring and daemon configuration.".to_string()
         }
         "update_server_identity" => {
-            "Change the server's name, comment or model. Unraid restarts its services to apply it: every container and VM stops, and only those set to autostart come back."
+            "Change the server's name, comment or model. Unraid restarts its services to apply it: if the array is running, every container and VM stops, and only those set to autostart come back."
                 .to_string()
         }
         "update_ssh_settings" => {
