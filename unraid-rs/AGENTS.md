@@ -21,6 +21,7 @@ implemented. Read actions require `unraid:read`; mutating actions require
 | `schema/unraid-schema.graphql` | Vendored Unraid SDL (provenance header at top) — the contract source |
 | `src/mock.rs` | Scenario-driven offline mock + `classify_query` router (behind `test-support`) |
 | `src/app.rs` | `UnraidService` — thin pass-through to `UnraidClient` (no business logic) |
+| `src/apps.rs`, `src/apps/` | `app_search`: downloads the public app feed, keeps an index in memory and ranks matches. The one action that leaves the LAN |
 | `src/mcp/tools.rs` | Dispatches JSON args to service methods, returns `Value` |
 | `src/mcp/schemas.rs` | MCP tool JSON Schema and action enum |
 | `src/mcp/rmcp_server.rs` | RMCP `ServerHandler`: tools, resources, prompts, scope checks |
@@ -142,6 +143,7 @@ parallel atomic dispatcher or authorization list.
 | `tests/stdio_mcp.rs` | stdio child-process transport: `tools/list` then `tools/call` |
 | `tests/spike_rmcp_extensions.rs` | Axum extension propagation into tool handlers |
 | `tests/scenarios.rs` | Scenario-driven mock: every action dispatches across all scenarios (also proves `classify_query` routing) |
+| `tests/app_search.rs` | App search against a local copy of a small feed |
 | `tests/schema_contract.rs` | Validates every `graphql.rs` query AND every fixture against the vendored Unraid SDL (`apollo-compiler`) — the drift guardrail |
 
 ## Mocking the Unraid upstream (no real server needed)
@@ -202,6 +204,7 @@ Most data actions exist on both surfaces, but the two are **not** a perfect mirr
 there are known, intentional gaps:
 
 - **`status`** is **MCP-only** — it is an observability action with no CLI command.
+- **`app_search`** is **MCP-only** — each CLI run would download the whole app feed.
 - **`doctor`** and **`setup`** (incl. `setup install` / `setup plugin-hook`) are
   **CLI-only** — they are not exposed as MCP actions.
 - **Pagination/filtering** (`limit`/`offset`/`state`/`name`) and the **~40 KB

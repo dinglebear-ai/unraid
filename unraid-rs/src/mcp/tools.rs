@@ -1,3 +1,4 @@
+mod app_search;
 pub(crate) mod arg_helpers;
 pub(crate) mod paginate;
 
@@ -222,6 +223,19 @@ async fn dispatch_action(state: &AppState, action: &str, args: &Value) -> Result
     }
 
     match action {
+        "app_search" => {
+            let query = string_arg(args, "query").ok_or_else(|| {
+                ToolError::InvalidParams(
+                    "\"query\" is required for action=app_search.\n\
+                     Example: {\"action\": \"app_search\", \"query\": \"recipe manager\"}"
+                        .to_string(),
+                )
+            })?;
+            let kind = string_arg(args, "kind");
+            let limit = arg!(usize_arg(args, "limit"));
+            let offset = arg!(usize_arg(args, "offset"));
+            app_search::run(state, &query, kind.as_deref(), limit, offset).await
+        }
         "array" => svc!(state.service.array()),
         "disks" => svc!(state.service.disks()),
 

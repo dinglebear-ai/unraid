@@ -1,6 +1,9 @@
+use std::sync::Arc;
+
 use anyhow::Result;
 use serde_json::Value;
 
+use crate::apps::{AppCatalog, FeedError, Query, Results};
 use crate::graphql::UnraidClient;
 
 /// Thin, intentional typed seam between the CLI / MCP front-ends and
@@ -16,11 +19,27 @@ use crate::graphql::UnraidClient;
 #[derive(Clone)]
 pub struct UnraidService {
     client: UnraidClient,
+    apps: Arc<AppCatalog>,
 }
 
 impl UnraidService {
     pub fn new(client: UnraidClient) -> Self {
-        Self { client }
+        Self {
+            client,
+            apps: Arc::default(),
+        }
+    }
+
+    /// Search a local copy of the app feed instead of the public one.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_app_feed(mut self, url: &str) -> Self {
+        self.apps = Arc::new(AppCatalog::for_tests(vec![url.to_string()]));
+        self
+    }
+
+    /// Search Community Applications. Doesn't touch the Unraid server.
+    pub async fn app_search(&self, query: Query<'_>) -> std::result::Result<Results, FeedError> {
+        self.apps.search(query).await
     }
 
     /// Expose raw HTTP client fields for health probing (url, api_key).

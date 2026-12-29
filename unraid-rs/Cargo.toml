@@ -109,6 +109,7 @@ tracing-subscriber = { version = "0.3", features = [
 
 # GraphQL HTTP client
 reqwest = { version = "0.12", default-features = false, features = [
+  "gzip",
   "json",
   "rustls-tls",
 ] }

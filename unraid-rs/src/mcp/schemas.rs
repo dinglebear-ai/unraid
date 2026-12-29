@@ -38,6 +38,10 @@ pub(super) enum Scope {
 /// error-message list, so it doubles as the documented action ordering.
 pub(super) const ACTIONS: &[ActionSpec] = &[
     ActionSpec {
+        name: "app_search",
+        scope: Scope::Read,
+    },
+    ActionSpec {
         name: "array",
         scope: Scope::Read,
     },
@@ -616,14 +620,18 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
     },
 ];
 
+/// Read actions with no GraphQL query or fixture: `status` is local, and
+/// `app_search` reads the public app feed.
+const NOT_GRAPHQL: &[&str] = &["status", "app_search"];
+
 /// The upstream-GraphQL-backed data actions (every read-only action except
-/// `status`, which is local observability with no query/fixture). Re-exported so
+/// [`NOT_GRAPHQL`]). Re-exported so
 /// the scenario + schema-contract integration tests cover every action
 /// automatically — adding an entry to `ACTIONS` is enough.
 pub fn data_action_names() -> Vec<&'static str> {
     ACTIONS
         .iter()
-        .filter(|a| a.scope == Scope::Read && a.name != "status")
+        .filter(|a| a.scope == Scope::Read && !NOT_GRAPHQL.contains(&a.name))
         .map(|a| a.name)
         .collect()
 }
@@ -665,6 +673,15 @@ fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 "id": {
                     "type": "string",
                     "description": "Container ID (docker_logs) or UPS ID (ups_device)."
+                },
+                "query": {
+                    "type": "string",
+                    "description": "Words to look for in app names and descriptions (app_search)."
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": ["docker", "plugin"],
+                    "description": "Only Docker apps or only plugins (app_search)."
                 },
                 "path": {
                     "type": "string",
@@ -858,7 +875,7 @@ fn atomic_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                     "readOnlyHint": read_only,
                     "destructiveHint": destructive,
                     "idempotentHint": idempotent_hint(spec),
-                    "openWorldHint": false
+                    "openWorldHint": *action == "app_search"
                 }
             })
         })

@@ -27,6 +27,7 @@ metadata operations, and admin-scoped mutations.
 | `array` | Array state, disk health, parity check status, capacity (kilobytes) |
 | `disks` | Physical disks: device, type, model, temperature, SMART status, interface, partitions |
 | `docker` | Docker containers: names, image, state, status, ports, update availability |
+| `app_search` | Search Community Applications — requires `query`, optional `kind`, `limit`, `offset`. Reads the public app list, not the Unraid server. MCP only |
 | `docker_logs` | Container logs — requires `id`, optional `tail` (default 100) |
 | `vms` | Virtual machine domains: id, name, state |
 | `server` | Server identity: name, IPs, local URL, remote URL, status |

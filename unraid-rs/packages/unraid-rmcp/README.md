@@ -254,6 +254,7 @@ Selectors are applied to canonical actions before projection, so the same `[mcp.
 
 | Action | Description | Required params | Optional params |
 |---|---|---|---|
+| `app_search` | Search Community Applications for Docker apps and plugins. See [App search](#app-search). | `query` | `kind`, `limit`, `offset` |
 | `array` | Array state, disk health, parity check status, and capacity. | none | none |
 | `disks` | Physical disks with SMART status, temperature, size, interface, and partitions. | none | `limit`, `offset`, `name` |
 | `docker` | Docker containers with state, status, ports, and update availability. | none | `limit`, `offset`, `state`, `name` |
@@ -263,6 +264,25 @@ Selectors are applied to canonical actions before projection, so the same `[mcp.
 | `info` | OS, CPU, memory layout, Unraid version, and kernel version. | none | none |
 | `shares` | User shares with size, cache settings, and encryption state. | none | `limit`, `offset`, `name` |
 | `notifications` | Active warnings and alerts with overview counts. | none | none |
+
+### App Search
+
+`app_search` finds apps in Community Applications by name or by what they do, such as
+`query="recipe manager"`. `kind` narrows it to `docker` or `plugin`. It only searches: nothing
+is installed.
+
+- **Publishers:** many apps share a name, so each result names its publisher, and `also_from`
+  lists the others. A template can run code as root on your server, so the choice matters.
+- **Not listed:** apps the feed marks as blacklisted or deprecated are counted, not shown.
+- **Where it looks:** the first search downloads the public app list that Community
+  Applications uses (about 25 MB, sent compressed where the host supports it). The server
+  keeps a small index of it in memory, writes nothing to disk, and asks for a newer list at
+  most every 6 hours. Your search text and your Unraid credentials never leave the server.
+- **Internet access:** the server needs to reach `assets.ca.unraid.net` or
+  `raw.githubusercontent.com`. To turn the feature off, add `app_search` to
+  `UNRAID_RMCP_DISABLED_TOOLS`.
+
+There is no CLI command for it, because each run would download the whole list again.
 
 ### System Actions
 

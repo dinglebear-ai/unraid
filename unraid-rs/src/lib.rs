@@ -2,6 +2,7 @@
 //! Unraid GraphQL client, MCP server, CLI support, and testable service layer.
 
 pub mod app;
+pub mod apps;
 pub mod config;
 pub mod graphql;
 
@@ -133,6 +134,14 @@ pub mod testing {
     }
 
     // ── test-support wrappers over internal APIs (for integration tests) ──
+
+    /// A loopback `AppState` with no Unraid server, whose app feed is at `url`.
+    pub fn stub_state_with_app_feed(url: &str) -> AppState {
+        AppState {
+            service: stub_service().with_app_feed(url),
+            ..state_with_upstream("http://127.0.0.1:1/graphql")
+        }
+    }
 
     /// Build a loopback `AppState` whose upstream client points at `url`
     /// (e.g. a wiremock mock server), instead of the default `localhost:1` stub.
