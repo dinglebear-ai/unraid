@@ -4,7 +4,11 @@
 
 [![PyPI](https://img.shields.io/pypi/v/unraid-mcp)](https://pypi.org/project/unraid-mcp/) [![ghcr.io](https://img.shields.io/badge/ghcr.io-dinglebear--ai%2Funraid--mcp-blue?logo=docker)](https://github.com/dinglebear-ai/unraid/pkgs/container/unraid-mcp)
 
-GraphQL-backed MCP server for Unraid. Exposes a unified `unraid` tool for system inspection, management operations, live telemetry, and destructive actions gated by explicit confirmation.
+GraphQL-backed MCP server for Unraid. Exposes a unified `unraid` tool for system inspection, management operations, live telemetry, and destructive actions gated by explicit confirmation. The initialize response advertises the server
+name, project website, and instructions for the consolidated action/subaction
+interface, discovery via help, and confirmation. The current FastMCP/Python MCP
+SDK exposes identity as name and instructions rather than separate initialize
+title and description fields.
 
 ## Installation
 

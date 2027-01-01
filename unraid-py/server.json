@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "ai.dinglebear/unraid-mcp",
-  "title": "Unraid MCP",
-  "description": "MCP server for Unraid API — provides tools to interact with an Unraid server's GraphQL API.",
+  "title": "Unraid MCP Server",
+  "description": "GraphQL-backed MCP server for Unraid system inspection, management, and live telemetry.",
   "repository": {
     "url": "https://github.com/dinglebear-ai/unraid",
     "source": "github"
@@ -42,5 +42,6 @@
         "pypi": "unraid-mcp"
       }
     }
-  }
+  },
+  "websiteUrl": "https://github.com/dinglebear-ai/unraid"
 }

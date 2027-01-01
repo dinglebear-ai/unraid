@@ -6,7 +6,9 @@ It supports legacy and atomic MCP projections plus the `runraid` CLI. Legacy mod
 array health, disks, Docker containers and logs, VMs, shares, notifications,
 system metrics, UPS, logs, network settings, plugins, parity history, rclone,
 remote access, and Unraid Connect through stdio MCP, Streamable HTTP MCP, or
-direct shell commands.
+direct shell commands. The MCP initialize response identifies the Rust server
+and explains the active projection, target selection, scopes, and destructive
+confirmation requirements.
 
 **30-second path:** install CRGX, set `UNRAID_API_URL` and `UNRAID_API_KEY`,
 then run `crgx unraid-rmcp -- server --json` -> start loopback HTTP with
