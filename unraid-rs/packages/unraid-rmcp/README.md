@@ -93,7 +93,7 @@ existing deployment config.
 | Release installer | `curl -fsSL https://raw.githubusercontent.com/dinglebear-ai/unraid/main/unraid-rs/scripts/install.sh \| bash` | Host installs without CRGX. | Installs `runraid` for Linux x86-64 or native Apple Silicon macOS. |
 | Docker / Compose | `docker compose up -d` | Shared HTTP MCP deployments. | Reads `.env` and exposes container port `40010`. |
 | Build from source | `cargo build --release` | Development and audits. | Produces `target/release/runraid`. |
-| Plugin | `claude plugin install agents/unraid-rs` | Claude Code local plugin setup from this checkout. Requires the installed native `runraid` on PATH. | Ships the skill and local runtime metadata. No hooks; configure the server or existing Claude plugin settings first. |
+| Plugin | `claude --plugin-dir ./agents/unraid-rs` | Claude Code local plugin setup from this checkout. Requires the installed native `runraid` on PATH. | Ships the skill and local runtime metadata. No hooks; configure the server or existing Claude plugin settings first. |
 
 ### CRGX / crates.io
 
@@ -111,6 +111,14 @@ Release. Exact crate versions can be pinned with `unraid-rmcp@<version>`.
 
 The npm launcher remains available only as a compatibility path for existing
 installations; new MCP configurations should use CRGX.
+
+The release workflow builds Linux x86-64 and native Apple Silicon macOS
+(aarch64-apple-darwin) archives and publishes their SHA-256 sidecars. On a Mac,
+the native artifact can be inspected with `file` and started with
+`runraid --version` before configuring the plugin. The release installer and
+npm launcher verify the corresponding archive checksum; no Rosetta is needed
+for the native arm64 target. Configure the MCP server as usual; installing a CLI
+binary does not configure or change a running Unraid system.
 
 ### Build From Source
 
