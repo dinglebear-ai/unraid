@@ -661,7 +661,10 @@ reads.
 - Sleeping disks aren't woken for SMART unless `wake_disk` says so.
 - A snapshot is refused on a disk that is 90% full, and past 50 per share. Nothing here goes
   back to a snapshot. It is on the same disk as its share, so it isn't a backup.
-- A new share gets a free name only, and its settings are changed on Unraid's own page.
+- A share needs its own ZFS dataset or Btrfs subvolume for this. Unraid gives every new share on
+  ZFS a dataset, but on Btrfs it makes a plain folder, so those have no snapshots.
+- A new share gets a free name only. Unraid chooses its disk or pool, which the answer names, and
+  its settings are changed on Unraid's own page.
 
 These, and the groups below, only make changes on Unraid 7.
 
@@ -697,6 +700,7 @@ aside and deleting separately.
   plugin setting mentions it. In doubt it is listed under `not_sure` and can't be touched.
 - Unraid keeps an app's template after the app is removed. Delete the template on the Docker
   page first if the app won't come back.
+- This server's own `unraid-mcp` folder and its backups are never listed.
 - ZFS datasets and folders on several disks are only reported, and so are images and volumes.
 
 ### User scripts

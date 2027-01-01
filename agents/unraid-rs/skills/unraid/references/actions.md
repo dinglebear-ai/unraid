@@ -60,7 +60,7 @@ Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk
 | `snapshot_list` | H |  | Snapshots, and `shares_that_can_have_them` |
 | `snapshot_take` | H | **`disk`**, **`share`** | Snapshot one share on one disk or pool. Not a backup |
 | `snapshot_delete` | H! | **`disk`**, **`share`**, **`snapshot`** | Delete a snapshot this server took |
-| `share_create` | H! | **`new_share`** | New share with default settings, which put its files on the array |
+| `share_create` | H! | **`new_share`** | New share with default settings. Unraid chooses its disk or pool, which the answer names |
 
 ## App backups and cleanup
 

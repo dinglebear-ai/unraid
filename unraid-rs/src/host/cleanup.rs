@@ -29,6 +29,8 @@ use crate::health::clean;
 
 /// In the appdata folder of the disk the folder was on.
 const ASIDE: &str = ".runraid-aside";
+/// Where the plugin keeps this server's own sign-ins. No setting mentions it.
+const OWN: &str = "unraid-mcp";
 const STAMP: &str = "%Y%m%dT%H%M%SZ";
 const WAIT_HOURS: i64 = 24;
 /// Settings files are small. Anything larger is most often a package or a picture.
@@ -349,8 +351,9 @@ fn list_folders(
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
-            // Backups of ours that the owner put in the appdata share aren't leftovers.
+            // This server's own folder and backups aren't leftovers.
             if name == app_backup::FOLDER
+                || name == OWN
                 || name.starts_with('.')
                 || !entry.file_type().is_ok_and(|kind| kind.is_dir())
             {

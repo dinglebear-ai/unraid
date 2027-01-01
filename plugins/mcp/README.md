@@ -75,7 +75,8 @@ drive is closed to other users. If that user can't use the binary or `state/`, t
 server logs a warning and starts as root as before, and host actions stay off.
 
 `rc.unraid-mcp-helper` runs the [host helper](../../unraid-rs/README.md#host-helper)
-while its switch is on. The helper is root with one capability, reading any folder.
+while its switch is on. The helper is root with one capability, reading any folder, plus
+what each feature that is switched on needs (`rights()` in that script).
 It always runs the packaged binary, never the self-updated one, because appdata is
 within reach of containers and shares. Its log is
 `/var/log/unraid-mcp/host-helper.log`.

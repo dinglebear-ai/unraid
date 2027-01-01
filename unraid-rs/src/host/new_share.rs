@@ -128,7 +128,13 @@ fn create_as(
     match finished {
         Ok(found) if found.is_dir() && found.uid() == owner.0 => Ok(json!({
             "created": name,
-            "note": "It has Unraid's default settings. Its page under Shares sets where its files go \
+            "on": storage
+                .disks
+                .iter()
+                .filter(|disk| disk.mounted && locations.mnt.join(&disk.name).join(name).is_dir())
+                .map(|disk| &disk.name)
+                .collect::<Vec<_>>(),
+            "note": "It has Unraid's default settings. Unraid chose the disk or pool in \"on\". Its page under Shares sets where its files go \
                      and who can open it over the network. Unraid may list it only after that page is \
                      opened.",
         })),

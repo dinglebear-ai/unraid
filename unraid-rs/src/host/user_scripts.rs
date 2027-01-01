@@ -278,6 +278,9 @@ pub(super) fn run(
         return Err(fail("The script is already running."));
     }
     let folder = sources.work.join("tmpScripts").join(name);
+    if !Path::new(sources.runner).is_file() {
+        return Err(fail("The User Scripts plugin isn't installed."));
+    }
     for path in [
         &sources.work,
         &sources.work.join("running"),
