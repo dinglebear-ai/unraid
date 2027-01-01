@@ -42,6 +42,13 @@ def test_every_external_action_is_immutable() -> None:
     assert not violations, f"mutable action references: {violations}"
 
 
+def test_local_action_changes_trigger_workflow_policy() -> None:
+    # On direct pushes, the immutable external-action gate must also run when
+    # the source of a reused local composite changes.
+    push_filter = _workflows()["ci.yml"].split("  push:", 1)[1].split("  pull_request:", 1)[0]
+    assert '".github/actions/**"' in push_filter
+
+
 def test_audit_targets_locked_application_graph() -> None:
     workflow = _workflows()["ci.yml"]
     assert "uv export --frozen --no-dev --no-emit-project" in workflow
