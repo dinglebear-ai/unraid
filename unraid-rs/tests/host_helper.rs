@@ -206,6 +206,7 @@ const ASK_FIRST: &[&str] = &[
     "app_backup",
     "app_restore",
     "cleanup_set_aside",
+    "cleanup_put_back",
     "cleanup_delete",
     "script_run",
     "share_create",
@@ -218,7 +219,6 @@ const CHANGE: &[&str] = &[
     "snapshot_take",
     "app_backup_check",
     "task_cancel",
-    "cleanup_put_back",
 ];
 
 fn is_forbidden(reply: &Value) -> bool {

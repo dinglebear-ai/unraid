@@ -60,7 +60,7 @@ pub(super) async fn changes(
             key(server.identity),
             days,
             chrono::Utc::now().timestamp(),
-            server.service.host().has_caller(),
+            server.service.host().caller().is_ok(),
             &|action| action_is_denied(&server.config.tools, action),
         )
         .await?;

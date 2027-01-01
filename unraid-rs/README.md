@@ -701,8 +701,8 @@ These, and the groups below, only make changes on Unraid 7.
 
 `cleanup_find` looks for appdata folders that nothing uses, and lists unused images and volumes.
 `task_status` has the result. A folder can then be set aside with `cleanup_set_aside`, put back
-with `cleanup_put_back`, and deleted a day later with `cleanup_delete`. You confirm setting
-aside and deleting separately.
+with `cleanup_put_back`, and deleted a day later with `cleanup_delete`. You confirm each of
+those three.
 
 - A folder counts as used if a container, app template, Compose stack, VM, user script or
   plugin setting mentions it. In doubt it is listed under `not_sure` and can't be touched.

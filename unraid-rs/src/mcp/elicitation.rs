@@ -45,6 +45,7 @@ pub(super) const DESTRUCTIVE_ACTIONS: &[&str] = &[
     "app_backup",
     "app_restore",
     "cleanup_set_aside",
+    "cleanup_put_back",
     "cleanup_delete",
     "script_run",
     "share_create",
@@ -110,6 +111,9 @@ pub(super) fn destructive_action_description(action: &str, args: &Value) -> Opti
         "app_backup" => return None,
         "cleanup_set_aside" => {
             "Move a folder out of the apps' data. Nothing is deleted, and it can be put back.".to_string()
+        }
+        "cleanup_put_back" => {
+            "Move a folder that was set aside back into the apps' data. An empty folder of that name there is replaced.".to_string()
         }
         "cleanup_delete" => {
             "Delete a folder that was set aside. Its files are gone for good.".to_string()

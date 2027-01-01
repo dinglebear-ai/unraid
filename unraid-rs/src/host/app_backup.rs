@@ -976,19 +976,25 @@ fn run_restore(
     let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
     let mut swaps = Vec::new();
     let result = (|| {
-        for (number, (place, archive)) in plan.folders.iter().zip(&manifest.folders).enumerate() {
-            let (parent, name) = place
-                .parent()
-                .ok_or_else(|| fail("It has no folder above it."))?;
+        let mut works = Vec::new();
+        for place in &plan.folders {
             // Next to the app's folder, because only a rename there is instant.
             let top = Place {
                 root: place.root.clone(),
                 ..appdata.clone()
             };
-            let work = private(&top.open(locations, storage)?, WORK)?;
-            if number == 0 || plan.folders[number - 1].root != place.root {
-                sweep(&work, "")?;
-            }
+            works.push(private(&top.open(locations, storage)?, WORK)?);
+        }
+        // All before the first is filled: a pool and the user share can lead to the
+        // same one.
+        for work in &works {
+            sweep(work, "")?;
+        }
+        let folders = plan.folders.iter().zip(&manifest.folders).zip(works);
+        for (number, ((place, archive), work)) in folders.enumerate() {
+            let (parent, name) = place
+                .parent()
+                .ok_or_else(|| fail("It has no folder above it."))?;
             let swap = Swap {
                 work,
                 number: number.to_string(),

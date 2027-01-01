@@ -72,7 +72,7 @@ Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk
 | `app_restore` | H! | **`backup`** | Replace an app's data with a backup. The old data is kept beside it |
 | `cleanup_find` | H |  | Look for what removed apps left behind |
 | `cleanup_set_aside` | H! | **`folder`** | Move an unused folder out of appdata. Frees no space yet |
-| `cleanup_put_back` | H | **`set_aside`** | Undo that |
+| `cleanup_put_back` | H! | **`set_aside`** | Undo that |
 | `cleanup_delete` | H! | **`set_aside`** | Delete a folder set aside at least a day ago |
 | `task_status` | H |  | Progress, then the result, of the last backup, check, restore or cleanup job |
 | `task_cancel` | H |  | Stop that job |

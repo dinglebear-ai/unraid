@@ -103,7 +103,14 @@ pub(super) fn run(locations: &Locations, sources: &Sources) -> Result<Value, Hos
     let apps = Docker::new(&sources.docker).and_then(|docker| read_apps(&docker));
     let apps = report.take("what each app can reach", apps);
     let mut exposed = Vec::new();
-    for app in apps.iter().flatten() {
+    let (apps, missed) = apps.unwrap_or_default();
+    if missed > 0 {
+        report.skip(
+            "some apps",
+            format!("Docker listed {missed} that it couldn't describe"),
+        );
+    }
+    for app in &apps {
         app_findings(app, &mut report.findings);
         if app.is_worth_listing() {
             exposed.push(app);
@@ -368,10 +375,12 @@ struct Mounted {
     source: String,
 }
 
-fn read_apps(docker: &Docker) -> Result<Vec<App>, HostError> {
+/// The apps, and how many Docker listed but couldn't describe.
+fn read_apps(docker: &Docker) -> Result<(Vec<App>, usize), HostError> {
     let networks: Vec<Network> = docker.get("/networks")?;
     let containers: Vec<Listed> = docker.get("/containers/json?all=true")?;
     let mut apps = Vec::new();
+    let mut missed = 0;
     for listed in containers {
         if !listed.id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             continue;
@@ -380,10 +389,13 @@ fn read_apps(docker: &Docker) -> Result<Vec<App>, HostError> {
         let path = format!("/containers/{}/json", listed.id);
         match docker.get::<Container>(&path) {
             Ok(container) => apps.push(app(container, &networks)),
-            Err(_) => tracing::warn!(id = %listed.id, "skipped an app Docker couldn't describe"),
+            Err(_) => {
+                missed += 1;
+                tracing::warn!(id = %listed.id, "skipped an app Docker couldn't describe");
+            }
         }
     }
-    Ok(apps)
+    Ok((apps, missed))
 }
 
 fn app(container: Container, networks: &[Network]) -> App {
@@ -613,6 +625,11 @@ mod tests {
             ])
         );
         assert!(!report.to_string().contains("19000"), "{report}");
+        // The stand-in lists d4, but has nothing to say about it.
+        assert!(
+            report["not_checked"].to_string().contains("listed 1 that"),
+            "{report}"
+        );
     }
 
     #[test]

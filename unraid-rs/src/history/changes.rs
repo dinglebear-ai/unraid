@@ -203,8 +203,8 @@ impl History {
                         Ok(())
                     })?;
                 // With the array or Docker stopped, lists come back empty. That isn't
-                // everything being deleted.
-                if new.is_empty() {
+                // everything being deleted. Plugins don't depend on either.
+                if new.is_empty() && !matches!(source, "plugins" | "api_plugins") {
                     return Ok(());
                 }
                 if let Some(last_read) = last_read {
@@ -471,6 +471,23 @@ mod tests {
         assert_eq!(report.changes[0].after, time(HOUR));
         assert_eq!(report.changes[0].before, time(2 * HOUR));
         assert!(report.not_checked.iter().any(|gap| gap.what == "shares"));
+    }
+
+    #[tokio::test]
+    async fn removing_the_last_plugin_is_a_change() {
+        let history = Arc::new(History::in_memory().unwrap());
+        let plugins = |list: Value| flatten(&list, &[]);
+        history
+            .compare("", "plugins", plugins(json!(["a.plg"])), HOUR)
+            .await;
+        history
+            .compare("", "plugins", plugins(json!([])), 2 * HOUR)
+            .await;
+        let report = all(&history, true).await;
+        assert_eq!(report.changes.len(), 1);
+        assert_eq!(report.changes[0].item, "a.plg");
+        assert_eq!(report.changes[0].new, None);
+        assert_eq!(report.watched[0].last_read, time(2 * HOUR));
     }
 
     #[tokio::test]
