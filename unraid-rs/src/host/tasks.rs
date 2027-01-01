@@ -20,6 +20,9 @@ use super::{
 const LIMIT: Duration = Duration::from_secs(4 * 60 * 60);
 /// A disk or pool keeps at least this much of its space free.
 const KEEP_FREE_PERCENT: u64 = 5;
+/// The same for the folder that is written to. A ZFS dataset reports only its own
+/// data and the free space as its size, so a percentage says little there.
+const KEEP_FREE_BYTES: u64 = 5 << 30;
 
 #[derive(Debug, Default)]
 pub(super) struct Tasks {
@@ -134,9 +137,7 @@ impl Task {
             return stop("It took more than 4 hours and was stopped.".to_owned());
         }
         match space.short_of() {
-            Some(disk) => stop(format!(
-                "{disk} had less than {KEEP_FREE_PERCENT}% of its space left, so it was stopped."
-            )),
+            Some(disk) => stop(format!("{disk} is nearly full, so it was stopped.")),
             None => Ok(()),
         }
     }
@@ -158,35 +159,72 @@ impl Task {
     }
 }
 
-/// The disks and pools that had room when the work began.
-pub(super) struct Space(Vec<(String, std::path::PathBuf)>);
+/// Where work that writes needs room. The default is for work that only reads or
+/// deletes.
+#[derive(Default)]
+pub(super) struct Space {
+    /// The disks and pools that had room when the work began, and their size.
+    disks: Vec<(String, std::path::PathBuf, u64)>,
+    /// The folder that is written to.
+    target: Option<std::os::fd::OwnedFd>,
+}
 
 impl Space {
-    pub fn new(locations: &Locations, storage: &Storage) -> Self {
-        let mut all = Self(
-            storage
+    /// Refuses at once if `target` has no room.
+    pub fn for_writing(
+        locations: &Locations,
+        storage: &Storage,
+        target: &std::os::fd::OwnedFd,
+    ) -> Result<Self, HostError> {
+        let failed =
+            |error: std::io::Error| HostError::new(ErrorCode::Unavailable, error.to_string());
+        let mut all = Self {
+            target: Some(target.try_clone().map_err(failed)?),
+            disks: storage
                 .disks
                 .iter()
                 .filter(|disk| disk.mounted)
-                .map(|disk| (disk.name.clone(), locations.mnt.join(&disk.name)))
+                .map(|disk| {
+                    let size = disk.size_bytes.unwrap_or(0);
+                    (disk.name.clone(), locations.mnt.join(&disk.name), size)
+                })
                 .collect(),
-        );
-        all.0.retain(|(_, path)| !is_full(path));
-        all
+        };
+        if all.target_is_short() {
+            return Err(HostError::new(
+                ErrorCode::Unavailable,
+                "There is too little space left where this would write, so nothing was done.",
+            ));
+        }
+        all.disks.retain(|(_, path, size)| !is_full(path, *size));
+        Ok(all)
+    }
+
+    fn target_is_short(&self) -> bool {
+        let found = self.target.as_ref().map(rustix::fs::fstatvfs);
+        found.is_some_and(|disk| disk.is_ok_and(|disk| is_short(&disk, 0, KEEP_FREE_BYTES)))
     }
 
     fn short_of(&self) -> Option<&str> {
-        self.0
+        if self.target_is_short() {
+            return Some("The disk it writes to");
+        }
+        self.disks
             .iter()
-            .find(|(_, path)| is_full(path))
-            .map(|(name, _)| name.as_str())
+            .find(|(_, path, size)| is_full(path, *size))
+            .map(|(name, ..)| name.as_str())
     }
 }
 
-fn is_full(path: &std::path::Path) -> bool {
-    rustix::fs::statvfs(path).is_ok_and(|disk| {
-        disk.f_bavail.saturating_mul(100) < disk.f_blocks.saturating_mul(KEEP_FREE_PERCENT)
-    })
+/// `size` is what Unraid says, which for a ZFS pool is more than it reports itself.
+fn is_full(path: &std::path::Path, size: u64) -> bool {
+    rustix::fs::statvfs(path).is_ok_and(|disk| is_short(&disk, size, 0))
+}
+
+fn is_short(disk: &rustix::fs::StatVfs, size: u64, at_least: u64) -> bool {
+    let size = disk.f_blocks.saturating_mul(disk.f_frsize).max(size);
+    let keep = (size / 100 * KEEP_FREE_PERCENT).max(at_least);
+    disk.f_bavail.saturating_mul(disk.f_frsize) < keep
 }
 
 #[cfg(test)]
@@ -210,7 +248,7 @@ mod tests {
         tasks
             .start("first".into(), |task| {
                 loop {
-                    task.check(&Space(Vec::new()))?;
+                    task.check(&Space::default())?;
                     std::thread::sleep(Duration::from_millis(5));
                 }
             })
@@ -219,6 +257,17 @@ mod tests {
         assert!(second.unwrap_err().message.contains("first"));
         tasks.cancel();
         assert_eq!(wait(&tasks)["result"]["error"], "It was cancelled.");
+    }
+
+    #[test]
+    fn a_zfs_pool_counts_as_full_by_its_real_size() {
+        let mut disk = rustix::fs::statvfs("/").unwrap();
+        // 10 GB of its own data, and 20 GB free in a pool of 1 TB.
+        (disk.f_frsize, disk.f_blocks, disk.f_bavail) = (1_000_000, 30_000, 20_000);
+        assert!(!is_short(&disk, 0, 0));
+        assert!(is_short(&disk, 1_000_000_000_000, 0));
+        disk.f_bavail = 4_000;
+        assert!(is_short(&disk, 0, KEEP_FREE_BYTES));
     }
 
     #[test]

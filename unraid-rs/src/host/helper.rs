@@ -395,8 +395,7 @@ pub async fn run(args: &[String]) -> Result<()> {
         features = ?switches::load(&helper.switches),
         "host helper listening on {SOCKET}"
     );
-    let backups = helper.backups.clone();
-    tokio::task::spawn_blocking(move || app_backup::recover(&backups));
+    app_backup::recover(&helper.backups, &helper.tasks);
     tokio::select! {
         () = accept_loop(listener, Arc::clone(&helper), server_uid) => {}
         _ = terminate.recv() => {}

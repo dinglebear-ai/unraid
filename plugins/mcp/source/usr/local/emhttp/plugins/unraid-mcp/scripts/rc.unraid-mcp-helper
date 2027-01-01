@@ -68,6 +68,7 @@ start() {
     if ! switched_on HELPER; then
         # Off is the normal state, so it isn't an error and isn't logged.
         stop_quietly
+        start_left_app
         return 0
     fi
     if is_running; then
@@ -138,6 +139,17 @@ stop_quietly() {
     rm -f "${PID_FILE}" "${SOCKET}"
 }
 
+# A backup stops an app for a while. If the helper was ended meanwhile and doesn't
+# come back, nothing else starts that app. A restart also waits for a pending stop.
+# While the array stops, Docker is off already, so this does nothing.
+start_left_app() {
+    local note="${SOCKET%/*}/stopped-app" app
+    app="$(cat "${note}" 2>/dev/null)"
+    [ -n "${app}" ] || return 0
+    log "starting an app that a backup left stopped (${app})"
+    (timeout 300 docker restart "${app}" && rm -f "${note}") >/dev/null 2>&1 &
+}
+
 status() {
     if is_running; then
         echo "running (pid $(cat "${PID_FILE}"))"
@@ -149,7 +161,7 @@ status() {
 
 case "${1:-}" in
     start) start ;;
-    stop) stop_quietly ;;
+    stop) stop_quietly; start_left_app ;;
     restart) stop_quietly && start ;;
     status) status ;;
     *) echo "usage: $0 start|stop|restart|status"; exit 1 ;;

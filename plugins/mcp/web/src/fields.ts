@@ -219,7 +219,7 @@ export const SECTIONS: Section[] = [
       {
         key: "HOST_HELPER_BACKUPS",
         label: "App backups",
-        help: "Lets the helper back up one app's appdata and template to a share, test backups, and put one back. The app is stopped meanwhile. Only root can open the backups, because they can hold passwords.",
+        help: "Lets the helper back up one app's appdata and template to a share, test backups, and put one back. The app is stopped meanwhile. Backups can hold passwords, so choose a share that no app was given.",
         kind: "toggle",
       },
       {

@@ -677,13 +677,14 @@ These, and the groups below, only make changes on Unraid 7.
 
 - The app is stopped while its data is packed, and is started again even if the backup fails.
 - Only folders in the appdata share are included. The plan names what isn't, such as volumes.
-- Backups are in `runraid-backups` in the share you choose. Only root can open them, because
-  app data can hold passwords. Nothing here deletes them, so they add up.
+- Backups are in `runraid-backups` in the share you choose. They can hold
+  passwords. Other users can't open them, but an app that runs as root and was given that share
+  can, and could also change them. The plan names such apps. Nothing here deletes backups.
 - A check compares checksums, reads the whole archive and runs SQLite's own check on each
   database. It can't check PostgreSQL or MariaDB, or whether the app starts.
 - A restore keeps the folders it replaces beside the new ones. Backups of the Appdata Backup
   plugin can be checked here but are restored on that plugin's page.
-- Jobs stop before a disk or pool has less than 5% of its space left.
+- A job that writes doesn't start, and stops, when there is less than 5% or 5 GiB of space left.
 
 ### Cleaning up after removed apps
 

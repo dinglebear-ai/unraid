@@ -6,14 +6,15 @@
 
 use std::{
     collections::HashMap,
-    fs::{self, File},
+    fs::{self, File, OpenOptions},
     io::{ErrorKind, Read, Seek, SeekFrom},
-    os::unix::fs::{MetadataExt, PermissionsExt},
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     time::Duration,
 };
 
 use chrono::{DateTime, SecondsFormat, Utc};
+use rustix::fs::OFlags;
 use serde_json::{Value, json};
 
 use super::{
@@ -232,9 +233,15 @@ fn own_folder(path: &Path) -> Result<(), HostError> {
         }
         _ => {}
     }
-    let fine = fs::symlink_metadata(path)
-        .is_ok_and(|found| found.is_dir() && found.uid() == rustix::process::geteuid().as_raw());
-    if fine {
+    if let Ok(found) = fs::symlink_metadata(path)
+        && found.is_dir()
+        && found.uid() == rustix::process::geteuid().as_raw()
+    {
+        // What was checked must be what runs, so nobody else may write here.
+        if found.mode() & 0o022 != 0 {
+            let mode = fs::Permissions::from_mode(found.mode() & 0o7755);
+            fs::set_permissions(path, mode).map_err(|error| fail(error.to_string()))?;
+        }
         return Ok(());
     }
     Err(fail(format!("{} doesn't belong to root.", path.display())))
@@ -319,7 +326,14 @@ pub(super) fn log(sources: &Sources, name: &str) -> Result<Value, HostError> {
     only_allowed(sources, name)?;
     let mut text = Vec::new();
     let mut cut = false;
-    match File::open(log_of(sources, name)) {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits().cast_signed())
+        .open(log_of(sources, name));
+    match file {
+        Ok(file) if !file.metadata().is_ok_and(|found| found.is_file()) => {
+            return Err(fail("The script's log isn't a file."));
+        }
         Ok(mut file) => {
             let length = file.metadata().map_or(0, |found| found.len());
             cut = length > MAX_LOG;

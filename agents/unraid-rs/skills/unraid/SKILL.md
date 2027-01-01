@@ -236,8 +236,8 @@ Settings > Unraid MCP turns it on.
   `cleanup_find` and `cleanup_delete` only start one. Ask `task_status` for the result, and don't
   call the job done before its `state` is `done`.
 - **A failed job can leave an app stopped.** If `error` says so, tell the user first.
-- **Backup:** use `dry_run=true` first and name what is under `not_part_of_it`. Ask which share to
-  use. A backup nobody checked isn't known to be good, so offer `app_backup_check`. `passed` doesn't
+- **Backup:** use `dry_run=true` first and name what is under `not_part_of_it` and
+  `apps_that_may_open_the_backup`, because a backup can hold passwords. Ask which share to use. A backup nobody checked isn't known to be good, so offer `app_backup_check`. `passed` doesn't
   cover what is in `not_checked`.
 - **Snapshots aren't backups,** because they are on the same disk.
 - **Cleanup:** only `unused_folders` can be set aside. Explain `why_not_offered` for the rest and

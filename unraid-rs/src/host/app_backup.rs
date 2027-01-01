@@ -24,7 +24,7 @@ use super::{
 };
 
 /// In the share that the backups go to.
-const FOLDER: &str = "runraid-backups";
+pub(super) const FOLDER: &str = "runraid-backups";
 /// In the appdata folder, for unpacking. It is emptied before and after use.
 const WORK: &str = ".runraid-work";
 /// Starts the name of a backup that isn't complete.
@@ -34,6 +34,10 @@ const TEMPLATE: &str = "template.xml";
 const MAX_LISTED: usize = 200;
 const MAX_MANIFEST: u64 = 256 * 1024;
 const MAX_DATABASES: usize = 500;
+/// How often and how long to try starting an app that was left stopped. After a
+/// start of the array, Docker needs a while.
+const TRIES: u32 = 20;
+const BETWEEN_TRIES: std::time::Duration = std::time::Duration::from_secs(15);
 
 #[derive(Debug, Clone)]
 pub(super) struct Sources {
@@ -96,6 +100,8 @@ struct Plan {
     template: Option<PathBuf>,
     left_out: Vec<String>,
     shared_with: Vec<String>,
+    /// Every app, for who else can open the backups.
+    others: Vec<App>,
 }
 
 impl Plan {
@@ -160,7 +166,41 @@ impl Plan {
             folders,
             left_out,
             shared_with,
+            others: apps,
         })
+    }
+
+    /// Apps that were given the share the backups go to. One that runs as root
+    /// can open them, whatever their rights say.
+    fn can_open(&self, mnt: &Path, target: &Place) -> Vec<&str> {
+        let folder = Place {
+            rest: FOLDER.into(),
+            ..target.clone()
+        };
+        let reaches = |app: &&App| {
+            app.mounts.iter().any(|mount| {
+                let source = Path::new(&mount.source);
+                match Place::parse(mnt, source) {
+                    Some(place) => place.overlaps(&folder),
+                    None => {
+                        source.is_absolute()
+                            && (mnt.starts_with(source) || source.parent() == Some(mnt))
+                    }
+                }
+            })
+        };
+        let all = std::iter::once(&self.app).chain(&self.others);
+        all.filter(reaches).map(|app| app.name.as_str()).collect()
+    }
+
+    fn ensure_alone(&self) -> Result<(), HostError> {
+        if self.shared_with.is_empty() {
+            return Ok(());
+        }
+        Err(fail(format!(
+            "These running apps use the same folders, so stop them first: {}.",
+            self.shared_with.join(", ")
+        )))
     }
 
     fn describe(&self, mnt: &Path) -> Value {
@@ -176,14 +216,29 @@ impl Plan {
 }
 
 /// Keep the app stopped during `work`, and start it again whatever comes of it.
-fn while_stopped<T>(
+/// Says whether it was running.
+fn while_stopped(
+    locations: &Locations,
     sources: &Sources,
-    app: &App,
+    plan: &Plan,
     task: &Task,
-    work: impl FnOnce() -> Result<T, HostError>,
-) -> Result<T, HostError> {
+    alone: bool,
+    work: impl FnOnce() -> Result<(), HostError>,
+) -> Result<bool, HostError> {
+    // The plan can be hours old by now.
+    let now = Plan::new(locations, sources, &plan.app.name)?;
+    let app = &now.app;
+    if app.id != plan.app.id || now.folders != plan.folders {
+        return Err(fail(format!(
+            "{} was changed meanwhile, so its data was left alone.",
+            app.name
+        )));
+    }
+    if alone {
+        now.ensure_alone()?;
+    }
     if !app.running {
-        return work();
+        return work().map(|()| false);
     }
     let docker = Docker::new(&sources.docker)?;
     // If this process dies, the next one starts the app from this note.
@@ -198,9 +253,11 @@ fn while_stopped<T>(
     let started = docker
         .set_running(&app.id, true)
         .or_else(|_| docker.set_running(&app.id, true));
-    let _ = fs::remove_file(&sources.stopped);
+    if started.is_ok() {
+        let _ = fs::remove_file(&sources.stopped);
+    }
     match (result, started) {
-        (result, Ok(())) => result,
+        (result, Ok(())) => result.map(|()| true),
         (Ok(_), Err(error)) => Err(fail(format!(
             "The work is done, but {} IS STILL STOPPED. {}",
             app.name, error.message
@@ -213,16 +270,40 @@ fn while_stopped<T>(
 }
 
 /// Start an app that an earlier helper stopped and never started again.
-pub(super) fn recover(sources: &Sources) {
+pub(super) fn recover(sources: &Sources, tasks: &Tasks) {
     let Ok(id) = fs::read_to_string(&sources.stopped) else {
         return;
     };
-    let started = Docker::new(&sources.docker).and_then(|docker| docker.set_running(&id, true));
-    match started {
-        Ok(()) => tracing::warn!(%id, "started an app that was left stopped"),
-        Err(error) => tracing::error!(%id, %error, "an app was left stopped and doesn't start"),
+    let sources = sources.clone();
+    let what = "start an app that was left stopped".to_owned();
+    let begun = tasks.start(what, move |task| {
+        let start = || {
+            let docker = Docker::new(&sources.docker)?;
+            // It may still be stopping, and a start means nothing until it has.
+            docker.set_running(&id, false)?;
+            docker.set_running(&id, true)
+        };
+        let mut started = start();
+        for _ in 1..TRIES {
+            if started.is_ok() {
+                break;
+            }
+            task.check(&Space::default())?;
+            std::thread::sleep(BETWEEN_TRIES);
+            started = start();
+        }
+        started.map_err(|error| {
+            fail(format!(
+                "An app was stopped for a backup or restore and IS STILL STOPPED: container {id}. {}",
+                error.message
+            ))
+        })?;
+        fs::remove_file(&sources.stopped).map_err(io("Couldn't clear the note"))?;
+        Ok(json!({"started": id}))
+    });
+    if let Err(error) = begun {
+        tracing::error!(%error, "couldn't look after an app that was left stopped");
     }
-    let _ = fs::remove_file(&sources.stopped);
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -298,7 +379,8 @@ pub(super) fn backup(
             plan.left_out.join(", ")
         )));
     }
-    let described = plan.describe(&locations.mnt);
+    let mut described = plan.describe(&locations.mnt);
+    described["apps_that_may_open_the_backup"] = json!(plan.can_open(&locations.mnt, &target));
     if dry_run {
         return Ok(json!({"started": false, "dry_run": true, "plan": described}));
     }
@@ -318,9 +400,9 @@ fn run_backup(
     plan: &Plan,
     task: &Task,
 ) -> Result<Value, HostError> {
-    let space = Space::new(locations, storage);
-    let go_on = || task.check(&space);
     let root = private(&target.open(locations, storage)?, FOLDER)?;
+    let space = Space::for_writing(locations, storage, &root)?;
+    let go_on = || task.check(&space);
     sweep(&root, PART)?;
     let now = chrono::Utc::now();
     let name = format!("{}-{}", plan.app.name, now.format("%Y%m%d-%H%M%S"));
@@ -333,7 +415,7 @@ fn run_backup(
             .iter()
             .map(|place| place.open(locations, storage))
             .collect::<Result<Vec<_>, _>>()?;
-        while_stopped(sources, &plan.app, task, || {
+        while_stopped(locations, sources, plan, task, false, || {
             for (number, source) in opened.iter().enumerate() {
                 task.step(format!("packing folder {} of {}", number + 1, opened.len()));
                 let file = new_file(&path_of(&folder).join(format!("{number}.tar.zst")))
@@ -379,8 +461,8 @@ fn run_backup(
         "backup": format!("{}/{name}", target.share),
         "bytes": size_of(&folder),
         "not_part_of_it": plan.left_out,
-        "note": "Not tested yet: app_backup_check does that. Only root can open it. Backups are kept \
-                 until the owner deletes them.",
+        "note": "Not tested yet: app_backup_check does that. Other users can't open it, but an app that \
+                 runs as root and was given this share can. Backups are kept until the owner deletes them.",
     }))
 }
 
@@ -389,12 +471,25 @@ fn sha256(
     file: &str,
     go_on: &dyn Fn() -> Result<(), HostError>,
 ) -> Result<String, HostError> {
-    let input = File::open(path_of(folder).join(file)).map_err(io("Couldn't open the archive"))?;
+    let input = open_file(folder, file).map_err(io("Couldn't open the archive"))?;
     let printed = run_long("sha256sum", &[], folder, Some(input), None, go_on)?;
     match printed.split_whitespace().next() {
         Some(sum) if sum.len() == 64 => Ok(sum.to_owned()),
         _ => Err(fail("sha256sum gave no checksum.")),
     }
+}
+
+/// Open a real file, and never a link or something that would wait for a writer.
+fn open_file(folder: &OwnedFd, name: &str) -> std::io::Result<File> {
+    use rustix::fs::OFlags;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits().cast_signed())
+        .open(path_of(folder).join(name))?;
+    if file.metadata()?.is_file() {
+        return Ok(file);
+    }
+    Err(std::io::Error::other("it isn't a file"))
 }
 
 fn size_of(folder: &OwnedFd) -> u64 {
@@ -438,7 +533,7 @@ fn ours(locations: &Locations, storage: &Storage, notes: &mut Vec<String>) -> Ve
             let read = || -> Option<(OwnedFd, Manifest)> {
                 let folder = existing_private(&root, &name).ok()??;
                 let mut text = Vec::new();
-                File::open(path_of(&folder).join(MANIFEST))
+                open_file(&folder, MANIFEST)
                     .ok()?
                     .take(MAX_MANIFEST)
                     .read_to_end(&mut text)
@@ -633,8 +728,8 @@ pub(super) fn check(
     let appdata = folders::appdata(&locations.mnt, &sources.docker_config)?;
     let locations = locations.clone();
     tasks.start(format!("check backup {id}"), move |task| {
-        let space = Space::new(&locations, &storage);
         let work = private(&appdata.open(&locations, &storage)?, WORK)?;
+        let space = Space::for_writing(&locations, &storage, &work)?;
         sweep(&work, "")?;
         let result = run_check(&found, &work, task, &space);
         sweep(&work, "")?;
@@ -717,11 +812,7 @@ fn unpack(
     go_on: &dyn Fn() -> Result<(), HostError>,
 ) -> Result<(), HostError> {
     let (_, packed) = packing(file).ok_or_else(|| fail("It isn't a known kind of archive."))?;
-    let input = OpenOptions::new()
-        .read(true)
-        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits().cast_signed())
-        .open(path_of(from).join(file))
-        .map_err(io("Couldn't open the archive"))?;
+    let input = open_file(from, file).map_err(io("Couldn't open the archive"))?;
     let mut args = vec!["-x", "--numeric-owner", "-f", "-"];
     args.extend(packed);
     args.extend(options);
@@ -854,12 +945,7 @@ pub(super) fn restore(
             manifest.app
         )));
     }
-    if !plan.shared_with.is_empty() {
-        return Err(fail(format!(
-            "These running apps use the same folders, so stop them first: {}.",
-            plan.shared_with.join(", ")
-        )));
-    }
+    plan.ensure_alone()?;
     let (locations, sources) = (locations.clone(), sources.clone());
     tasks.start(format!("restore {id}"), move |task| {
         run_restore(
@@ -886,8 +972,6 @@ fn run_restore(
     plan: &Plan,
     task: &Task,
 ) -> Result<Value, HostError> {
-    let space = Space::new(locations, storage);
-    let go_on = || task.check(&space);
     let appdata = folders::appdata(&locations.mnt, &sources.docker_config)?;
     let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
     let mut swaps = Vec::new();
@@ -917,6 +1001,8 @@ fn run_restore(
                 number + 1,
                 manifest.folders.len()
             ));
+            let space = Space::for_writing(locations, storage, &swap.work)?;
+            let go_on = || task.check(&space);
             if sha256(&found.folder, &archive.file, &go_on)? != archive.sha256 {
                 return Err(fail(format!(
                     "{} has changed since it was written, so nothing was replaced.",
@@ -933,7 +1019,7 @@ fn run_restore(
                 &go_on,
             )?;
         }
-        while_stopped(sources, &plan.app, task, || {
+        while_stopped(locations, sources, plan, task, true, || {
             task.step("swapping the folders");
             let mut done = Vec::new();
             for swap in &swaps {
@@ -957,11 +1043,11 @@ fn run_restore(
     for swap in &swaps {
         let _ = sweep(&swap.work, "");
     }
-    result?;
+    let was_running = result?;
     Ok(json!({
         "restored": found.id,
         "app": manifest.app,
-        "app_running": plan.app.running,
+        "app_running": was_running,
         "old_folders_kept": swaps.iter().map(|swap| &swap.old).collect::<Vec<_>>(),
         "note": "The app's data is from the backup. Its settings in Unraid weren't changed. The old \
                  folders take up space until the owner deletes them.",

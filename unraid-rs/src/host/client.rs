@@ -23,7 +23,9 @@ use super::{
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
-const REPLY_TIMEOUT: Duration = Duration::from_secs(20);
+const HELLO_TIMEOUT: Duration = Duration::from_secs(20);
+/// Disks that have to spin up one after another take their time.
+const REPLY_TIMEOUT: Duration = Duration::from_secs(60);
 
 const WHERE: &str = "Settings > Unraid MCP, under Host helper";
 
@@ -205,9 +207,19 @@ async fn ask(
     envelope: &RequestEnvelope,
 ) -> std::io::Result<Reply> {
     write_message(&mut stream, envelope).await?;
-    timeout(REPLY_TIMEOUT, read_message(&mut stream, MAX_REPLY_BYTES))
+    let limit = match envelope.request {
+        HostRequest::Hello {} => HELLO_TIMEOUT,
+        _ => REPLY_TIMEOUT,
+    };
+    timeout(limit, read_message(&mut stream, MAX_REPLY_BYTES))
         .await
-        .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))?
+        .map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "it took too long to answer. If this was a change, it may still go through, so look \
+                 before you try again",
+            )
+        })?
 }
 
 #[cfg(unix)]

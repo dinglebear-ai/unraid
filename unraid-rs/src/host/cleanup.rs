@@ -7,7 +7,7 @@
 use std::{
     collections::BTreeSet,
     fs,
-    io::ErrorKind,
+    io::{ErrorKind, Read},
     path::{Path, PathBuf},
 };
 
@@ -17,7 +17,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
-    docker::{App, Docker},
+    app_backup,
+    docker::{App, AppMount, Docker},
     folders::{self, Place, existing_private, path_of, private},
     program::run_long,
     protocol::{ErrorCode, HostError},
@@ -30,8 +31,8 @@ use crate::health::clean;
 const ASIDE: &str = ".runraid-aside";
 const STAMP: &str = "%Y%m%dT%H%M%SZ";
 const WAIT_HOURS: i64 = 24;
-/// Settings files are small. Anything larger is a package or a picture.
-const MAX_TEXT: u64 = 1024 * 1024;
+/// Settings files are small. Anything larger is most often a package or a picture.
+const MAX_TEXT: u64 = 4 * 1024 * 1024;
 const MAX_FILES: usize = 20_000;
 const MAX_DEPTH: usize = 8;
 const MAX_LISTED: usize = 100;
@@ -106,7 +107,7 @@ struct Uses {
 impl Uses {
     fn read(locations: &Locations, sources: &Sources) -> Result<Self, HostError> {
         let docker = Docker::new(&sources.docker)?;
-        let apps = docker.apps()?;
+        let mut apps = docker.apps()?;
         let volumes = docker
             .get::<Volumes>("/volumes")?
             .volumes
@@ -127,8 +128,43 @@ impl Uses {
         if machines_on {
             read_texts(&sources.machines, 0, &mut texts, &mut gaps);
         }
+        let appdata = folders::appdata(&locations.mnt, &sources.boot.join("docker.cfg"))?;
+        // A link in appdata stands for the folder it leads to.
+        match fs::read_dir(appdata.path(&locations.mnt)) {
+            Ok(entries) => {
+                for path in entries.flatten().map(|entry| entry.path()) {
+                    if let Ok(target) = fs::read_link(&path) {
+                        texts.push(Text {
+                            name: clean(&format!("the link {}", path.display())),
+                            text: format!("/{}", target.display()),
+                            template: false,
+                        });
+                    }
+                }
+            }
+            Err(error) => gaps.push(format!("links in appdata: {error}")),
+        }
+        for app in &mut apps {
+            let in_appdata = |mount: &&AppMount| {
+                Place::parse(&locations.mnt, Path::new(&mount.source))
+                    .is_some_and(|place| place.share == appdata.share)
+            };
+            let led_to: Vec<AppMount> = app
+                .mounts
+                .iter()
+                .filter(in_appdata)
+                .filter_map(|mount| {
+                    let real = fs::canonicalize(&mount.source).ok()?;
+                    Some(AppMount {
+                        source: real.to_string_lossy().into_owned(),
+                        ..mount.clone()
+                    })
+                })
+                .collect();
+            app.mounts.extend(led_to);
+        }
         Ok(Self {
-            appdata: folders::appdata(&locations.mnt, &sources.boot.join("docker.cfg"))?,
+            appdata,
             apps,
             volumes,
             texts,
@@ -241,7 +277,14 @@ fn read_texts(folder: &Path, depth: usize, texts: &mut Vec<Text>, gaps: &mut Vec
             } else {
                 gaps.push(clean(&format!("{}: too many folders deep", path.display())));
             }
-        } else if found.is_file() && found.len() <= MAX_TEXT {
+        } else if found.is_file() && found.len() > MAX_TEXT {
+            let mut start = Vec::new();
+            let read =
+                fs::File::open(&path).and_then(|file| file.take(8192).read_to_end(&mut start));
+            if read.is_err() || !start.contains(&0) {
+                gaps.push(clean(&format!("{}: too large to read", path.display())));
+            }
+        } else if found.is_file() {
             if texts.len() >= MAX_FILES {
                 gaps.push("There are too many settings files to read.".to_owned());
                 return;
@@ -306,7 +349,11 @@ fn list_folders(
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
-            if name.starts_with('.') || !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            // Backups of ours that the owner put in the appdata share aren't leftovers.
+            if name == app_backup::FOLDER
+                || name.starts_with('.')
+                || !entry.file_type().is_ok_and(|kind| kind.is_dir())
+            {
                 continue;
             }
             let place = Place {
@@ -403,12 +450,15 @@ pub(super) fn start(
     tasks: &Tasks,
 ) -> Result<Value, HostError> {
     let storage = Storage::read(locations)?;
-    let uses = Uses::read(locations, sources)?;
-    let images: Vec<Image> = Docker::new(&sources.docker)?.get("/images/json")?;
-    let locations = locations.clone();
+    let (locations, sources) = (locations.clone(), sources.clone());
     tasks.start(
         "look for what removed apps left behind".to_owned(),
-        move |task| report(&locations, &storage, &uses, images, task),
+        move |task| {
+            task.step("reading the settings");
+            let uses = Uses::read(&locations, &sources)?;
+            let images: Vec<Image> = Docker::new(&sources.docker)?.get("/images/json")?;
+            report(&locations, &storage, &uses, images, task)
+        },
     )
 }
 
@@ -419,8 +469,7 @@ fn report(
     images: Vec<Image>,
     task: &Task,
 ) -> Result<Value, HostError> {
-    let space = Space::new(locations, storage);
-    let go_on = || task.check(&space);
+    let go_on = || task.check(&Space::default());
     let (mut unused, mut unsure, mut in_use) = (Vec::new(), Vec::new(), 0);
     for folder in list_folders(locations, storage, &uses.appdata)? {
         let found = uses.of(&locations.mnt, &folder.name);
@@ -671,6 +720,18 @@ pub(super) fn delete(
             ready.to_rfc3339_opts(SecondsFormat::Secs, true)
         )));
     }
+    if !uses.gaps.is_empty() {
+        return Err(fail(format!(
+            "Some settings couldn't be read, so it can't be told whether something wants the folder \
+             again. It wasn't deleted. {}",
+            uses.gaps
+                .iter()
+                .take(5)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ")
+        )));
+    }
     let now = uses.of(&locations.mnt, &found.original);
     let wanted: Vec<String> = now.used_by.into_iter().chain(now.mentioned_in).collect();
     if !wanted.is_empty() {
@@ -682,15 +743,29 @@ pub(super) fn delete(
     }
     let aside = existing_private(&found.root.open(locations, &storage)?, ASIDE)?
         .ok_or_else(|| fail("It is gone."))?;
-    let (locations, id) = (locations.clone(), id.to_owned());
+    let id = id.to_owned();
     tasks.start(format!("delete {id}"), move |task| {
-        let space = Space::new(&locations, &storage);
         task.step("deleting");
         // A name that can't be picked again, in case this stops halfway.
         let gone = format!("deleted-{}", Utc::now().timestamp_millis());
         renameat(&aside, &id, &aside, &gone).map_err(|error| fail(error.to_string()))?;
-        let args = ["-rf", "--one-file-system", "--", gone.as_str()];
-        run_long("rm", &args, &aside, None, None, &|| task.check(&space))?;
+        // With what an earlier one that stopped halfway left here.
+        let all: Vec<String> = fs::read_dir(path_of(&aside))
+            .map_err(|error| fail(error.to_string()))?
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name.starts_with("deleted-") && !name.contains('~'))
+            .collect();
+        let mut args = vec!["-rf", "--one-file-system", "--"];
+        args.extend(all.iter().map(String::as_str));
+        let go_on = || task.check(&Space::default());
+        run_long("rm", &args, &aside, None, None, &go_on).map_err(|error| {
+            fail(format!(
+                "{} Part of it can still be in {ASIDE}/{gone} in appdata on {}. The next \
+                 cleanup_delete on that disk removes it.",
+                error.message, found.root.root
+            ))
+        })?;
         Ok(json!({"deleted": id}))
     })
 }
@@ -698,7 +773,6 @@ pub(super) fn delete(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::docker::AppMount;
 
     fn uses(sources: &[&str], texts: &[(&str, bool)]) -> Uses {
         Uses {

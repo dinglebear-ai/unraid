@@ -12,7 +12,7 @@ use super::{program, protocol::HostError};
 use crate::upgrade::{BoxFacts, PluginFacts};
 
 const PLUGIN: &str = "/usr/local/sbin/plugin";
-/// The server waits 20 seconds for a reply, and this is the slow part of it.
+/// The server waits 60 seconds for a reply, and this is the slow part of it.
 const ALL_PLUGINS: Duration = Duration::from_secs(14);
 const ONE_CALL: Duration = Duration::from_secs(4);
 const AT_ONCE: usize = 4;
