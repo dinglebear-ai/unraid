@@ -82,6 +82,19 @@ pub(super) fn find<'a>(sections: &'a [Section], key: &str) -> Option<&'a str> {
     sections.iter().find_map(|section| section.get(key))
 }
 
+/// Refuse to change anything on a version of Unraid this wasn't written for.
+pub(super) fn known_version(locations: &Locations) -> Result<(), HostError> {
+    let vars = read_ini(locations, "var.ini")?;
+    let version = find(&vars, "version").unwrap_or("unknown");
+    if version.starts_with("7.") {
+        return Ok(());
+    }
+    Err(HostError::new(
+        ErrorCode::Unavailable,
+        format!("The helper only makes changes on Unraid version 7, and this box runs {version}."),
+    ))
+}
+
 /// Refuse a request that is meant for another Unraid box. The MCP server can
 /// manage several, and only this one's disks are here to answer about.
 pub(super) fn ensure_this_box(locations: &Locations, boxes: &[String]) -> Result<(), HostError> {
@@ -243,7 +256,7 @@ fn is_single_folder(name: &str) -> bool {
 pub(super) struct Mount {
     point: PathBuf,
     pub fs_type: String,
-    source: String,
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -328,7 +341,7 @@ impl Section {
 
 /// Parse `["section"]` headers and `key="value"` lines. A quoted value may run
 /// over several lines, and text inside it is never read as a header.
-fn parse_ini(text: &str) -> Vec<Section> {
+pub(super) fn parse_ini(text: &str) -> Vec<Section> {
     let mut sections = vec![Section::default()];
     let mut lines = text.lines();
     while let Some(line) = lines.next() {

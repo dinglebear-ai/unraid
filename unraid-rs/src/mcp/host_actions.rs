@@ -49,10 +49,63 @@ const HOST_ACTIONS: &[HostAction] = &[
         operation: "security_check",
         is_on: |features| features.security_check,
     },
+    HostAction {
+        name: "mover_status",
+        operation: "mover_status",
+        is_on: |features| features.mover,
+    },
+    HostAction {
+        name: "mover_start",
+        operation: "mover_start",
+        is_on: |features| features.mover,
+    },
+    HostAction {
+        name: "mover_stop",
+        operation: "mover_stop",
+        is_on: |features| features.mover,
+    },
+    HostAction {
+        name: "smart_report",
+        operation: "smart_report",
+        is_on: |features| features.smart,
+    },
+    HostAction {
+        name: "smart_test",
+        operation: "smart_test",
+        is_on: |features| features.smart,
+    },
+    HostAction {
+        name: "smart_test_stop",
+        operation: "smart_test_stop",
+        is_on: |features| features.smart,
+    },
+    HostAction {
+        name: "snapshot_list",
+        operation: "snapshot_list",
+        is_on: |features| features.snapshots,
+    },
+    HostAction {
+        name: "snapshot_take",
+        operation: "snapshot_take",
+        is_on: |features| features.snapshots,
+    },
+    HostAction {
+        name: "snapshot_delete",
+        operation: "snapshot_delete",
+        is_on: |features| features.snapshots,
+    },
 ];
 
 /// Host actions that change something, if only what a scan is doing.
-pub(super) const HOST_ACTIONS_THAT_CHANGE: &[&str] = &["disk_usage_cancel"];
+pub(super) const HOST_ACTIONS_THAT_CHANGE: &[&str] = &[
+    "disk_usage_cancel",
+    "mover_start",
+    "mover_stop",
+    "smart_test",
+    "smart_test_stop",
+    "snapshot_take",
+    "snapshot_delete",
+];
 
 pub(super) fn is_host_action(action: &str) -> bool {
     HOST_ACTIONS.iter().any(|host| host.name == action)
@@ -167,7 +220,7 @@ pub(super) fn failed(action: &str, error: HostError) -> ToolError {
 mod tests {
     use super::*;
     use crate::mcp::{
-        action_params::ACTION_PARAMETERS,
+        action_params::{ACTION_PARAMETERS, required_parameter_names},
         schemas::{ACTIONS, Scope},
     };
 
@@ -190,7 +243,7 @@ mod tests {
     fn every_advertised_parameter_is_one_the_helper_takes() {
         let sample = |parameter: &str| match parameter {
             "shares" | "disks" => json!(["x"]),
-            "wake_disks" | "dry_run" => json!(true),
+            "wake_disks" | "dry_run" | "wake_disk" | "long" => json!(true),
             "max_minutes" | "depth" | "limit" => json!(1),
             _ => json!("x"),
         };
@@ -204,6 +257,15 @@ mod tests {
                 arguments[*parameter] = sample(parameter);
             }
             assert!(parse(action, &arguments).is_ok(), "{action}");
+            for parameter in parameters {
+                let mut fewer = arguments.clone();
+                fewer.as_object_mut().unwrap().remove(*parameter);
+                assert_eq!(
+                    parse(action, &fewer).is_err(),
+                    required_parameter_names(action).contains(parameter),
+                    "{action} without {parameter}"
+                );
+            }
             for (field, value) in [
                 ("path", json!("/etc")),
                 ("op", json!("hello")),

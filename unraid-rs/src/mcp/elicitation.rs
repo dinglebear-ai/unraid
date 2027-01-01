@@ -43,12 +43,16 @@ pub(super) const DESTRUCTIVE_ACTIONS: &[&str] = &[
     "docker_remove_container",
     "enable_dynamic_remote_access",
     "initiate_flash_backup",
+    "mover_start",
+    "mover_stop",
     "onboarding_create_internal_boot_pool",
     "onboarding_reset_onboarding",
     "remove_plugin",
     "reset_docker_template_mappings",
     "rclone_delete_r_clone_remote",
     "setup_remote_access",
+    "smart_test",
+    "snapshot_delete",
     "unraid_plugins_install_language",
     "unraid_plugins_install_plugin",
     "update_api_settings",
@@ -90,6 +94,19 @@ pub(super) fn destructive_action_description(action: &str, args: &Value) -> Opti
         "vm_stop" => {
             "Shut down a VM. Unraid asks its guest first, then cuts the power if it is still running after about 10 seconds. Unsaved data may be lost."
                 .to_string()
+        }
+        "mover_start" => {
+            "Start the mover. It moves files between pools and the array as the shares are set up, which can take hours and slow down apps."
+                .to_string()
+        }
+        "mover_stop" => "Stop the mover. Files it hasn't moved stay where they are.".to_string(),
+        "smart_test" if args.get("long").and_then(Value::as_bool) == Some(true) => {
+            "Start a long self-test on a disk. It takes hours, and the disk may be slower meanwhile."
+                .to_string()
+        }
+        "smart_test" => return None,
+        "snapshot_delete" => {
+            "Delete a snapshot. Files that are only in it are gone for good.".to_string()
         }
         "vm_reset" => "Hard reset a VM. Unsaved data may be lost.".to_string(),
         "docker_remove_container" => {
@@ -650,10 +667,13 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::mcp::schemas::{ACTIONS, Scope};
+    use crate::mcp::{
+        host_actions::HOST_ACTIONS_THAT_CHANGE,
+        schemas::{ACTIONS, Scope},
+    };
 
     #[test]
-    fn destructive_registry_is_unique_and_write_scoped() {
+    fn destructive_registry_is_unique_and_only_has_changes() {
         let unique: HashSet<_> = DESTRUCTIVE_ACTIONS.iter().copied().collect();
         assert_eq!(unique.len(), DESTRUCTIVE_ACTIONS.len());
 
@@ -662,7 +682,10 @@ mod tests {
                 .iter()
                 .find(|candidate| candidate.name == *action)
                 .unwrap_or_else(|| panic!("destructive action {action} is not registered"));
-            assert_eq!(spec.scope, Scope::Write, "{action} must be write-scoped");
+            assert!(
+                spec.scope == Scope::Write || HOST_ACTIONS_THAT_CHANGE.contains(action),
+                "{action} must be known to change something"
+            );
         }
     }
 
@@ -683,15 +706,17 @@ mod tests {
         assert!(destructive_action_description("vm_pause", &json!({"id": "vm-1"})).is_none());
         assert!(destructive_action_description("docker_restart", &json!({"id": "c-1"})).is_none());
         assert!(destructive_action_description("api_key_remove_role", &json!({})).is_none());
+        assert!(destructive_action_description("smart_test", &json!({"disk": "disk1"})).is_none());
+        assert!(destructive_action_description("snapshot_take", &json!({})).is_none());
     }
 
     #[test]
     fn every_static_destructive_action_has_a_prompt() {
         for action in DESTRUCTIVE_ACTIONS {
-            let args = if *action == "array_set_state" {
-                json!({"desired_state": "STOP"})
-            } else {
-                json!({})
+            let args = match *action {
+                "array_set_state" => json!({"desired_state": "STOP"}),
+                "smart_test" => json!({"long": true}),
+                _ => json!({}),
             };
             assert!(
                 destructive_action_description(action, &args).is_some(),

@@ -56,9 +56,9 @@ fn stand_in_on(here: &'static str, socket: &Path, on: bool) -> Seen {
             let envelope: RequestEnvelope =
                 read_message(&mut stream, MAX_REQUEST_BYTES).await.unwrap();
             let reply = if envelope.request == (HostRequest::Hello {}) {
-                Reply::Ok(
-                    json!({"helper_version": "9.9.9", "features": {"disk_usage": on, "security_check": on}}),
-                )
+                Reply::Ok(json!({"helper_version": "9.9.9", "features": {
+                    "disk_usage": on, "security_check": on, "mover": on, "smart": on, "snapshots": on,
+                }}))
             } else if envelope.boxes.iter().any(|guid| guid == here) {
                 record
                     .lock()
@@ -177,6 +177,34 @@ fn oauth_token(auth: &AuthState, scope: &str) -> String {
         .unwrap()
 }
 
+/// A call with what the action can't do without.
+fn example(action: &str) -> Value {
+    let mut arguments = json!({ "action": action });
+    for (starts_with, name) in [
+        ("smart_", "disk"),
+        ("snapshot_take", "share"),
+        ("snapshot_delete", "share"),
+        ("snapshot_take", "disk"),
+        ("snapshot_delete", "disk"),
+        ("snapshot_delete", "snapshot"),
+    ] {
+        if action.starts_with(starts_with) {
+            arguments[name] = json!("x");
+        }
+    }
+    arguments
+}
+
+/// Actions that need the user's yes, which these clients can't ask for.
+const ASK_FIRST: &[&str] = &["mover_start", "mover_stop", "snapshot_delete"];
+/// The rest of those that change something.
+const CHANGE: &[&str] = &[
+    "disk_usage_cancel",
+    "smart_test",
+    "smart_test_stop",
+    "snapshot_take",
+];
+
 fn is_forbidden(reply: &Value) -> bool {
     reply["error"]["message"]
         .as_str()
@@ -284,9 +312,14 @@ async fn a_server_without_sign_in_never_reaches_the_helper() {
     let state = connect(testing::loopback_state(), &socket, true, &config);
     assert!(!listed(&state, None).await);
     for action in host_action_names() {
-        let reply = call(&state, json!({ "action": action }), None).await;
+        let reply = call(&state, example(action), None).await;
         let text = reply["result"]["content"][0]["text"].as_str().unwrap();
-        assert!(text.contains("signed-in caller"), "{reply}");
+        let why = if ASK_FIRST.contains(&action) {
+            "elicitation"
+        } else {
+            "signed-in caller"
+        };
+        assert!(text.contains(why), "{reply}");
     }
     assert!(seen.lock().unwrap().is_empty());
 }
@@ -372,23 +405,29 @@ async fn a_call_for_another_box_is_refused_whichever_server_it_names() {
                 // Without a name it goes to the first server, not to the helper's.
                 (Value::Null, first_is_here),
             ] {
-                // That one changes something, so it always needs the name.
-                if server.is_null() && action == "disk_usage_cancel" {
-                    let reply = call(&state, json!({ "action": action }), Some("t")).await;
+                // Changes always need the name.
+                let changes = CHANGE.contains(&action) || ASK_FIRST.contains(&action);
+                if server.is_null() && changes {
+                    let reply = call(&state, example(action), Some("t")).await;
                     assert!(reply.to_string().contains("name a server"), "{reply}");
                     continue;
                 }
-                let arguments = json!({"action": action, "server": server});
+                let mut arguments = example(action);
+                arguments["server"] = server.clone();
                 let reply = call(&state, arguments, Some("t")).await["result"].clone();
                 let text = reply["content"][0]["text"].as_str().unwrap();
+                if ASK_FIRST.contains(&action) {
+                    assert!(text.contains("elicitation"), "{text}");
+                    continue;
+                }
                 assert_eq!(reply["isError"], !is_here, "{action} {server}: {text}");
                 assert_eq!(text.contains("answered"), is_here, "{text}");
                 assert_eq!(text.contains("another box"), !is_here, "{text}");
             }
         }
     }
-    // Each action gets through three times, and the one that needs a name twice.
-    let expected = 3 * host_action_names().len() - 1;
+    // Each read gets through three times, and each change, which needs a name, twice.
+    let expected = 3 * (host_action_names().len() - ASK_FIRST.len()) - CHANGE.len();
     assert_eq!(seen.lock().unwrap().len(), expected);
 }
 

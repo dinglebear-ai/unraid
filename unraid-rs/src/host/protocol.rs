@@ -76,6 +76,38 @@ pub enum HostRequest {
     UpgradeFacts {},
     /// Settings on the boot drive, for the change log.
     ConfigFiles {},
+    MoverStatus {},
+    MoverStart {},
+    MoverStop {},
+    /// A disk's SMART health, error log and self-tests.
+    SmartReport {
+        disk: String,
+        #[serde(default)]
+        wake_disk: bool,
+    },
+    /// Have a disk test itself: about two minutes, or hours with `long`.
+    SmartTest {
+        disk: String,
+        #[serde(default)]
+        long: bool,
+        #[serde(default)]
+        wake_disk: bool,
+    },
+    SmartTestStop {
+        disk: String,
+    },
+    SnapshotList {},
+    /// Take a snapshot of one share on one disk or pool.
+    SnapshotTake {
+        disk: String,
+        share: String,
+    },
+    /// Delete a snapshot that [`HostRequest::SnapshotTake`] made.
+    SnapshotDelete {
+        disk: String,
+        share: String,
+        snapshot: String,
+    },
 }
 
 /// The reply to [`HostRequest::Hello`].
@@ -97,6 +129,12 @@ pub struct Features {
     pub upgrade_check: bool,
     #[serde(default)]
     pub change_log: bool,
+    #[serde(default)]
+    pub mover: bool,
+    #[serde(default)]
+    pub smart: bool,
+    #[serde(default)]
+    pub snapshots: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

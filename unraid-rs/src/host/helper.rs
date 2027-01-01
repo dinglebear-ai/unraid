@@ -27,11 +27,12 @@ use tokio::{
 use super::{
     config_files,
     disk_usage::{Scans, Start, View},
+    maintenance,
     protocol::{
         ErrorCode, Hello, HostError, HostRequest, MAX_REQUEST_BYTES, PROTOCOL_VERSION, Reply,
         RequestEnvelope, read_message, write_message,
     },
-    security_check,
+    security_check, snapshots,
     storage::{Locations, ensure_this_box},
     switches, upgrade_facts,
 };
@@ -50,6 +51,7 @@ pub struct Helper {
     locations: Locations,
     security: security_check::Sources,
     upgrade: upgrade_facts::Sources,
+    maintenance: maintenance::Sources,
     scans: Scans,
 }
 
@@ -60,6 +62,7 @@ impl Default for Helper {
             locations: Locations::default(),
             security: security_check::Sources::default(),
             upgrade: upgrade_facts::Sources::default(),
+            maintenance: maintenance::Sources::default(),
             scans: Scans::default(),
         }
     }
@@ -120,6 +123,15 @@ impl Helper {
             HostRequest::SecurityCheck {} => features.security_check,
             HostRequest::UpgradeFacts {} => features.upgrade_check,
             HostRequest::ConfigFiles {} => features.change_log,
+            HostRequest::MoverStatus {}
+            | HostRequest::MoverStart {}
+            | HostRequest::MoverStop {} => features.mover,
+            HostRequest::SmartReport { .. }
+            | HostRequest::SmartTest { .. }
+            | HostRequest::SmartTestStop { .. } => features.smart,
+            HostRequest::SnapshotList {}
+            | HostRequest::SnapshotTake { .. }
+            | HostRequest::SnapshotDelete { .. } => features.snapshots,
         };
         let caller: String = envelope.caller.chars().take(MAX_LOGGED_CALLER).collect();
         let shown = serde_json::to_string(&Shown { request: &request }).unwrap_or_default();
@@ -145,6 +157,7 @@ impl Helper {
     }
 
     fn run(&self, request: HostRequest) -> Result<Value, HostError> {
+        let (at, tools) = (&self.locations, &self.maintenance);
         match request {
             HostRequest::Hello {} => Ok(Value::Null),
             HostRequest::DiskUsageStart {
@@ -178,6 +191,25 @@ impl Helper {
             HostRequest::SecurityCheck {} => security_check::run(&self.locations, &self.security),
             HostRequest::ConfigFiles {} => serde_json::to_value(config_files::read())
                 .map_err(|error| HostError::new(ErrorCode::Internal, error.to_string())),
+            HostRequest::MoverStatus {} => maintenance::mover_status(at, tools),
+            HostRequest::MoverStart {} => maintenance::mover_start(at, tools),
+            HostRequest::MoverStop {} => maintenance::mover_stop(at, tools),
+            HostRequest::SmartReport { disk, wake_disk } => {
+                maintenance::smart_report(at, tools, &disk, wake_disk)
+            }
+            HostRequest::SmartTest {
+                disk,
+                long,
+                wake_disk,
+            } => maintenance::smart_test(at, tools, &disk, long, wake_disk),
+            HostRequest::SmartTestStop { disk } => maintenance::smart_test_stop(at, tools, &disk),
+            HostRequest::SnapshotList {} => snapshots::list(at),
+            HostRequest::SnapshotTake { disk, share } => snapshots::take(at, &disk, &share),
+            HostRequest::SnapshotDelete {
+                disk,
+                share,
+                snapshot,
+            } => snapshots::delete(at, &disk, &share, &snapshot),
             HostRequest::UpgradeFacts {} => {
                 serde_json::to_value(upgrade_facts::read(&self.upgrade)?)
                     .map_err(|error| HostError::new(ErrorCode::Internal, error.to_string()))
@@ -340,6 +372,7 @@ mod tests {
             },
             security: security_check::Sources::default(),
             upgrade: upgrade_facts::Sources::default(),
+            maintenance: maintenance::Sources::default(),
             scans: Scans::default(),
         })
     }

@@ -647,6 +647,42 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
         scope: Scope::Host,
     },
     ActionSpec {
+        name: "mover_status",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "mover_start",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "mover_stop",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "smart_report",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "smart_test",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "smart_test_stop",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "snapshot_list",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "snapshot_take",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "snapshot_delete",
+        scope: Scope::Host,
+    },
+    ActionSpec {
         name: "servers_configured",
         scope: Scope::Read,
     },
@@ -844,11 +880,15 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 "wake_disks": { "type": "boolean", "description": "Also read sleeping disks, which wakes them (disk_usage)." },
                 "max_minutes": { "type": "integer", "description": "Stop the scan after this long, 1-240, default 30 (disk_usage)." },
                 "dry_run": { "type": "boolean", "description": "Only say what a scan would read (disk_usage)." },
-                "share": { "type": "string", "description": "Show one share (disk_usage_result)." },
+                "share": { "type": "string", "description": "A share's name: the one to show (disk_usage_result) or to work on (snapshot_*)." },
                 "depth": { "type": "integer", "description": "Folder levels to show, 1-3, default 2 (disk_usage_result)." },
                 "metric": { "type": "string", "description": "Start of a series name: cpu_percent, memory_percent, temp_c:<disk>, free_bytes:<disk> or errors:<disk>. Omit for all (metric_history)." },
                 "hours": { "type": "integer", "minimum": 1, "maximum": 4320, "description": "How far back, default 24 (metric_history)." },
                 "days": { "type": "integer", "minimum": 1, "maximum": 365, "description": "How far back, default 7 (config_changes)." },
+                "disk": { "type": "string", "description": "A disk or pool by Unraid's name for it, such as disk1 or cache (smart_*, snapshot_*)." },
+                "long": { "type": "boolean", "description": "Test the whole surface, which takes hours, not two minutes (smart_test)." },
+                "wake_disk": { "type": "boolean", "description": "Go on if the disk is asleep, which wakes it (smart_report, smart_test)." },
+                "snapshot": { "type": "string", "description": "A snapshot's name from snapshot_list (snapshot_delete)." },
                 "version": { "type": "string", "description": "Unraid release to compare with, or omit for the newest (upgrade_check)." }
     })
     .as_object()

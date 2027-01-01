@@ -3,12 +3,14 @@
 //! Never through a shell: a fixed path, separate arguments, no input, an
 //! environment of its own, and a limit on time and output.
 
-use std::{process::Stdio, time::Duration};
+use std::{path::Path, process::Stdio, time::Duration};
 
 use tokio::{io::AsyncReadExt, process::Command, time::timeout};
 
 use super::protocol::{ErrorCode, HostError};
 
+/// Unraid's own scripts read `state/var.ini` from here.
+const EMHTTP: &str = "/usr/local/emhttp";
 const MAX_OUTPUT: u64 = 1024 * 1024;
 
 pub(super) struct Output {
@@ -16,7 +18,8 @@ pub(super) struct Output {
     pub text: String,
 }
 
-/// `program` is always a constant. Callers check every argument against a list
+/// `program` is always a constant: a full path, or a name on the fixed `PATH` below.
+/// Callers check every argument against a list
 /// they read from Unraid, or build it themselves.
 pub(super) fn run(
     program: &'static str,
@@ -34,7 +37,11 @@ pub(super) fn run(
             .env_clear()
             .env("PATH", "/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin")
             .env("LC_ALL", "C")
-            .current_dir("/")
+            .current_dir(if Path::new(EMHTTP).is_dir() {
+                EMHTTP
+            } else {
+                "/"
+            })
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

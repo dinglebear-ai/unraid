@@ -27,10 +27,23 @@ log() {
     echo "rc.${PLUGIN_NAME}-helper: $*"
 }
 
-# The last assignment wins, and only the exact word counts, as in the helper.
+# Whether one switch, such as HELPER, is on. The last assignment wins, and only
+# the exact word counts, as in the helper.
 switched_on() {
     [ -f "${SWITCHES_FILE}" ] && [ ! -L "${SWITCHES_FILE}" ] || return 1
-    [ "$(tr -d '\r' <"${SWITCHES_FILE}" | sed -n 's/^[[:space:]]*HELPER="\{0,1\}\([a-z]*\)"\{0,1\}[[:space:]]*$/\1/p' | tail -n1)" = "enabled" ]
+    [ "$(tr -d '\r' <"${SWITCHES_FILE}" | sed -n 's/^[[:space:]]*'"$1"'="\{0,1\}\([a-z]*\)"\{0,1\}[[:space:]]*$/\1/p' | tail -n1)" = "enabled" ]
+}
+
+# The rights the switched-on features need, and no others. The settings page
+# restarts the helper after a change, so a right goes with its switch.
+rights() {
+    # Reading any folder.
+    local rights="+dac_read_search"
+    # Sending a disk a SMART command, over SATA or NVMe.
+    switched_on SMART && rights="${rights},+sys_rawio,+sys_admin"
+    # ZFS and Btrfs snapshots, also of folders that belong to other users.
+    switched_on SNAPSHOTS && rights="${rights},+sys_admin,+fowner"
+    echo "${rights}"
 }
 
 pid_matches() {
@@ -44,7 +57,7 @@ is_running() {
 }
 
 start() {
-    if ! switched_on; then
+    if ! switched_on HELPER; then
         # Off is the normal state, so it isn't an error and isn't logged.
         stop_quietly
         return 0
@@ -72,15 +85,15 @@ start() {
         mv -f "${LOG_FILE}" "${LOG_FILE}.1"
     fi
 
-    # Root in name, with the one right its features need: reading any folder.
-    # It can't change what other users own, mount, load a module or trace a
-    # process. A feature that needs more has to add it here. The low priority
-    # keeps a scan out of the way of everything else.
+    # Root in name, with only the rights from above. With none of the features
+    # that need more, it can't change what other users own, mount, load a module
+    # or trace a process. The low priority keeps a scan out of the way of
+    # everything else.
     (
         cd / || exit 1
         exec setsid env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
             nice -n 10 ionice -c 2 -n 7 \
-            setpriv --inh-caps=-all --bounding-set=-all,+dac_read_search --clear-groups --no-new-privs -- \
+            setpriv --inh-caps=-all --bounding-set="-all,$(rights)" --clear-groups --no-new-privs -- \
             "${HELPER_BIN}" host-helper --server-uid "${UNRAID_MCP_SERVER_UID}" >>"${LOG_FILE}" 2>&1
     ) &
     pid=$!

@@ -51,6 +51,9 @@ fn parse(text: &str) -> Features {
         security_check: helper && is_on("SECURITY_CHECK"),
         upgrade_check: helper && is_on("UPGRADE_CHECK"),
         change_log: helper && is_on("CHANGE_LOG"),
+        mover: helper && is_on("MOVER"),
+        smart: helper && is_on("SMART"),
+        snapshots: helper && is_on("SNAPSHOTS"),
     }
 }
 
