@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroU64;
 
+use anyhow::Context;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -543,6 +545,16 @@ fn env_api(server: &ServerIdentity, api: &mut UnraidConfig) -> anyhow::Result<()
         &mut api.skip_tls_verify,
     )?;
     env_opt_str(&server.variable("CA_BUNDLE"), &mut api.ca_bundle);
+    let helper = server.helper_variable();
+    if let Some(value) = std::env::var(&helper)
+        .ok()
+        .filter(|value| !value.is_empty())
+    {
+        let target = value
+            .parse()
+            .with_context(|| format!("{helper} is not valid"))?;
+        api.helper.ssh = Some(target);
+    }
     env_parse(&server.variable("TIMEOUT_SECS"), &mut api.timeout_secs)
 }
 

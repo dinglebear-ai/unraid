@@ -135,6 +135,10 @@ dotenvy = "0.15.7"
 # only with the `test-support` feature, never in a release build.
 graphql-parser = { version = "0.4", optional = true }
 
+# SSH to the host helper on another Unraid box. The ssh program can't be used: it
+# won't run for a user without an account, which is what the plugin starts us as.
+russh = { version = "0.67.1", default-features = false, features = ["ring", "cipher-aes-gcm"] }
+
 # Safe wrappers for the system calls the host helper needs: openat2, so a scan
 # can't follow a link or leave a disk, and the current user.
 [target.'cfg(target_os = "linux")'.dependencies]

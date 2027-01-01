@@ -133,6 +133,8 @@ echo ""
 <INLINE>
 /etc/rc.d/rc.unraid-mcp stop 2>/dev/null || true
 /etc/rc.d/rc.unraid-mcp-helper stop 2>/dev/null || true
+# Other servers' keys are no use without the helper.
+sed -i '/runraid host-relay".* unraid-mcp-helper:/d' /boot/config/ssh/root/authorized_keys 2>/dev/null || true
 rm -f /etc/rc.d/rc.unraid-mcp /etc/rc.d/rc.unraid-mcp-helper
 rm -rf /var/run/&name;
 removepkg &name; 2>/dev/null || true

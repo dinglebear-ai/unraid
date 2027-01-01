@@ -43,11 +43,20 @@ export interface ProcessState {
   uptime: number;
 }
 
+/** The MCP servers on other machines that may use this box's host helper. */
+export interface PairingState {
+  servers: { name: string; key: string; fingerprint: string }[];
+  sshOn: boolean;
+  sshPort: number;
+  hostKey: string;
+}
+
 export interface ConfigPayload {
   config: Record<string, string | boolean>;
   extra: Record<string, string>;
   service: ServiceState;
   helper?: { running: boolean };
+  pairing?: PairingState;
   tailscale?: TailscaleState;
   version?: VersionState;
   process?: ProcessState;
@@ -162,4 +171,17 @@ async function postJson<T>(payload: object): Promise<T> {
 /** Cheap live poll for the dashboard (service + process, no env reads). */
 export async function fetchStats(): Promise<StatsPayload> {
   return await postJson<StatsPayload>({ action: "stats" });
+}
+
+/** The fingerprint of another server's SSH key. */
+export async function inspectKey(key: string): Promise<string> {
+  return (await postJson<{ fingerprint: string }>({ action: "inspectKey", key })).fingerprint;
+}
+
+export async function pairServer(key: string, name: string): Promise<PairingState> {
+  return (await postJson<{ pairing: PairingState }>({ action: "pair", key, name })).pairing;
+}
+
+export async function unpairServer(key: string): Promise<PairingState> {
+  return (await postJson<{ pairing: PairingState }>({ action: "unpair", key })).pairing;
 }

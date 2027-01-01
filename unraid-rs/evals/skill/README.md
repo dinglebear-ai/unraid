@@ -174,3 +174,9 @@ closest to the new text, once each. The other cases weren't run again.
 because the case counted a dry run as a second scan. A dry run reads nothing and is good
 practice, so the case was changed and the same runs graded again. The stub's sizes were
 adjusted afterwards to add up to the disks' own figures, and no check depends on them.
+
+### Eighth round, 1 January 2027
+
+The host helper can now be on another box, which came with two new cases:
+`disk-usage-on-a-paired-box` and `disk-usage-on-a-box-without-a-helper`. Each was run once,
+through `prepare` with another agent, and passes. The other cases weren't run again.

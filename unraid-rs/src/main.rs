@@ -7,6 +7,7 @@ use tracing::info;
 
 use unraid_rmcp::{
     config::{AuthMode, Config},
+    host::ssh,
     mcp::{self, AppState, AuthPolicy},
     observability::Counters,
     servers::{Access, UnraidServers},
@@ -38,6 +39,9 @@ async fn main() -> Result<()> {
                 .init();
             return unraid_rmcp::host::helper::run(rest).await;
         }
+        // Started by another server's SSH key. It reads no settings either.
+        #[cfg(target_os = "linux")]
+        [f] if f == "host-relay" => unraid_rmcp::host::relay::run().await,
         _ => {}
     }
 
@@ -226,6 +230,18 @@ async fn run_cli(mut args: Vec<String>) -> Result<()> {
     {
         eprintln!("Server: {name}");
     }
+    if matches!(cmd, cli::CliCommand::HostAdd) {
+        let (_, api_url, _) = server.service.raw_client_parts();
+        let key = ssh::public_key(&ssh::key_file())?;
+        let steps = ssh::pairing_steps(
+            server.identity.name(),
+            api_url,
+            &server.identity.helper_variable(),
+            &key,
+        )?;
+        println!("{steps}");
+        return Ok(());
+    }
     cli::run(&server.service, cmd, json).await
 }
 
@@ -355,6 +371,8 @@ Several servers:
   unraid servers-configured [--json]    Configured servers and which ones answer
   unraid --server <name> <command>      Run a command on that server. A command
                                         that changes something always needs it.
+  unraid --server <name> host add       Let this server use the host helper on
+                                        that server's box, over SSH
 
 Core:
   unraid health-check [--json]          What's wrong with the server, in one report

@@ -55,6 +55,12 @@ grep -Fq 'UNRAID_RMCP_PROJECTION must be legacy, atomic, or both' <<<"$projectio
 
 switch_output="$(php "$plugin_dir/tests/config-endpoint.php" invalid-switch)"
 grep -Fq 'HOST_HELPER must be true or false' <<<"$switch_output"
+key_output="$(php "$plugin_dir/tests/config-endpoint.php" key-already-there)"
+grep -Fq 'already in the SSH keys of root' <<<"$key_output"
+# Another server's request has to arrive as the user that the helper answers.
+grep -Fq -- "$(. "$plugin_dir/source/usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-paths.sh" \
+    && echo "--reuid=${UNRAID_MCP_SERVER_UID} --regid=${UNRAID_MCP_SERVER_GID}")" \
+    "$plugin_dir/source/usr/local/emhttp/plugins/unraid-mcp/include/config.php"
 
 # Sourcing the environment must select the exact persistent directory without
 # creating /mnt/user paths merely for status/stop operations.

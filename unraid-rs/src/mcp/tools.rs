@@ -1261,7 +1261,7 @@ async fn dispatch_local(state: &AppState, action: &str, args: &Value) -> Result<
                     "pid": std::process::id(),
                 },
                 "counters": snap,
-                "host_helper": host_actions::status(state.servers.host()).await,
+                "host_helper": host_actions::status(&state.servers).await,
             }))
         }
 

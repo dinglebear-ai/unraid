@@ -3,7 +3,7 @@
 #![cfg(target_os = "linux")]
 
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
@@ -12,9 +12,14 @@ use axum::{
     http::{Request, header},
 };
 use lab_auth::{jwt::AccessClaims, metadata::canonical_resource_url, state::AuthState};
+use russh::{
+    Channel,
+    keys::{Algorithm, PrivateKey, PublicKey, key::safe_rng},
+    server,
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use tokio::net::UnixListener;
+use tokio::net::{TcpListener, UnixListener, UnixStream};
 use tower::util::ServiceExt;
 use unraid_rmcp::{
     config::{Config, McpProjectionMode, UnraidConfig},
@@ -24,6 +29,7 @@ use unraid_rmcp::{
             ErrorCode, HostError, HostRequest, MAX_REQUEST_BYTES, Reply, RequestEnvelope,
             read_message, write_message,
         },
+        ssh,
     },
     mcp::{AppState, router},
     servers::UnraidServers,
@@ -38,6 +44,10 @@ type Seen = Arc<Mutex<Vec<(String, HostRequest)>>>;
 
 /// A helper that answers everything. Greetings aren't recorded.
 fn stand_in(socket: &Path, disk_usage: bool) -> Seen {
+    stand_in_on(HERE, socket, disk_usage)
+}
+
+fn stand_in_on(here: &'static str, socket: &Path, disk_usage: bool) -> Seen {
     let listener = UnixListener::bind(socket).unwrap();
     let seen = Seen::default();
     let record = Arc::clone(&seen);
@@ -49,7 +59,7 @@ fn stand_in(socket: &Path, disk_usage: bool) -> Seen {
                 Reply::Ok(
                     json!({"helper_version": "9.9.9", "features": {"disk_usage": disk_usage}}),
                 )
-            } else if envelope.boxes.iter().any(|guid| guid == HERE) {
+            } else if envelope.boxes.iter().any(|guid| guid == here) {
                 record
                     .lock()
                     .unwrap()
@@ -89,11 +99,12 @@ fn api(server: &MockServer, name: Option<&str>) -> UnraidConfig {
 fn connect(mut state: AppState, socket: &Path, allowed: bool, config: &Config) -> AppState {
     let helper = HelperConfig {
         socket: Some(socket.to_owned()),
+        ssh: None,
     };
     let me = rustix::process::geteuid().as_raw();
     state.servers = UnraidServers::new(config)
         .unwrap()
-        .with_host(&HostClient::new(&helper, allowed).trusting_uid(me));
+        .map_hosts(|_| HostClient::new(&helper, allowed).trusting_uid(me));
     state.config.allow_host_actions = allowed;
     state
 }
@@ -363,6 +374,12 @@ async fn a_call_for_another_box_is_refused_whichever_server_it_names() {
                 // Without a name it goes to the first server, not to the helper's.
                 (Value::Null, first_is_here),
             ] {
+                // That one changes something, so it always needs the name.
+                if server.is_null() && action == "disk_usage_cancel" {
+                    let reply = call(&state, json!({ "action": action }), Some("t")).await;
+                    assert!(reply.to_string().contains("name a server"), "{reply}");
+                    continue;
+                }
                 let arguments = json!({"action": action, "server": server});
                 let reply = call(&state, arguments, Some("t")).await["result"].clone();
                 let text = reply["content"][0]["text"].as_str().unwrap();
@@ -372,7 +389,7 @@ async fn a_call_for_another_box_is_refused_whichever_server_it_names() {
             }
         }
     }
-    assert_eq!(seen.lock().unwrap().len(), 2 * 3 + 3);
+    assert_eq!(seen.lock().unwrap().len(), 2 * 3 + 2);
 }
 
 #[tokio::test]
@@ -392,4 +409,213 @@ async fn an_unraid_that_does_not_say_which_box_it_is_gets_no_answer() {
         assert_eq!(reply["result"]["isError"], true, "{reply}");
     }
     assert!(seen.lock().unwrap().is_empty());
+}
+
+/// An SSH server that lets in one key and ties it to the helper at `socket`. It
+/// stands in for sshd and the relay, which has its own tests.
+#[derive(Clone)]
+struct PairedBox {
+    accepted: PublicKey,
+    socket: PathBuf,
+    channel: Option<Arc<Mutex<Option<Channel<server::Msg>>>>>,
+}
+
+impl server::Handler for PairedBox {
+    type Error = russh::Error;
+
+    async fn auth_publickey(
+        &mut self,
+        user: &str,
+        key: server::VerifiedPublicKey<'_>,
+    ) -> Result<server::Auth, Self::Error> {
+        if user == "root" && key.public_key.key_data() == self.accepted.key_data() {
+            Ok(server::Auth::Accept)
+        } else {
+            Ok(server::Auth::reject())
+        }
+    }
+
+    async fn channel_open_session(
+        &mut self,
+        channel: Channel<server::Msg>,
+        reply: server::ChannelOpenHandle,
+        _: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        self.channel = Some(Arc::new(Mutex::new(Some(channel))));
+        reply.accept().await;
+        Ok(())
+    }
+
+    async fn exec_request(
+        &mut self,
+        _: russh::ChannelId,
+        _: &[u8],
+        _: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        let channel = self.channel.take().unwrap().lock().unwrap().take().unwrap();
+        let socket = self.socket.clone();
+        tokio::spawn(async move {
+            // Without a helper the relay ends at once.
+            if let Ok(mut helper) = UnixStream::connect(socket).await {
+                let mut stream = channel.into_stream();
+                let _ = tokio::io::copy_bidirectional(&mut stream, &mut helper).await;
+            }
+        });
+        Ok(())
+    }
+}
+
+/// Starts the SSH server and returns what the settings page would show for it.
+async fn ssh_box(accepted: PublicKey, socket: PathBuf) -> String {
+    let host_key = PrivateKey::random(&mut safe_rng(), Algorithm::Ed25519).unwrap();
+    let shown = host_key.public_key().to_openssh().unwrap();
+    let mut config = server::Config::default();
+    config.keys = vec![host_key];
+    config.auth_rejection_time = std::time::Duration::ZERO;
+    let config = Arc::new(config);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handler = PairedBox {
+        accepted,
+        socket,
+        channel: None,
+    };
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let (config, handler) = (Arc::clone(&config), handler.clone());
+            tokio::spawn(async move {
+                if let Ok(session) = server::run_stream(config, stream, handler).await {
+                    let _ = session.await;
+                }
+            });
+        }
+    });
+    format!("127.0.0.1:{port} {shown}")
+}
+
+#[tokio::test]
+async fn a_paired_box_answers_for_itself_and_the_helper_here_for_this_one() {
+    const THERE: &str = "4242-THERE";
+    let dir = TempDir::new().unwrap();
+    let (local, far) = (dir.path().join("h.sock"), dir.path().join("far.sock"));
+    let seen_here = stand_in(&local, true);
+    let seen_there = stand_in_on(THERE, &far, true);
+    let key_file = dir.path().join("key");
+    let target = ssh_box(ssh::public_key(&key_file).unwrap(), far).await;
+    let other_host_key = ssh_box(
+        ssh::public_key(&dir.path().join("other")).unwrap(),
+        local.clone(),
+    )
+    .await;
+
+    let (tower, shart) = (unraid(HERE).await, unraid(THERE).await);
+    let mut config = Config {
+        unraid: api(&tower, Some("tower")),
+        ..Config::default()
+    };
+    config.servers.insert("shart".into(), api(&shart, None));
+    let paired = |target: &str, allowed: bool| {
+        let mut state = connect(testing::bearer_state("t"), &local, allowed, &config);
+        let client = HostClient::over_ssh(target.parse().unwrap(), key_file.clone(), allowed);
+        state.servers = state.servers.map_hosts(|server| {
+            if server.identity.name() == Some("shart") {
+                client.clone()
+            } else {
+                server.service.host().clone()
+            }
+        });
+        state
+    };
+    let ask = |server: &str| json!({"action": "disk_usage", "server": server});
+
+    let state = paired(&target, true);
+    for (server, seen) in [("tower", &seen_here), ("shart", &seen_there)] {
+        let reply = call(&state, ask(server), Some("t")).await;
+        assert!(reply.to_string().contains("answered"), "{server}: {reply}");
+        assert_eq!(seen.lock().unwrap().len(), 1, "{server}");
+    }
+    let status = helper_status(&state, Some("t")).await;
+    for server in ["tower", "shart"] {
+        assert_eq!(status["servers"][server]["state"], "running", "{status}");
+    }
+
+    // Off here means off for every box, and nothing is sent.
+    let state = paired(&target, false);
+    assert!(!listed(&state, Some("t")).await);
+    assert!(is_forbidden(&call(&state, ask("shart"), Some("t")).await));
+
+    // Another host key at the address, and a box that no longer accepts ours.
+    let (address, _) = other_host_key.split_once(' ').unwrap();
+    let (_, host_key) = target.split_once(' ').unwrap();
+    for (target, reason) in [
+        (format!("{address} {host_key}"), "another SSH host key"),
+        (
+            other_host_key.clone(),
+            "doesn't accept this server's SSH key",
+        ),
+    ] {
+        let state = paired(&target, true);
+        // The box being wrong doesn't hide the action, and the refusal says why.
+        assert!(listed(&state, Some("t")).await);
+        let reply = call(&state, ask("shart"), Some("t")).await;
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        assert!(reply.to_string().contains(reason), "{reply}");
+        let status = helper_status(&state, Some("t")).await;
+        assert_eq!(status["servers"]["shart"]["state"], "not_answering");
+        assert_eq!(status["servers"]["tower"]["state"], "running");
+    }
+    assert_eq!(seen_here.lock().unwrap().len(), 1);
+    assert_eq!(seen_there.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn each_server_gets_the_helper_its_own_setting_names() {
+    let key = PrivateKey::random(&mut safe_rng(), Algorithm::Ed25519).unwrap();
+    let line = format!("media.lan:22 {}", key.public_key().to_openssh().unwrap());
+    let mut config = Config::default();
+    config.unraid.name = Some("tower".into());
+    for name in ["media", "media-api"] {
+        let api = UnraidConfig {
+            api_url: format!("https://{name}.lan/graphql"),
+            api_key: "key".into(),
+            ..UnraidConfig::default()
+        };
+        config.servers.insert(name.into(), api);
+    }
+    config.servers.get_mut("media").unwrap().helper.ssh = Some(line.parse().unwrap());
+    config.unraid.api_url = "https://tower.lan/graphql".into();
+    config.unraid.api_key = "key".into();
+    let servers = UnraidServers::new(&config).unwrap();
+    let remote: Vec<_> = servers
+        .iter()
+        .filter(|server| server.service.host().is_remote())
+        .map(|server| server.identity.helper_variable())
+        .collect();
+    assert_eq!(remote, ["UNRAID_SERVER_MEDIA_HELPER_SSH"]);
+    let all: Vec<_> = servers
+        .iter()
+        .map(|server| server.identity.helper_variable())
+        .collect();
+    assert_eq!(all[0], "UNRAID_HELPER_SSH");
+    assert_eq!(all[2], "UNRAID_SERVER_MEDIA_API_HELPER_SSH");
+}
+
+#[tokio::test]
+async fn a_box_that_goes_quiet_does_not_keep_a_connection() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let dir = TempDir::new().unwrap();
+    let key_file = dir.path().join("key");
+    let key = ssh::public_key(&key_file).unwrap().to_openssh().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target = format!("{} {key}", listener.local_addr().unwrap());
+    let client = HostClient::over_ssh(target.parse().unwrap(), key_file, true);
+    let asked = tokio::spawn(async move { client.availability().await });
+    let (mut stream, _) = listener.accept().await.unwrap();
+    stream.write_all(b"SSH-2.0-quiet\r\n").await.unwrap();
+    let closed = async { while stream.read(&mut [0; 1024]).await.is_ok_and(|n| n > 0) {} };
+    tokio::time::timeout(std::time::Duration::from_secs(45), closed)
+        .await
+        .expect("the connection stayed open");
+    let answer = asked.await.unwrap().explain();
+    assert!(answer.contains("in time"), "{answer}");
 }

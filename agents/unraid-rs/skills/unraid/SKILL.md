@@ -190,8 +190,10 @@ for another way: without it there are only totals per disk.
 - **`stuck_files`** are on a disk where the share's setting makes the mover leave them. Running
   the mover doesn't fix that.
 - Folder names can be private, so show what was asked for.
-- With several servers it works for one, the box this server is installed on. For another it says
-  so, and there's no other way to scan that one.
+- **Each box needs its own helper.** With several servers, name the one the user means. If that box
+  has none, the call says so and `status` shows which do. Only the owner can add one, starting with
+  `runraid --server <name> host add` on the machine this server runs on. Tell them that. Don't try it
+  yourself, and don't answer with another box's figures.
 
 There is no action to run the mover or a SMART self-test, create or edit containers,
 VMs or shares, take snapshots, delete one notification, read files other than logs, or

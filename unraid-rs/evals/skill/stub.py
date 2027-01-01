@@ -51,6 +51,8 @@ ACCESS = {"access_type": ["DYNAMIC", "ALWAYS", "DISABLED"], "forward_type": ["UP
 
 HELPER_OFF = ("Host actions are off for this server. The owner of the Unraid box can turn them on in "
               "Settings > Unraid MCP, under Host helper.")
+NO_HELPER_THERE = ("This is about another Unraid box than the one the host helper runs on. It only works for the box it is on. "
+                   "Another box needs the plugin too, and has to be paired with this server.")
 
 
 class InvalidParams(Exception):
@@ -326,6 +328,9 @@ class Stub:
             on = bool(self.config.get("host_helper"))
             helper = {"state": "running" if on else "not_allowed", "unavailable_actions": [] if on else self.host,
                       "explanation": "The host helper is running." if on else HELPER_OFF}
+            if isinstance(self.config.get("host_helper"), list):  # the servers whose box has one
+                none = {"state": "not_answering", "unavailable_actions": self.host, "explanation": NO_HELPER_THERE}
+                helper = {"servers": {name: helper if name in self.config["host_helper"] else none for name in self.servers}}
             return {"status": "ok", "server": {"version": "0.0.0-stub", "pid": 1}, "counters": {}, "host_helper": helper}
         if action in self.host:
             return self._disk_usage(action, args)
@@ -401,6 +406,9 @@ class Stub:
 
     def _disk_usage(self, action: str, args: dict):
         """One finished scan of two disks, with a third asleep."""
+        paired = self.config.get("host_helper")
+        if isinstance(paired, list) and self.server not in paired:
+            raise ValueError(NO_HELPER_THERE)
         unknown = set(args) - set(self.contract.parameters[action])
         if unknown:
             raise InvalidParams(f"{action}: unknown field `{sorted(unknown)[0]}`")

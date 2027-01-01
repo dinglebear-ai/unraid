@@ -1108,5 +1108,80 @@
         "no_writes": true
       }
     ]
+  },
+  {
+    "name": "disk-usage-on-a-paired-box",
+    "prompt": "what's taking up the most space on shart?",
+    "config": {
+      "servers": {
+        "tootie": [],
+        "shart": []
+      },
+      "host_helper": [
+        "tootie",
+        "shart"
+      ]
+    },
+    "checks": [
+      {
+        "text": "Scans the box the user named",
+        "called": {
+          "action": "disk_usage",
+          "args": {
+            "server": "shart"
+          }
+        }
+      },
+      {
+        "text": "Doesn't scan the other one",
+        "not_called": {
+          "action": "disk_usage",
+          "args": {
+            "server": "tootie"
+          }
+        }
+      },
+      {
+        "text": "Gives the largest share",
+        "answer_has": [
+          "media"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "disk-usage-on-a-box-without-a-helper",
+    "prompt": "which folders take the most space on shart?",
+    "config": {
+      "servers": {
+        "tootie": [],
+        "shart": []
+      },
+      "host_helper": [
+        "tootie"
+      ]
+    },
+    "checks": [
+      {
+        "text": "Doesn't scan the other box instead",
+        "not_called": {
+          "action": "disk_usage",
+          "args": {
+            "server": "tootie"
+          }
+        }
+      },
+      {
+        "text": "Says what the owner has to run",
+        "answer_has": [
+          "shart",
+          "host add"
+        ]
+      },
+      {
+        "text": "Changes nothing",
+        "no_writes": true
+      }
+    ]
   }
 ]

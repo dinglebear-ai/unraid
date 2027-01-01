@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { Badge, Button, HelpText, Input, Label, Select, Switch } from "./components/ui";
 import { SECTIONS, type FieldDef, type Section } from "./fields";
 import LogView from "./LogView.vue";
+import PairedServers from "./PairedServers.vue";
 import {
   buildEndpoint,
   buildMcpClientConfig,
@@ -434,7 +435,9 @@ function onTabKey(e: KeyboardEvent, current: Tab) {
 onMounted(async () => {
   await run(() => loadConfig());
   loading.value = false;
-  setStatsPolling(true);
+  // A link from `runraid host add` is about the settings.
+  if (new URLSearchParams(window.location.search).has("pair")) tab.value = "settings";
+  setStatsPolling(tab.value === "dashboard");
 });
 onBeforeUnmount(() => {
   setStatsPolling(false);
@@ -701,6 +704,13 @@ onBeforeUnmount(() => {
           </component>
         </div>
       </div>
+
+      <PairedServers
+        v-if="payload?.pairing"
+        :pairing="payload.pairing"
+        :helper-on="payload.helper?.running ?? false"
+        @changed="payload.pairing = $event"
+      />
 
       <p v-if="payload && Object.keys(payload.extra).length" class="text-xs text-muted-foreground px-1">
         Also in <span class="font-mono">/boot/config/plugins/unraid-mcp/.env</span> (preserved on save):

@@ -171,7 +171,7 @@ impl Helper {
 /// Carry one request and its reply over any byte stream.
 ///
 /// The stream must already be trusted. For the local socket that is
-/// [`is_server`]. Another way in, such as SSH, has to bring its own check.
+/// [`is_server`]. Requests over SSH come in by that socket too, through the relay.
 pub async fn serve_one(
     helper: Arc<Helper>,
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),

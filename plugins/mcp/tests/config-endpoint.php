@@ -5,6 +5,8 @@ declare(strict_types=1);
 define('UNRAID_MCP_CONFIG_LIBRARY_ONLY', true);
 require __DIR__ . '/../source/usr/local/emhttp/plugins/unraid-mcp/include/config.php';
 
+const PAIRED_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILM+rvN+ot98qgEN796jTiQfZfG1KaT0PtFDJ/XFSqti';
+
 $case = $argv[1] ?? '';
 if ($case === 'unsafe-noauth') {
     validate_env([
@@ -67,6 +69,14 @@ if ($case === 'invalid-host-wildcard') {
 if ($case === 'invalid-switch') {
     split_changes(['HOST_HELPER' => 'enabled"; id']);
     fwrite(STDERR, "invalid helper switch was accepted" . PHP_EOL);
+    exit(1);
+}
+if ($case === 'key-already-there') {
+    $file = tempnam(sys_get_temp_dir(), 'unraid-mcp-keys-');
+    register_shutdown_function(static fn () => unlink($file));
+    file_put_contents($file, PAIRED_KEY . " admin@laptop\n");
+    write_paired($file, PAIRED_KEY, 'tootie');
+    fwrite(STDERR, 'a key with full access was paired' . PHP_EOL);
     exit(1);
 }
 if ($case === 'invalid-redirect') {
@@ -191,5 +201,45 @@ expect_same(
     'helper switches must never reach the MCP server settings',
 );
 expect_same([], array_intersect(array_keys(SWITCHES), ALLOWED_KEYS), 'a helper switch is also an MCP server setting');
+
+// Loosening this would hand another server a root shell.
+expect_same(
+    'restrict,command="setpriv --reuid=40010 --regid=40010 --clear-groups --no-new-privs -- /usr/local/unraid-mcp/bin/runraid host-relay"',
+    PAIRED_KEY_OPTIONS,
+    'a paired key may only run the relay',
+);
+
+// Other servers' keys share a file with the keys root logs in with.
+$keysDir = sys_get_temp_dir() . '/unraid-mcp-pairing-' . getmypid();
+$keysFile = $keysDir . '/root/authorized_keys';
+write_paired($keysFile, PAIRED_KEY, 'tootie');
+expect_same([PAIRED_KEY => 'tootie'], read_paired($keysFile), 'a paired server was not read back');
+expect_same('0600', substr(sprintf('%o', fileperms($keysFile)), -4), 'the keys file must be private to root');
+$mine = '# mine' . PHP_EOL . 'ssh-ed25519 AAAAmine unraid-mcp-helper:me' . PHP_EOL . PHP_EOL . 'ssh-rsa AAAArsa a@b';
+file_put_contents($keysFile, $mine); // no line break at the end
+write_paired($keysFile, PAIRED_KEY, 'tootie');
+write_paired($keysFile, PAIRED_KEY, 'shart');
+expect_same(
+    $mine . PHP_EOL . PAIRED_KEY_OPTIONS . ' ' . PAIRED_KEY . ' unraid-mcp-helper:shart' . PHP_EOL,
+    file_get_contents($keysFile),
+    'pairing must add one limited line and keep the others',
+);
+expect_same([PAIRED_KEY => 'shart'], read_paired($keysFile), 'only limited keys count as paired');
+write_paired($keysFile, PAIRED_KEY, null);
+expect_same($mine . PHP_EOL, file_get_contents($keysFile), 'removing a server must keep the other keys');
+unlink($keysFile);
+rmdir(dirname($keysFile));
+rmdir($keysDir);
+expect_same(PAIRED_KEY, ed25519_key(PAIRED_KEY . " unraid-mcp\n"), 'a key with a comment was refused');
+expect_same('SHA256:UCUiLr7Pjs9wFFJMDByLgc3NrtdU344OgUM45wZPcIQ', key_fingerprint(PAIRED_KEY), 'wrong fingerprint');
+foreach ([
+    '',
+    'ssh-rsa AAAA',
+    'command="id" ' . PAIRED_KEY,
+    PAIRED_KEY . "\nssh-rsa AAAA",
+    str_replace('C3NzaC1l', 'AAAAAAAA', PAIRED_KEY),
+] as $bad) {
+    expect_same(null, ed25519_key($bad), 'not a lone Ed25519 key: ' . $bad);
+}
 
 echo "Unraid MCP config endpoint tests passed\n";

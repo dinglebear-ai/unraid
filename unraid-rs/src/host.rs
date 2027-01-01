@@ -9,6 +9,10 @@
 //!                       (own user)                       (root, no network)
 //! ```
 //!
+//! A server elsewhere comes in over SSH ([`ssh`]) with a key that can run one
+//! command, `runraid host-relay`, which hands its request to the same socket as
+//! the same user.
+//!
 //! Rules that hold for every feature added here:
 //!
 //! - A request is a value of [`protocol::HostRequest`]. There is no variant that
@@ -17,17 +21,17 @@
 //! - The switches live in a root-only file ([`switches`]) that is read for every
 //!   request. No request changes them.
 //! - Only the MCP server's own user may talk to the socket ([`helper`]).
-//!
-//! [`protocol`] knows nothing about sockets, so the same requests can later
-//! arrive another way, such as over SSH for a second box.
 
 pub mod client;
 pub mod protocol;
+pub mod ssh;
 
 #[cfg(target_os = "linux")]
 mod disk_usage;
 #[cfg(target_os = "linux")]
 pub mod helper;
+#[cfg(target_os = "linux")]
+pub mod relay;
 #[cfg(target_os = "linux")]
 mod storage;
 #[cfg(target_os = "linux")]

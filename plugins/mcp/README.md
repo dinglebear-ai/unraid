@@ -131,6 +131,18 @@ UNRAID_SERVER_SHART_API_KEY='...'
 
 [Several Unraid Servers](../../unraid-rs/README.md#several-unraid-servers) has the rules.
 
+To use the [host helper on another box](../../unraid-rs/README.md#helpers-on-other-boxes),
+install this plugin there too. Then, with the service here started at least once, run
+this on the box with the server:
+
+```bash
+bash -c '. /usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-env.sh && /usr/local/unraid-mcp/bin/runraid --server shart host add'
+```
+
+It prints a link to the other box's settings page. Letting the server in there, under
+**Other servers**, adds one limited line to `/boot/config/ssh/root/authorized_keys` and
+leaves the other keys alone. Removing the plugin takes such lines out.
+
 ## Update integrity
 
 `Update` in Settings downloads the release binary and checks it three ways

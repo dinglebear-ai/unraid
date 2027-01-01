@@ -76,8 +76,13 @@ caller who signed in with `unraid:host`.
 
 Every request also says which box it is for, by the flash and license GUIDs that the
 chosen server's API reports. The helper refuses one that doesn't match its own, so
-with several servers a call for another box never gets this box's data. A helper
-reached some other way, such as over SSH, gets the same check.
+with several servers a call for another box never gets this box's data.
+
+A helper on another box is reached over SSH (`src/host/ssh.rs`). The settings page there
+adds this server's key to root's `authorized_keys` with a forced command,
+`runraid host-relay`, run as the MCP server's user. The relay copies one request to the
+helper's socket and the answer back, so the helper needs no second way in and makes the
+same checks. The client accepts only the host key that came with the pairing.
 
 ## Typed wire contract and output
 

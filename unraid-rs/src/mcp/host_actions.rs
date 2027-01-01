@@ -2,16 +2,19 @@
 //!
 //! They appear in the tool list only for a caller who can use them right now:
 //! signed in with the `unraid:host` scope, on a box whose owner has switched
-//! them on. Everyone else finds out from `status` why they are missing.
+//! them on. Everyone else finds out from `status` why they are missing. A box
+//! paired over SSH isn't asked first, so there the call itself may be refused.
 
 use lab_auth::AuthContext;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+use tokio::task::JoinSet;
 
 use crate::host::{
     client::HostClient,
     protocol::{ErrorCode, Features, HostError, HostRequest},
 };
+use crate::servers::UnraidServers;
 
 use super::{AppState, tool_filter::enabled_action_names, tools::ToolError};
 
@@ -57,8 +60,9 @@ pub(super) fn state_for(state: &AppState, auth: Option<&AuthContext>) -> AppStat
     if let Some(auth) = auth
         && auth.scopes.iter().any(|scope| scope == HOST_SCOPE)
     {
-        let bound = state.servers.host().for_caller(&auth.sub);
-        state.servers = state.servers.with_host(&bound);
+        state.servers = state
+            .servers
+            .map_hosts(|server| server.service.host().for_caller(&auth.sub));
     }
     state
 }
@@ -67,19 +71,27 @@ pub(super) fn state_for(state: &AppState, auth: Option<&AuthContext>) -> AppStat
 pub(super) async fn usable_action_names(state: &AppState) -> Vec<&'static str> {
     let mut names = enabled_action_names(&state.config.tools);
     if names.iter().any(|name| is_host_action(name)) {
-        let off = switched_off(state.servers.host()).await;
+        let off = switched_off(&state.servers).await;
         names.retain(|name| !off.contains(name));
     }
     names
 }
 
-async fn switched_off(host: &HostClient) -> Vec<&'static str> {
-    let features = if host.has_caller() {
-        host.availability().await.features()
-    } else {
-        Features::default()
-    };
-    off_with(&features)
+/// A paired box counts as having everything on. Asking it would put an SSH login
+/// in front of every tool list, and a call for something it has off says so.
+async fn switched_off(servers: &UnraidServers) -> Vec<&'static str> {
+    let mut hosts = servers.iter().map(|server| server.service.host());
+    if hosts
+        .clone()
+        .any(|host| host.is_remote() && host.caller().is_ok())
+    {
+        return Vec::new();
+    }
+    // The rest all share the helper on this box.
+    match hosts.next().filter(|host| host.has_caller()) {
+        Some(host) => off_with(&host.availability().await.features()),
+        None => off_with(&Features::default()),
+    }
 }
 
 fn off_with(features: &Features) -> Vec<&'static str> {
@@ -90,8 +102,28 @@ fn off_with(features: &Features) -> Vec<&'static str> {
         .collect()
 }
 
-/// What `status` says about the helper, to anyone who can read.
-pub(super) async fn status(host: &HostClient) -> Value {
+/// What `status` says about the helper, to anyone who can read: one entry, or one
+/// for each server when they don't all share the helper on this box.
+pub(super) async fn status(servers: &UnraidServers) -> Value {
+    let mut hosts = servers.iter().map(|server| server.service.host());
+    let remote = hosts.clone().any(HostClient::is_remote);
+    if let Some(host) = hosts
+        .next()
+        .filter(|_| servers.iter().len() == 1 || !remote)
+    {
+        return status_of(host).await;
+    }
+    let mut checks = JoinSet::new();
+    for server in servers.iter() {
+        let name = server.identity.name().unwrap_or_default().to_owned();
+        let host = server.service.host().clone();
+        checks.spawn(async move { (name, status_of(&host).await) });
+    }
+    let entries: Map<String, Value> = checks.join_all().await.into_iter().collect();
+    json!({ "servers": entries })
+}
+
+async fn status_of(host: &HostClient) -> Value {
     let availability = host.availability().await;
     availability.status(&off_with(&availability.features()))
 }

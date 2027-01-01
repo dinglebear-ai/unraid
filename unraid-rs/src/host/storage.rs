@@ -97,7 +97,7 @@ pub(super) fn ensure_this_box(locations: &Locations, boxes: &[String]) -> Result
     Err(HostError::new(
         ErrorCode::OtherBox,
         "This is about another Unraid box than the one the host helper runs on. It only works for \
-         the box that the Unraid MCP plugin is installed on.",
+         the box it is on. Another box needs the plugin too, and has to be paired with this server.",
     ))
 }
 

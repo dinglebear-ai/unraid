@@ -56,7 +56,8 @@ They declare no Claude hooks; `.mcp.json` maps the supported user settings.
 
 `plugins/mcp/` installs the Rust server on Unraid and provides its settings UI.
 It runs the server as an unprivileged user, and can run the host helper beside it
-as root on a local socket.
+as root on a local socket. Servers on other machines reach that helper over SSH, with a
+key that its settings page ties to one command.
 The binary version must match the requested package version.
 
 `plugins/incus/` owns OS daemon installation, lifecycle, networking, storage,

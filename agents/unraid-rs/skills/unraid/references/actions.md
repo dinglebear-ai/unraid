@@ -7,7 +7,7 @@ takes `server`, and every change requires it.
 - **R**: read, needs `unraid:read`
 - **W**: change, needs `unraid:admin`
 - **W!**: change that the server confirms with the user first
-- **H**: runs in the host helper, needs `unraid:host`, and is listed only while the owner has it switched on
+- **H**: runs in the host helper, needs `unraid:host`, and is listed only while the owner has it switched on. With a paired box it is always listed. With several servers, name one: each box needs its own helper
 
 Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk-usage), [Docker](#docker), [Docker folders](#docker-folders), [Virtual machines](#virtual-machines), [Notifications](#notifications), [System](#system), [UPS](#ups), [Apps](#apps), [Plugins](#plugins), [API keys and permissions](#api-keys-and-permissions), [Backup](#backup), [Remote access and Unraid Connect](#remote-access-and-unraid-connect), [Single sign-on](#single-sign-on), [Look and first setup](#look-and-first-setup)
 

@@ -411,6 +411,7 @@ inherit persisted `.env` values instead of clearing them. A present but malforme
 | `UNRAID_RMCP_DISABLED_TOOLS` | unset | Comma-separated MCP tool/action denylist; deny rules win. |
 | `UNRAID_RMCP_ALLOW_HOST_ACTIONS` | `false` | Let this server grant `unraid:host`, which the [host helper](#host-helper) actions need. |
 | `UNRAID_HELPER_SOCKET` | unset | Local socket of the host helper. The Unraid plugin sets it. |
+| `UNRAID_HELPER_SSH` | unset | Address and SSH host key of the first server's box, for [its host helper](#helpers-on-other-boxes). Named servers use `UNRAID_SERVER_<NAME>_HELPER_SSH`. |
 | `UNRAID_RMCP_SERVER_NAME` | `unraid-rmcp` | Advertised MCP server name. |
 | `UNRAID_RMCP_TOKEN` | unset | Static bearer token for HTTP MCP. |
 | `UNRAID_RMCP_NO_AUTH` | `false` | Disable auth only for loopback development. |
@@ -519,12 +520,47 @@ helper**. Three switches have to be on:
 
 Host actions also need sign-in, so they are unavailable over stdio, with HTTP auth
 disabled, and on a loopback bind. While they can't be used they are left out of the
-tool list, and `status` says why. Everything else works the same without the helper.
+tool list, and `status` says why. With a [paired box](#helpers-on-other-boxes) they stay in
+the list, and a call that can't run says why. Everything else works the same without the helper.
 
 The helper works only for the box it runs on. With [several servers](#several-unraid-servers),
-name that box's server: a call for any other is refused. The helper compares its own
+name that box's server: a call for any other is refused, unless that box is
+[paired](#helpers-on-other-boxes). The helper compares its own
 GUIDs with the ones that server's Unraid API reports, so it doesn't matter which
 address you use, and host actions need that API to answer.
+
+### Helpers on other boxes
+
+A helper on another Unraid box answers this server over SSH once that box's owner lets
+it in. This is also how a server that doesn't run on Unraid, such as the container or
+the npm package, gets host actions. The box needs the Unraid MCP plugin, whose own
+server can stay off, and SSH switched on.
+
+1. Add the box as [a server](#several-unraid-servers) if it isn't one yet, then run
+   `runraid --server shart host add`. It makes an SSH key for this server the first time
+   and prints a link to the box's settings page. Leave `--server` out if you only have one.
+2. Open the link and sign in. Under **Other servers**, compare the fingerprint, give this
+   server a name and choose **Allow this server**. Under **Host helper**, switch on what it
+   may use.
+3. Copy the line the page shows into this server's settings and restart it:
+
+   ```bash
+   UNRAID_SERVER_SHART_HELPER_SSH='shart.lan:22 ssh-ed25519 AAAA...'
+   UNRAID_RMCP_ALLOW_HOST_ACTIONS=true
+   ```
+
+   For the first server the variable is `UNRAID_HELPER_SSH`. In `config.toml` it is
+   `ssh` in `[unraid.helper]` or `[servers.shart.helper]`.
+
+- The key can do one thing on the box: pass a request to the helper. It opens no shell
+  and forwards nothing, and the helper makes the same checks as for a local request.
+- The line holds the box's own SSH host key, so a machine that takes over its address is
+  refused, from the first connection.
+- The key is `host-helper-ssh-key` in the data directory. Keep it private. In a container,
+  that directory has to be a volume, or the key is gone with the container.
+- To stop, choose **Remove** on the box's settings page. It counts from the next request.
+  Then take the line out of this server's settings.
+- No MCP client can add, allow or remove a box.
 
 ### Disk usage
 

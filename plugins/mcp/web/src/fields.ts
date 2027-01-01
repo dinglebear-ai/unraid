@@ -165,7 +165,7 @@ export const SECTIONS: Section[] = [
       {
         key: "HOST_HELPER",
         label: "Run the host helper",
-        help: "A small root process that does what the Unraid API can't. It listens on this server only, never on the network, and does nothing until a switch below is on. The MCP server can't change these switches.",
+        help: "A small root process that does what the Unraid API can't. It never listens on the network, and does nothing until a switch below is on. The MCP server can't change these switches.",
         kind: "toggle",
       },
       {

@@ -197,6 +197,7 @@ Server/transport commands:
 | `UNRAID_RMCP_DISABLED_TOOLS` | no | — | Comma-separated MCP tool/action denylist; deny rules win |
 | `UNRAID_RMCP_ALLOW_HOST_ACTIONS` | no | `false` | Let this server grant `unraid:host` for host helper actions |
 | `UNRAID_HELPER_SOCKET` | no | — | Host helper socket; set by the Unraid plugin |
+| `UNRAID_HELPER_SSH`, `UNRAID_SERVER_<NAME>_HELPER_SSH` | no | — | Address and SSH host key of a paired box, for its host helper |
 | `UNRAID_RMCP_TOKEN` | no | — | Static bearer token for `/mcp` |
 | `UNRAID_RMCP_DISABLE_HTTP_AUTH` | no | `false` | Disable MCP auth (1/true/yes) |
 | `UNRAID_RMCP_NO_AUTH` | no | `false` | Alias for disabling auth |
