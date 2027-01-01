@@ -32,7 +32,7 @@ jobs:
     # Automatic Rust publication belongs after the npm job in rust-release.yml.
     # A release event alone does not establish that its npm package exists.
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'unraid-rs'
-    uses: dinglebear-ai/workflows/.github/workflows/mcp-registry-publish.yml@e04c7ee5b494b376372023194cb418200761c722 # fleet-2026-08-04
+    uses: dinglebear-ai/workflows/.github/workflows/mcp-registry-publish.yml@c4d957531e9eb18b2ac0b9b7bd3fa470ddb4fbd7 # fleet-2027-01-01
     with:
       checkout-ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.event.release.tag_name }}
       expected-version: ${{ github.event_name == 'workflow_dispatch' && inputs.expected-version || github.event.release.tag_name }}
@@ -43,7 +43,7 @@ jobs:
 
   publish-unraid-py:
     if: (github.event_name == 'workflow_dispatch' && inputs.component == 'unraid-py') || startsWith(github.event.release.tag_name, 'v')
-    uses: dinglebear-ai/workflows/.github/workflows/mcp-registry-publish.yml@e04c7ee5b494b376372023194cb418200761c722 # fleet-2026-08-04
+    uses: dinglebear-ai/workflows/.github/workflows/mcp-registry-publish.yml@c4d957531e9eb18b2ac0b9b7bd3fa470ddb4fbd7 # fleet-2027-01-01
     with:
       checkout-ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.event.release.tag_name }}
       expected-version: ${{ github.event_name == 'workflow_dispatch' && inputs.expected-version || github.event.release.tag_name }}

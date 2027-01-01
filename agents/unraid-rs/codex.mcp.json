@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "unraid": {
+      "type": "stdio",
+      "command": "runraid",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

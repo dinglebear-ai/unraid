@@ -52,24 +52,15 @@ jobs:
           ref: ${{ env.SOURCE_REF }}
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: stable
+          toolchain: "1.99.1"
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       # This job compiles the workspace four times from cold (publish --dry-run
       # for both crates, then two `cargo install` builds from crates.io). The
-      # registry index + downloaded sources dominate that, and rust-cache restores
+      # registry index + downloaded sources dominate that, and the shared composite restores
       # both alongside the unraid-rs target dir.
-      - name: Set up pinned credentialless Rust cache
-        uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
-        with:
-          version: '0.28.1'
-          github-cache: 'true'
-          max-size: '10GB'
-          pr-comment: 'false'
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
-        with:
-          workspaces: unraid-rs
 
       - name: Verify release tag and package versions
         id: versions

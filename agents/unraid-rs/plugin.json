@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "runraid",
+  "description": "Unraid Rust MCP and CLI skill",
+  "author": {
+    "name": "dinglebear-ai"
+  },
+  "repository": "https://github.com/dinglebear-ai/unraid",
+  "license": "MIT"
+}

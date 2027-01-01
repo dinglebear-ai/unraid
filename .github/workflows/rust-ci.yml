@@ -5,9 +5,9 @@ on:
     # main only — feature-branch pushes are covered by their PR run; without
     # this filter every PR branch push ran the workflow twice.
     branches: ["main"]
-    paths: ["unraid-rs/**", ".github/workflows/rust-ci.yml"]
+    paths: ["unraid-rs/**", ".github/workflows/rust-ci.yml", ".github/actions/setup-rust-kache/**", "agents/unraid-rs/**", "rust-toolchain.toml", ".mise.toml", "Cargo.toml"]
   pull_request:
-    paths: ["unraid-rs/**", ".github/workflows/rust-ci.yml"]
+    paths: ["unraid-rs/**", ".github/workflows/rust-ci.yml", ".github/actions/setup-rust-kache/**", "agents/unraid-rs/**", "rust-toolchain.toml", ".mise.toml", "Cargo.toml"]
 
 permissions:
   contents: read
@@ -38,10 +38,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Pinned to the project MSRV (Cargo.toml rust-version) so CI enforces it.
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: "1.97.1"
+          toolchain: "1.99.1"
           components: rustfmt
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       - name: Check formatting
         run: cargo fmt -- --check
@@ -62,14 +63,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Pinned to the project MSRV (Cargo.toml rust-version) so CI enforces it.
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: "1.97.1"
+          toolchain: "1.99.1"
           components: clippy
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32  # v2
-        with:
-          workspaces: unraid-rs
 
       - name: Clippy
         # --all-targets + test-support so the offline mock, example, and test
@@ -86,13 +85,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Pinned to the project MSRV (Cargo.toml rust-version) so CI enforces it.
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: "1.97.1"
+          toolchain: "1.99.1"
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32  # v2
-        with:
-          workspaces: unraid-rs
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f  # v2
@@ -138,6 +135,8 @@ jobs:
         run: npm test --prefix packages/unraid-rmcp
       - name: Check npm launcher syntax
         run: npm run check --prefix packages/unraid-rmcp
+      - name: Verify native installer archive contracts offline
+        run: bash scripts/test-install.sh
       - name: Dry-run npm package
         run: npm pack --dry-run --json ./packages/unraid-rmcp
       # Covers every unraid-rs version carrier, including the agents/unraid-rs/
@@ -156,22 +155,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: "1.90"
-      - name: Set up pinned credentialless Rust cache
-        uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
-        with:
-          version: '0.28.1'
-          github-cache: 'true'
-          max-size: '10GB'
-          pr-comment: 'false'
+          toolchain: "1.99.1"
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
+      - name: Verify legacy compiler availability
+        run: |
+          rustup toolchain install 1.90 --profile minimal
+          rustc +1.90 --version
+      # The old setup installed 1.90 but rust-toolchain.toml selected the newer
+      # compiler for packaging. Explicitly preserve that behavior and evidence.
       - name: Package lab-auth exactly as crates.io will receive it
-        run: cargo publish --package lab-auth --locked --dry-run
+        run: cargo +1.99.1 publish --package lab-auth --locked --dry-run
       - name: Validate unraid-rmcp payload before dependency publication
         run: |
           set -euo pipefail
-          files="$(cargo package --package unraid-rmcp --locked --list)"
+          files="$(cargo +1.99.1 package --package unraid-rmcp --locked --list)"
           if grep -Eq '^(packages/|docs/|config/|examples/|xtask/|target/)' <<<"$files"; then
             echo "unraid-rmcp package includes repository-only files" >&2
             exit 1
@@ -179,6 +178,26 @@ jobs:
           grep -qx 'src/main.rs' <<<"$files"
           grep -qx 'schema/unraid-schema.graphql' <<<"$files"
           test "$(wc -l <<<"$files")" -lt 90
+
+  macos-arm64:
+    name: Apple Silicon CLI
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-rust-kache
+        with:
+          toolchain: "1.99.1"
+          targets: aarch64-apple-darwin
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
+      - name: Verify native CLI
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          cargo build --locked --target aarch64-apple-darwin --bin runraid
+          file target/aarch64-apple-darwin/debug/runraid | grep -E 'Mach-O.*arm64'
+          target/aarch64-apple-darwin/debug/runraid --version
 
   docker-image:
     name: Container Image

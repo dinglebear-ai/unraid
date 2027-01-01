@@ -8,11 +8,12 @@ const { binaryVersion, downloadUrl, releaseBaseUrl, releaseVersion, targetFor } 
 const { binaryVersion: pinnedBinaryVersion } = require("../package.json");
 const { promoteExtractedBinary } = require("../scripts/install");
 test("maps supported platforms to release assets", () => {
+  assert.deepEqual(targetFor("darwin", "arm64"), { asset: "runraid-macos-arm64.tar.gz", archiveBinary: "runraid-macos-arm64", binary: "runraid" });
   assert.deepEqual(targetFor("linux", "x64"), { asset: "runraid-x86_64.tar.gz", archiveBinary: "runraid-linux-x86_64", binary: "runraid" });
 });
 test("rejects unsupported platforms", () => {
   assert.throws(() => targetFor("win32", "x64"), /Unsupported platform/);
-  assert.throws(() => targetFor("darwin", "arm64"), /Unsupported platform/);
+  assert.throws(() => targetFor("darwin", "x64"), /Unsupported platform/);
 });
 test("uses pinned binary version as the binary tag by default", () => {
   assert.equal(binaryVersion(), pinnedBinaryVersion);

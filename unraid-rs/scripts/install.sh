@@ -42,6 +42,7 @@ target_asset() {
   os="$(uname -s | tr '[:upper:]' '[:lower:]')"
   arch="$(uname -m)"
   case "${os}:${arch}" in
+    darwin:arm64|darwin:aarch64) printf '%s-macos-arm64.tar.gz' "${BINARY_NAME}" ;;
     linux:x86_64|linux:amd64) printf '%s-x86_64.tar.gz' "${BINARY_NAME}" ;;
     mingw*:x86_64|msys*:x86_64|cygwin*:x86_64) printf '%s-windows-x86_64.tar.gz' "${BINARY_NAME}" ;;
     *) printf 'error: unsupported platform %s/%s
@@ -72,8 +73,25 @@ if [[ ! -w "${INSTALL_DIR}" ]]; then printf 'error: install dir is not writable:
 printf 'Downloading %s
 ' "${url}" >&2
 curl -fsSL "${url}" -o "${tmpdir}/${asset}"
+# Verify the release checksum before extracting or replacing an installed binary.
+curl -fsSL "${url}.sha256" -o "${tmpdir}/${asset}.sha256"
+expected="$(awk -v name="$asset" '{gsub(/^\*/,"",$2); if ($2 == name) { print $1; exit }}' "${tmpdir}/${asset}.sha256")"
+if command -v sha256sum >/dev/null 2>&1; then
+  actual="$(sha256sum "${tmpdir}/${asset}" | awk '{print $1}')"
+elif command -v shasum >/dev/null 2>&1; then
+  actual="$(shasum -a 256 "${tmpdir}/${asset}" | awk '{print $1}')"
+else
+  printf 'error: sha256sum or shasum is required\n' >&2; exit 1
+fi
+[[ "$expected" =~ ^[[:xdigit:]]{64}$ && "$actual" == "$expected" ]] || { printf 'error: checksum verification failed\n' >&2; exit 1; }
 tar -xzf "${tmpdir}/${asset}" -C "${tmpdir}"
-binary="${tmpdir}/${BINARY_NAME}"
+case "$asset" in
+  runraid-x86_64.tar.gz) binary="${tmpdir}/runraid-linux-x86_64" ;;
+  runraid-macos-arm64.tar.gz) binary="${tmpdir}/runraid-macos-arm64" ;;
+  *) binary="${tmpdir}/${BINARY_NAME}" ;;
+esac
+# Older archives used the generic binary name.
+if [[ ! -f "$binary" && -f "${tmpdir}/${BINARY_NAME}" ]]; then binary="${tmpdir}/${BINARY_NAME}"; fi
 if [[ ! -f "${binary}" && -f "${tmpdir}/${BINARY_NAME}.exe" ]]; then binary="${tmpdir}/${BINARY_NAME}.exe"; fi
 if [[ ! -f "${binary}" ]]; then printf 'error: archive did not contain %s binary
 ' "${BINARY_NAME}" >&2; exit 1; fi

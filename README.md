@@ -45,13 +45,22 @@ Both plugins are published from a single repo. Claude reads
 path). After install, Claude Code prompts for the connection settings (the
 plugin's `userConfig`).
 
-### Plugin credentials need no manual step
+### Plugin credentials and local binary
 
-The agent plugins ship **no Claude Code hooks**, and none are needed: both
+The agent plugins ship **no Claude Code hooks**, and none are needed: the Claude
 `.mcp.json` files map your plugin settings into the server environment directly
 via `${user_config.*}`. `agents/unraid-rs` wires endpoint, TLS, authentication, and tool-selector settings; `agents/unraid-py` wires `UNRAID_API_URL`
 and `UNRAID_API_KEY`. Set them in plugin settings and the server picks them up on
 next launch.
+
+The Rust plugin requires a native `runraid` executable on PATH. Codex uses
+`agents/unraid-rs/codex.mcp.json` and inherits the server's existing
+`UNRAID_*` settings; Claude-specific substitutions are not used there.
+Install portable skill and MCP registration with
+`apm install -g dinglebear-ai/unraid/agents/unraid-rs`, or register the local
+MCP using `codex mcp add unraid -- runraid mcp`. Configure the Rust server
+before launching, and leave the existing authorization and tool selectors
+intact. The existing Python plugin is unchanged.
 
 Optional, for **non-plugin** installs (systemd, Docker) that want `~/.unraid/.env`
 written to disk:

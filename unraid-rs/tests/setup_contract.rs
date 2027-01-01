@@ -111,15 +111,25 @@ fn agent_plugin_declares_no_claude_hooks() {
 }
 
 #[test]
-fn claude_mcp_config_uses_published_npm_package() {
+fn native_plugin_configs_use_installed_binary() {
     let mcp: Value =
         serde_json::from_str(&std::fs::read_to_string("../agents/unraid-rs/.mcp.json").unwrap())
             .unwrap();
-    assert_eq!(mcp["mcpServers"]["unraid"]["command"], "npx");
+    assert_eq!(mcp["mcpServers"]["unraid"]["command"], "runraid");
     assert_eq!(
         mcp["mcpServers"]["unraid"]["args"],
-        serde_json::json!(["-y", "@dinglebear/unraid", "mcp"])
+        serde_json::json!(["mcp"])
     );
+    let codex: Value = serde_json::from_str(
+        &std::fs::read_to_string("../agents/unraid-rs/codex.mcp.json").unwrap(),
+    )
+    .unwrap();
+    assert_eq!(codex["mcpServers"]["unraid"]["command"], "runraid");
+    assert_eq!(
+        codex["mcpServers"]["unraid"]["args"],
+        serde_json::json!(["mcp"])
+    );
+    assert!(codex["mcpServers"]["unraid"].get("env").is_none());
 }
 
 /// `apply_plugin_options()` (run before `Config::load()`) must map

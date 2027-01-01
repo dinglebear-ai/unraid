@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "unraid": {
+      "type": "stdio",
+      "command": "runraid",
+      "args": [
+        "mcp"
+      ]
+    }
+  },
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
+}

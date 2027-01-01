@@ -14,7 +14,10 @@ function targetFor(platform = process.platform, arch = process.arch) {
   if (platform === "linux" && arch === "x64") {
     return { asset: "runraid-x86_64.tar.gz", archiveBinary: "runraid-linux-x86_64", binary: "runraid" };
   }
-  throw new Error(`Unsupported platform ${platform}/${arch}. Supported target: linux/x64.`);
+  if (platform === "darwin" && arch === "arm64") {
+    return { asset: "runraid-macos-arm64.tar.gz", archiveBinary: "runraid-macos-arm64", binary: "runraid" };
+  }
+  throw new Error(`Unsupported platform ${platform}/${arch}. Supported targets: linux/x64, darwin/arm64.`);
 }
 
 // Release tags in the unraid-mcp monorepo are component-prefixed: the Rust

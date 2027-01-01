@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: dinglebear-ai/workflows
-          ref: e04c7ee5b494b376372023194cb418200761c722
+          ref: c4d957531e9eb18b2ac0b9b7bd3fa470ddb4fbd7
           path: workflow-library
           persist-credentials: false
       - name: Validate fleet and AGENTS-canonical repository contracts
@@ -39,6 +39,7 @@ jobs:
           --repo target
           --fleet-script workflow-library/scripts/fleet_contract.py
           --profile rust
+          --allow-arm64
 
   repository-contract:
     name: Repository Contract

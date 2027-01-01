@@ -103,6 +103,10 @@
           "type": "json",
           "path": "server.json",
           "jsonpath": "$._meta['io.modelcontextprotocol.registry/publisher-provided'].distribution.npm"
+        },
+        {
+          "type": "generic",
+          "path": "/agents/unraid-rs/apm.yml"
         }
       ]
     }
