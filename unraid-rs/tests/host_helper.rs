@@ -57,7 +57,7 @@ fn stand_in_on(here: &'static str, socket: &Path, on: bool) -> Seen {
                 read_message(&mut stream, MAX_REQUEST_BYTES).await.unwrap();
             let reply = if envelope.request == (HostRequest::Hello {}) {
                 Reply::Ok(json!({"helper_version": "9.9.9", "features": {
-                    "disk_usage": on, "security_check": on, "mover": on, "smart": on, "snapshots": on,
+                    "disk_usage": on, "security_check": on, "mover": on, "smart": on, "snapshots": on, "backups": on,
                 }}))
             } else if envelope.boxes.iter().any(|guid| guid == here) {
                 record
@@ -179,30 +179,37 @@ fn oauth_token(auth: &AuthState, scope: &str) -> String {
 
 /// A call with what the action can't do without.
 fn example(action: &str) -> Value {
+    let needs: &[&str] = match action {
+        "smart_report" | "smart_test" | "smart_test_stop" => &["disk"],
+        "snapshot_take" => &["disk", "share"],
+        "snapshot_delete" => &["disk", "share", "snapshot"],
+        "app_backup" => &["app", "share"],
+        "app_backup_check" | "app_restore" => &["backup"],
+        _ => &[],
+    };
     let mut arguments = json!({ "action": action });
-    for (starts_with, name) in [
-        ("smart_", "disk"),
-        ("snapshot_take", "share"),
-        ("snapshot_delete", "share"),
-        ("snapshot_take", "disk"),
-        ("snapshot_delete", "disk"),
-        ("snapshot_delete", "snapshot"),
-    ] {
-        if action.starts_with(starts_with) {
-            arguments[name] = json!("x");
-        }
+    for name in needs {
+        arguments[*name] = json!("x");
     }
     arguments
 }
 
 /// Actions that need the user's yes, which these clients can't ask for.
-const ASK_FIRST: &[&str] = &["mover_start", "mover_stop", "snapshot_delete"];
+const ASK_FIRST: &[&str] = &[
+    "mover_start",
+    "mover_stop",
+    "snapshot_delete",
+    "app_backup",
+    "app_restore",
+];
 /// The rest of those that change something.
 const CHANGE: &[&str] = &[
     "disk_usage_cancel",
     "smart_test",
     "smart_test_stop",
     "snapshot_take",
+    "app_backup_check",
+    "app_task_cancel",
 ];
 
 fn is_forbidden(reply: &Value) -> bool {

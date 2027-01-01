@@ -25,7 +25,7 @@ use tokio::{
 };
 
 use super::{
-    config_files,
+    app_backup, config_files,
     disk_usage::{Scans, Start, View},
     maintenance,
     protocol::{
@@ -34,7 +34,9 @@ use super::{
     },
     security_check, snapshots,
     storage::{Locations, ensure_this_box},
-    switches, upgrade_facts,
+    switches,
+    tasks::Tasks,
+    upgrade_facts,
 };
 
 pub const SOCKET: &str = "/var/run/unraid-mcp/host-helper.sock";
@@ -52,6 +54,8 @@ pub struct Helper {
     security: security_check::Sources,
     upgrade: upgrade_facts::Sources,
     maintenance: maintenance::Sources,
+    backups: app_backup::Sources,
+    tasks: Tasks,
     scans: Scans,
 }
 
@@ -63,6 +67,8 @@ impl Default for Helper {
             security: security_check::Sources::default(),
             upgrade: upgrade_facts::Sources::default(),
             maintenance: maintenance::Sources::default(),
+            backups: app_backup::Sources::default(),
+            tasks: Tasks::default(),
             scans: Scans::default(),
         }
     }
@@ -129,6 +135,12 @@ impl Helper {
             HostRequest::SmartReport { .. }
             | HostRequest::SmartTest { .. }
             | HostRequest::SmartTestStop { .. } => features.smart,
+            HostRequest::AppBackups { .. }
+            | HostRequest::AppBackup { .. }
+            | HostRequest::AppBackupCheck { .. }
+            | HostRequest::AppRestore { .. }
+            | HostRequest::AppTask { .. }
+            | HostRequest::AppTaskCancel { .. } => features.backups,
             HostRequest::SnapshotList {}
             | HostRequest::SnapshotTake { .. }
             | HostRequest::SnapshotDelete { .. } => features.snapshots,
@@ -210,6 +222,20 @@ impl Helper {
                 share,
                 snapshot,
             } => snapshots::delete(at, &disk, &share, &snapshot),
+            HostRequest::AppBackups {} => app_backup::list(at, &self.backups),
+            HostRequest::AppBackup {
+                app,
+                share,
+                dry_run,
+            } => app_backup::backup(at, &self.backups, &self.tasks, &app, &share, dry_run),
+            HostRequest::AppBackupCheck { backup } => {
+                app_backup::check(at, &self.backups, &self.tasks, &backup)
+            }
+            HostRequest::AppRestore { backup } => {
+                app_backup::restore(at, &self.backups, &self.tasks, &backup)
+            }
+            HostRequest::AppTask {} => Ok(self.tasks.status()),
+            HostRequest::AppTaskCancel {} => Ok(self.tasks.cancel()),
             HostRequest::UpgradeFacts {} => {
                 serde_json::to_value(upgrade_facts::read(&self.upgrade)?)
                     .map_err(|error| HostError::new(ErrorCode::Internal, error.to_string()))
@@ -340,12 +366,15 @@ pub async fn run(args: &[String]) -> Result<()> {
         features = ?switches::load(&helper.switches),
         "host helper listening on {SOCKET}"
     );
+    let backups = helper.backups.clone();
+    tokio::task::spawn_blocking(move || app_backup::recover(&backups));
     tokio::select! {
         () = accept_loop(listener, Arc::clone(&helper), server_uid) => {}
         _ = terminate.recv() => {}
         _ = interrupt.recv() => {}
     }
     helper.scans.stop_all();
+    helper.tasks.stop_all();
     // The next start removes a socket that is left behind.
     let _ = fs::remove_file(socket);
     tracing::info!("host helper stopped");
@@ -373,6 +402,8 @@ mod tests {
             security: security_check::Sources::default(),
             upgrade: upgrade_facts::Sources::default(),
             maintenance: maintenance::Sources::default(),
+            backups: app_backup::Sources::default(),
+            tasks: Tasks::default(),
             scans: Scans::default(),
         })
     }

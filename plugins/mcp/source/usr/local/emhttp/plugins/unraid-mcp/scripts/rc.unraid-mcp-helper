@@ -43,6 +43,8 @@ rights() {
     switched_on SMART && rights="${rights},+sys_rawio,+sys_admin"
     # ZFS and Btrfs snapshots, also of folders that belong to other users.
     switched_on SNAPSHOTS && rights="${rights},+sys_admin,+fowner"
+    # Putting back files that belong to an app, with their owner and mode.
+    switched_on BACKUPS && rights="${rights},+chown,+dac_override,+fowner,+fsetid"
     echo "${rights}"
 }
 

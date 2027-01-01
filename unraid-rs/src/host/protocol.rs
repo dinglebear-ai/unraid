@@ -73,6 +73,25 @@ pub enum HostRequest {
     /// How this box and its apps are set up, and what that leaves open.
     SecurityCheck {},
     /// What an upgrade of Unraid could trip over on this box.
+    AppBackups {},
+    /// Back up one app's data folders to a share, with the app stopped meanwhile.
+    AppBackup {
+        app: String,
+        share: String,
+        #[serde(default)]
+        dry_run: bool,
+    },
+    /// Unpack a backup from [`HostRequest::AppBackups`] and test what is in it.
+    AppBackupCheck {
+        backup: String,
+    },
+    /// Put a backup in place of the app's folders, which are kept.
+    AppRestore {
+        backup: String,
+    },
+    /// How the last backup, check or restore is doing.
+    AppTask {},
+    AppTaskCancel {},
     UpgradeFacts {},
     /// Settings on the boot drive, for the change log.
     ConfigFiles {},
@@ -135,6 +154,8 @@ pub struct Features {
     pub smart: bool,
     #[serde(default)]
     pub snapshots: bool,
+    #[serde(default)]
+    pub backups: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

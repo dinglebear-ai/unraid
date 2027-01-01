@@ -54,6 +54,7 @@ fn parse(text: &str) -> Features {
         mover: helper && is_on("MOVER"),
         smart: helper && is_on("SMART"),
         snapshots: helper && is_on("SNAPSHOTS"),
+        backups: helper && is_on("BACKUPS"),
     }
 }
 

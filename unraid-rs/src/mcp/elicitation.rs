@@ -42,6 +42,8 @@ pub(super) const DESTRUCTIVE_ACTIONS: &[&str] = &[
     "docker_delete_entries",
     "docker_remove_container",
     "enable_dynamic_remote_access",
+    "app_backup",
+    "app_restore",
     "initiate_flash_backup",
     "mover_start",
     "mover_stop",
@@ -95,6 +97,13 @@ pub(super) fn destructive_action_description(action: &str, args: &Value) -> Opti
             "Shut down a VM. Unraid asks its guest first, then cuts the power if it is still running after about 10 seconds. Unsaved data may be lost."
                 .to_string()
         }
+        "app_backup" if args.get("dry_run").and_then(Value::as_bool) != Some(true) => {
+            "Back up an app's data. The app is stopped until its data is packed, and then started again.".to_string()
+        }
+        "app_restore" => {
+            "Replace an app's data with the data from a backup. The app is stopped for a moment, and its data of today is kept beside the restored folders.".to_string()
+        }
+        "app_backup" => return None,
         "mover_start" => {
             "Start the mover. It moves files between pools and the array as the shares are set up, which can take hours and slow down apps."
                 .to_string()

@@ -683,6 +683,30 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
         scope: Scope::Host,
     },
     ActionSpec {
+        name: "app_backups",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "app_backup",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "app_backup_check",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "app_restore",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "app_task",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "app_task_cancel",
+        scope: Scope::Host,
+    },
+    ActionSpec {
         name: "servers_configured",
         scope: Scope::Read,
     },
@@ -879,7 +903,7 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 "disks": { "type": "array", "items": { "type": "string" }, "description": "Array disk and pool names, or omit for all (disk_usage)." },
                 "wake_disks": { "type": "boolean", "description": "Also read sleeping disks, which wakes them (disk_usage)." },
                 "max_minutes": { "type": "integer", "description": "Stop the scan after this long, 1-240, default 30 (disk_usage)." },
-                "dry_run": { "type": "boolean", "description": "Only say what a scan would read (disk_usage)." },
+                "dry_run": { "type": "boolean", "description": "Only say what would be read or stopped (disk_usage, app_backup)." },
                 "share": { "type": "string", "description": "A share's name: the one to show (disk_usage_result) or to work on (snapshot_*)." },
                 "depth": { "type": "integer", "description": "Folder levels to show, 1-3, default 2 (disk_usage_result)." },
                 "metric": { "type": "string", "description": "Start of a series name: cpu_percent, memory_percent, temp_c:<disk>, free_bytes:<disk> or errors:<disk>. Omit for all (metric_history)." },
@@ -888,6 +912,8 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 "disk": { "type": "string", "description": "A disk or pool by Unraid's name for it, such as disk1 or cache (smart_*, snapshot_*)." },
                 "long": { "type": "boolean", "description": "Test the whole surface, which takes hours, not two minutes (smart_test)." },
                 "wake_disk": { "type": "boolean", "description": "Go on if the disk is asleep, which wakes it (smart_report, smart_test)." },
+                "app": { "type": "string", "description": "A Docker app's name (app_backup)." },
+                "backup": { "type": "string", "description": "A backup's name from app_backups (app_backup_check, app_restore)." },
                 "snapshot": { "type": "string", "description": "A snapshot's name from snapshot_list (snapshot_delete)." },
                 "version": { "type": "string", "description": "Unraid release to compare with, or omit for the newest (upgrade_check)." }
     })

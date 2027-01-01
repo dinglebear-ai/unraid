@@ -158,12 +158,18 @@ pub(super) const ACTION_PARAMETERS: &[(&str, &[&str])] = &[
     ("smart_test_stop", &["disk"]),
     ("snapshot_take", &["disk", "share"]),
     ("snapshot_delete", &["disk", "share", "snapshot"]),
+    ("app_backup", &["app", "share", "dry_run"]),
+    ("app_backup_check", &["backup"]),
+    ("app_restore", &["backup"]),
     ("metric_history", &["metric", "hours"]),
     ("config_changes", &["days"]),
 ];
 
 /// Parameters that the dispatcher rejects when omitted for a canonical action.
 pub(super) const REQUIRED_ACTION_PARAMETERS: &[(&str, &[&str])] = &[
+    ("app_backup", &["app", "share"]),
+    ("app_backup_check", &["backup"]),
+    ("app_restore", &["backup"]),
     ("app_search", &["query"]),
     ("smart_report", &["disk"]),
     ("smart_test", &["disk"]),

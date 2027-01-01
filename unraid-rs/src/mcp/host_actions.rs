@@ -94,6 +94,36 @@ const HOST_ACTIONS: &[HostAction] = &[
         operation: "snapshot_delete",
         is_on: |features| features.snapshots,
     },
+    HostAction {
+        name: "app_backups",
+        operation: "app_backups",
+        is_on: |features| features.backups,
+    },
+    HostAction {
+        name: "app_backup",
+        operation: "app_backup",
+        is_on: |features| features.backups,
+    },
+    HostAction {
+        name: "app_backup_check",
+        operation: "app_backup_check",
+        is_on: |features| features.backups,
+    },
+    HostAction {
+        name: "app_restore",
+        operation: "app_restore",
+        is_on: |features| features.backups,
+    },
+    HostAction {
+        name: "app_task",
+        operation: "app_task",
+        is_on: |features| features.backups,
+    },
+    HostAction {
+        name: "app_task_cancel",
+        operation: "app_task_cancel",
+        is_on: |features| features.backups,
+    },
 ];
 
 /// Host actions that change something, if only what a scan is doing.
@@ -105,6 +135,10 @@ pub(super) const HOST_ACTIONS_THAT_CHANGE: &[&str] = &[
     "smart_test_stop",
     "snapshot_take",
     "snapshot_delete",
+    "app_backup",
+    "app_backup_check",
+    "app_restore",
+    "app_task_cancel",
 ];
 
 pub(super) fn is_host_action(action: &str) -> bool {

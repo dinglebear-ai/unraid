@@ -27,11 +27,15 @@ pub mod protocol;
 pub mod ssh;
 
 #[cfg(target_os = "linux")]
+mod app_backup;
+#[cfg(target_os = "linux")]
 mod config_files;
 #[cfg(target_os = "linux")]
 mod disk_usage;
 #[cfg(target_os = "linux")]
 mod docker;
+#[cfg(target_os = "linux")]
+mod folders;
 #[cfg(target_os = "linux")]
 pub mod helper;
 #[cfg(target_os = "linux")]
@@ -48,6 +52,8 @@ mod snapshots;
 mod storage;
 #[cfg(target_os = "linux")]
 mod switches;
+#[cfg(target_os = "linux")]
+mod tasks;
 #[cfg(target_os = "linux")]
 mod upgrade_facts;
 #[cfg(target_os = "linux")]
