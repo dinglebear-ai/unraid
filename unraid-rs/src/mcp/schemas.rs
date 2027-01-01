@@ -51,6 +51,14 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
         scope: Scope::Read,
     },
     ActionSpec {
+        name: "metric_history",
+        scope: Scope::Read,
+    },
+    ActionSpec {
+        name: "config_changes",
+        scope: Scope::Read,
+    },
+    ActionSpec {
         name: "app_search",
         scope: Scope::Read,
     },
@@ -654,7 +662,12 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
 ];
 
 /// Read actions that ask Unraid for more than one GraphQL query. They have their own tests.
-const NOT_ONE_QUERY: &[&str] = &["health_check", "upgrade_check"];
+const NOT_ONE_QUERY: &[&str] = &[
+    "health_check",
+    "upgrade_check",
+    "metric_history",
+    "config_changes",
+];
 
 /// The upstream-GraphQL-backed data actions (every read-only action that is one
 /// query, so not the local ones or [`NOT_ONE_QUERY`]). Re-exported so
@@ -833,6 +846,9 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 "dry_run": { "type": "boolean", "description": "Only say what a scan would read (disk_usage)." },
                 "share": { "type": "string", "description": "Show one share (disk_usage_result)." },
                 "depth": { "type": "integer", "description": "Folder levels to show, 1-3, default 2 (disk_usage_result)." },
+                "metric": { "type": "string", "description": "Start of a series name: cpu_percent, memory_percent, temp_c:<disk>, free_bytes:<disk> or errors:<disk>. Omit for all (metric_history)." },
+                "hours": { "type": "integer", "minimum": 1, "maximum": 4320, "description": "How far back, default 24 (metric_history)." },
+                "days": { "type": "integer", "minimum": 1, "maximum": 365, "description": "How far back, default 7 (config_changes)." },
                 "version": { "type": "string", "description": "Unraid release to compare with, or omit for the newest (upgrade_check)." }
     })
     .as_object()
@@ -933,7 +949,7 @@ fn atomic_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                     "readOnlyHint": read_only,
                     "destructiveHint": destructive,
                     "idempotentHint": idempotent_hint(spec),
-                    "openWorldHint": ["app_search", "upgrade_check"].contains(action)
+                    "openWorldHint": matches!(*action, "app_search" | "upgrade_check")
                 }
             })
         })

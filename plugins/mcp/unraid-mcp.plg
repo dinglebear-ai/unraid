@@ -56,7 +56,7 @@ chmod 600 "&plugin;/unraid-mcp.cfg" 2>/dev/null || true
 
 # Host helper switches — all off until the user turns them on in Settings.
 if [ ! -f "&plugin;/host-helper.cfg" ]; then
-  printf 'HELPER="disabled"\nDISK_USAGE="disabled"\nSECURITY_CHECK="disabled"\nUPGRADE_CHECK="disabled"\n' > "&plugin;/host-helper.cfg"
+  printf 'HELPER="disabled"\nDISK_USAGE="disabled"\nSECURITY_CHECK="disabled"\nUPGRADE_CHECK="disabled"\nCHANGE_LOG="disabled"\n' > "&plugin;/host-helper.cfg"
 fi
 chmod 600 "&plugin;/host-helper.cfg" 2>/dev/null || true
 

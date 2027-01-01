@@ -257,6 +257,8 @@ Selectors are applied to canonical actions before projection, so the same `[mcp.
 |---|---|---|---|
 | `health_check` | One report on what's wrong: disks, parity, disk temperatures, space, containers, UPS, alerts and syslog errors. See [Health check](#health-check). | none | none |
 | `upgrade_check` | What a newer Unraid would break or change on this server. See [Upgrade check](#upgrade-check). | none | `version` |
+| `metric_history` | CPU, memory and disk readings over time, with a forecast of when disks fill up. See [History](#history). | none | `metric`, `hours` |
+| `config_changes` | Which settings, shares, apps, plugins and disks changed, and when. See [History](#history). | none | `days` |
 | `app_search` | Search Community Applications for Docker apps and plugins. See [App search](#app-search). | `query` | `kind`, `limit`, `offset` |
 | `array` | Array state, disk health, parity check status, and capacity. | none | none |
 | `disks` | Physical disks with SMART status, temperature, size, interface, and partitions. | none | `limit`, `offset`, `name` |
@@ -309,6 +311,27 @@ afresh at each boot.
   it off, add `upgrade_check` to `UNRAID_RMCP_DISABLED_TOOLS`.
 
 There is no CLI command for it.
+
+### History
+
+Unraid keeps no record of past readings or settings. With **Keep history** on (or
+`UNRAID_RMCP_HISTORY=true`), this server does, in `history.db` in its data directory. It is off
+by default, starts from the moment you turn it on, and needs the HTTP server, not stdio.
+
+- **`metric_history`** has CPU and memory use, and each disk's temperature, free space and error
+  count. Each minute is kept for two days and each hour for 180 days. `metric` picks a series,
+  such as `free_bytes:disk1`.
+- **Forecasts** say when a disk would be full if it kept filling as it did, and how many days of
+  readings that is based on. There is none from fewer than three days.
+- **Gaps** are listed. They are times when this server or Unraid's API was down.
+- **`config_changes`** compares settings, shares, apps, plugins and disks once an hour, and keeps
+  the differences for a year. It can't say who made a change.
+- **Files:** with the host helper's **Change log of files**, it also covers settings files on the
+  boot drive. Values that could be secret are left out. For app templates, passwords and the
+  start-up file it only notes that they were edited. Only callers with `unraid:host` see these.
+- **Disks:** readings wake no sleeping disk. But the file is written every minute, so keep the
+  data directory on a pool, not on an array disk that you want to sleep.
+- **Turned-off actions** aren't recorded. `UNRAID_RMCP_DISABLED_TOOLS=docker` leaves out apps.
 
 ### App Search
 
@@ -432,6 +455,7 @@ inherit persisted `.env` values instead of clearing them. A present but malforme
 | `UNRAID_RMCP_PROJECTION` | `legacy` | MCP tool projection: `legacy`, `atomic`, or `both`. |
 | `UNRAID_RMCP_ENABLED_TOOLS` | unset | Comma-separated MCP tool/action allowlist; empty means all. |
 | `UNRAID_RMCP_DISABLED_TOOLS` | unset | Comma-separated MCP tool/action denylist; deny rules win. |
+| `UNRAID_RMCP_HISTORY` | `false` | Keep readings and changes to settings for [history](#history). |
 | `UNRAID_RMCP_ALLOW_HOST_ACTIONS` | `false` | Let this server grant `unraid:host`, which the [host helper](#host-helper) actions need. |
 | `UNRAID_HELPER_SOCKET` | unset | Local socket of the host helper. The Unraid plugin sets it. |
 | `UNRAID_HELPER_SSH` | unset | Address and SSH host key of the first server's box, for [its host helper](#helpers-on-other-boxes). Named servers use `UNRAID_SERVER_<NAME>_HELPER_SSH`. |
@@ -537,9 +561,9 @@ It is off until you switch it on in **Settings > Unraid MCP**, under **Host
 helper**. Three switches have to be on:
 
 1. **Run the host helper** starts the process.
-2. **Disk usage** and **Security check** each allow one group of actions, and **Upgrade
-   check details** adds to `upgrade_check`. The MCP server can't change these or the first
-   switch.
+2. **Disk usage** and **Security check** each allow one group of actions, **Upgrade check
+   details** adds to `upgrade_check`, and **Change log of files** adds to `config_changes`. The
+   MCP server can't change these or the first switch.
 3. **Let MCP clients use it** lets this server grant the `unraid:host` scope.
 
 Host actions also need sign-in, so they are unavailable over stdio, with HTTP auth

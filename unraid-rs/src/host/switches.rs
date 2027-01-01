@@ -50,6 +50,7 @@ fn parse(text: &str) -> Features {
         disk_usage: helper && is_on("DISK_USAGE"),
         security_check: helper && is_on("SECURITY_CHECK"),
         upgrade_check: helper && is_on("UPGRADE_CHECK"),
+        change_log: helper && is_on("CHANGE_LOG"),
     }
 }
 

@@ -77,6 +77,7 @@ const ALLOWED_KEYS = [
     'UNRAID_RMCP_ENABLED_TOOLS',
     'UNRAID_RMCP_DISABLED_TOOLS',
     'UNRAID_RMCP_ALLOW_HOST_ACTIONS',
+    'UNRAID_RMCP_HISTORY',
     'UNRAID_RMCP_AUTH_MODE',
     'UNRAID_RMCP_PUBLIC_URL',
     'UNRAID_RMCP_GOOGLE_CLIENT_ID',
@@ -93,6 +94,7 @@ const SWITCHES = [
     'HOST_HELPER_DISK_USAGE' => 'DISK_USAGE',
     'HOST_HELPER_SECURITY_CHECK' => 'SECURITY_CHECK',
     'HOST_HELPER_UPGRADE_CHECK' => 'UPGRADE_CHECK',
+    'HOST_HELPER_CHANGE_LOG' => 'CHANGE_LOG',
 ];
 
 /** Old Python-server keys accepted while installed configurations migrate. */
@@ -521,7 +523,7 @@ function validate_env(array $env): void
         fail(400, 'UNRAID_RMCP_PORT must be an integer from 1 to 65535');
     }
 
-    foreach (['UNRAID_API_SKIP_TLS_VERIFY', 'UNRAID_MCP_TAILSCALE_SERVE', 'UNRAID_RMCP_DISABLE_HTTP_AUTH', 'UNRAID_NOAUTH', 'UNRAID_RMCP_ALLOW_HOST_ACTIONS'] as $key) {
+    foreach (['UNRAID_API_SKIP_TLS_VERIFY', 'UNRAID_MCP_TAILSCALE_SERVE', 'UNRAID_RMCP_DISABLE_HTTP_AUTH', 'UNRAID_NOAUTH', 'UNRAID_RMCP_ALLOW_HOST_ACTIONS', 'UNRAID_RMCP_HISTORY'] as $key) {
         validate_bool_value($env, $key);
     }
 
@@ -683,7 +685,7 @@ function current_payload(): array
                 $value = $legacy;
             }
         }
-        if (in_array($key, ['UNRAID_API_SKIP_TLS_VERIFY', 'UNRAID_MCP_TAILSCALE_SERVE', 'UNRAID_RMCP_DISABLE_HTTP_AUTH', 'UNRAID_NOAUTH', 'UNRAID_RMCP_ALLOW_HOST_ACTIONS'], true)) {
+        if (in_array($key, ['UNRAID_API_SKIP_TLS_VERIFY', 'UNRAID_MCP_TAILSCALE_SERVE', 'UNRAID_RMCP_DISABLE_HTTP_AUTH', 'UNRAID_NOAUTH', 'UNRAID_RMCP_ALLOW_HOST_ACTIONS', 'UNRAID_RMCP_HISTORY'], true)) {
             $value = is_true_value($value) ? 'true' : 'false';
         }
         if ($key === 'UNRAID_RMCP_PROJECTION' && $value === '') {

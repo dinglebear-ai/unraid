@@ -96,6 +96,9 @@ schemars = "=1.2.3"
 # Time
 chrono = { version = "0.4", features = ["serde"] }
 
+# History (the same SQLite that lab-auth builds)
+rusqlite = { version = "0.44", features = ["bundled"] }
+
 # Config
 toml = "1.1"
 

@@ -27,6 +27,8 @@ pub mod protocol;
 pub mod ssh;
 
 #[cfg(target_os = "linux")]
+mod config_files;
+#[cfg(target_os = "linux")]
 mod disk_usage;
 #[cfg(target_os = "linux")]
 mod docker;

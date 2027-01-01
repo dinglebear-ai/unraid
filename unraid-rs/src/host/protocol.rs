@@ -74,6 +74,8 @@ pub enum HostRequest {
     SecurityCheck {},
     /// What an upgrade of Unraid could trip over on this box.
     UpgradeFacts {},
+    /// Settings on the boot drive, for the change log.
+    ConfigFiles {},
 }
 
 /// The reply to [`HostRequest::Hello`].
@@ -93,6 +95,8 @@ pub struct Features {
     pub security_check: bool,
     #[serde(default)]
     pub upgrade_check: bool,
+    #[serde(default)]
+    pub change_log: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

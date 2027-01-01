@@ -7,7 +7,7 @@
 //! It only reads, and it leaves out SMART status, because asking Unraid's API for
 //! that can wake sleeping disks.
 
-mod queries;
+pub(crate) mod queries;
 mod rules;
 mod syslog;
 

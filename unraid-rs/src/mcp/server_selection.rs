@@ -4,6 +4,8 @@
 //! arguments, so an action never sees it, and what an action gets instead is a
 //! [`ServerContext`] that can only reach the chosen server.
 
+use std::sync::Arc;
+
 use rmcp::ErrorData;
 use serde_json::{Value, json};
 
@@ -11,6 +13,7 @@ use crate::{
     app::UnraidService,
     apps::AppCatalog,
     config::McpConfig,
+    history::History,
     observability::Counters,
     servers::{Access, ServerIdentity, UnraidServer, UnraidServers},
 };
@@ -37,6 +40,7 @@ pub(crate) struct ServerContext<'a> {
     pub counters: &'a Counters,
     /// What the internet knows about apps and releases.
     pub apps: &'a AppCatalog,
+    pub history: Option<&'a Arc<History>>,
     pub service: &'a UnraidService,
     pub identity: &'a ServerIdentity,
 }
@@ -47,6 +51,7 @@ impl<'a> ServerContext<'a> {
             config: &state.config,
             counters: &state.counters,
             apps: &state.apps,
+            history: state.history.as_ref(),
             service: &server.service,
             identity: &server.identity,
         }

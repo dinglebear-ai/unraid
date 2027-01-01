@@ -25,6 +25,7 @@ use tokio::{
 };
 
 use super::{
+    config_files,
     disk_usage::{Scans, Start, View},
     protocol::{
         ErrorCode, Hello, HostError, HostRequest, MAX_REQUEST_BYTES, PROTOCOL_VERSION, Reply,
@@ -118,6 +119,7 @@ impl Helper {
             | HostRequest::DiskUsageCancel { .. } => features.disk_usage,
             HostRequest::SecurityCheck {} => features.security_check,
             HostRequest::UpgradeFacts {} => features.upgrade_check,
+            HostRequest::ConfigFiles {} => features.change_log,
         };
         let caller: String = envelope.caller.chars().take(MAX_LOGGED_CALLER).collect();
         let shown = serde_json::to_string(&Shown { request: &request }).unwrap_or_default();
@@ -174,6 +176,8 @@ impl Helper {
             }),
             HostRequest::DiskUsageCancel { id } => self.scans.cancel(id.as_deref()),
             HostRequest::SecurityCheck {} => security_check::run(&self.locations, &self.security),
+            HostRequest::ConfigFiles {} => serde_json::to_value(config_files::read())
+                .map_err(|error| HostError::new(ErrorCode::Internal, error.to_string())),
             HostRequest::UpgradeFacts {} => {
                 serde_json::to_value(upgrade_facts::read(&self.upgrade)?)
                     .map_err(|error| HostError::new(ErrorCode::Internal, error.to_string()))

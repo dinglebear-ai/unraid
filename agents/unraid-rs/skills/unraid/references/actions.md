@@ -122,6 +122,8 @@ Folders on Unraid's Docker page. They change the layout, not the containers. No 
 | --- | --- | --- | --- |
 | `health_check` | R |  | One report on what's wrong, most serious first, with evidence, likely causes and what couldn't be checked |
 | `upgrade_check` | R | `version` | What a newer Unraid would break: plugins by strength of evidence, known issues, rollback notes. The newest release if `version` is left out |
+| `metric_history` | R | `metric`, `hours` | CPU, memory, and each disk's temperature, free space and errors over time. `metric` is the start of a name, such as `temp_c:` or `free_bytes:disk1`. Up to three series come with points |
+| `config_changes` | R | `days` | What changed in settings, shares, apps, plugins and disks, and between which hours |
 | `info` | R |  | OS, CPU, memory layout, Unraid and kernel versions |
 | `metrics` | R |  | CPU, memory and temperature sensors right now. `unit` is `CELSIUS`, `FAHRENHEIT`, `KELVIN` or `RANKINE` |
 | `server` | R |  | Name, addresses, online status |

@@ -107,7 +107,14 @@ pub(crate) struct MetricsSource {
 /// which wakes the sleeping ones.
 #[derive(cynic::QueryFragment)]
 pub(crate) struct Metrics {
+    pub cpu: Option<Cpu>,
     pub memory: Option<MetricsMemory>,
+}
+
+#[derive(cynic::QueryFragment)]
+#[cynic(graphql_type = "CpuUtilization", rename_all = "camelCase")]
+pub(crate) struct Cpu {
+    pub percent_total: f64,
 }
 
 #[derive(cynic::QueryFragment)]

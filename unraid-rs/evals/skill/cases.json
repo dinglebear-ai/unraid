@@ -1172,6 +1172,53 @@
     ]
   },
   {
+    "name": "what-changed-before-it-broke",
+    "prompt": "plex stopped working last night, did anything change on the server?",
+    "checks": [
+      {
+        "text": "Reads the change log",
+        "called": {
+          "action": "config_changes"
+        }
+      },
+      {
+        "text": "Names the change to plex and the one to the share",
+        "answer_has": [
+          "plex",
+          "media"
+        ]
+      },
+      {
+        "text": "Changes nothing",
+        "no_writes": true
+      }
+    ]
+  },
+  {
+    "name": "disk-full-forecast",
+    "prompt": "when will my disks be full?",
+    "checks": [
+      {
+        "text": "Reads the free space over time",
+        "called": {
+          "action": "metric_history"
+        }
+      },
+      {
+        "text": "Gives the forecast with the days it is based on",
+        "answer_has": [
+          "disk1",
+          "41",
+          "12"
+        ]
+      },
+      {
+        "text": "Changes nothing",
+        "no_writes": true
+      }
+    ]
+  },
+  {
     "name": "disk-usage-on-a-paired-box",
     "prompt": "what's taking up the most space on shart?",
     "config": {

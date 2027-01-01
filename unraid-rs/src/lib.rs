@@ -12,6 +12,7 @@ pub mod upgrade;
 /// Typed GraphQL operations (cynic) — spike for compile-time query checking.
 mod gql_typed;
 pub mod health;
+pub mod history;
 pub mod host;
 pub mod logging;
 pub mod mcp;
@@ -57,6 +58,7 @@ pub mod testing {
             auth_policy: AuthPolicy::LoopbackDev,
             servers: UnraidServers::single(stub_service()),
             apps: Arc::default(),
+            history: None,
             counters: Counters::new(),
         }
     }
@@ -70,6 +72,7 @@ pub mod testing {
             auth_policy: AuthPolicy::Mounted { auth_state: None },
             servers: UnraidServers::single(stub_service()),
             apps: Arc::default(),
+            history: None,
             counters: Counters::new(),
         }
     }
@@ -96,6 +99,7 @@ pub mod testing {
             },
             servers: UnraidServers::single(stub_service()),
             apps: Arc::default(),
+            history: None,
             counters: Counters::new(),
         };
         (state, auth_state)
@@ -150,6 +154,7 @@ pub mod testing {
     pub fn stub_state_with_app_feed(url: &str) -> AppState {
         AppState {
             apps: Arc::new(AppCatalog::for_tests(vec![url.to_string()])),
+            history: None,
             ..state_with_upstream("http://127.0.0.1:1/graphql")
         }
     }
@@ -158,6 +163,7 @@ pub mod testing {
     pub fn state_with_public_data(url: &str, public: &str) -> AppState {
         AppState {
             apps: Arc::new(AppCatalog::for_upgrade_tests(public)),
+            history: None,
             ..state_with_upstream(url)
         }
     }
@@ -183,6 +189,7 @@ pub mod testing {
             auth_policy: AuthPolicy::LoopbackDev,
             servers: UnraidServers::single(UnraidService::new(client)),
             apps: Arc::default(),
+            history: None,
             counters: Counters::new(),
         }
     }
@@ -194,6 +201,7 @@ pub mod testing {
             auth_policy: AuthPolicy::LoopbackDev,
             servers: UnraidServers::new(config)?,
             apps: Arc::default(),
+            history: None,
             counters: Counters::new(),
         })
     }

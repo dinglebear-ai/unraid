@@ -6,7 +6,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use tracing::info;
 
 use unraid_rmcp::{
-    config::{AuthMode, Config},
+    config::{AuthMode, Config, default_data_dir},
+    history::{self, History},
     host::ssh,
     mcp::{self, AppState, AuthPolicy},
     observability::Counters,
@@ -147,6 +148,7 @@ async fn serve_mcp() -> Result<()> {
     let config = Config::load()?;
     validate_bind_security(&config)?;
     let state = build_state(config).await?;
+    history::start(&state);
 
     info!(
         bind = %state.config.bind_addr(),
@@ -181,6 +183,7 @@ async fn serve_stdio_mcp() -> Result<()> {
         auth_policy: AuthPolicy::LoopbackDev,
         servers,
         apps: Arc::default(),
+        history: None,
         counters: Counters::new(),
     };
     let svc = mcp::rmcp_server(state).serve(stdio()).await?;
@@ -248,11 +251,18 @@ async fn run_cli(mut args: Vec<String>) -> Result<()> {
 async fn build_state(config: Config) -> Result<AppState> {
     let auth_policy = build_auth_policy(&config).await?;
     let servers = UnraidServers::new(&config)?;
+    let history = config
+        .mcp
+        .history
+        .then(|| History::open(&default_data_dir().join("history.db")))
+        .transpose()?
+        .map(Arc::new);
     Ok(AppState {
         config: config.mcp,
         auth_policy,
         servers,
         apps: Arc::default(),
+        history,
         counters: Counters::new(),
     })
 }

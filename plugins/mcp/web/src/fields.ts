@@ -156,6 +156,12 @@ export const SECTIONS: Section[] = [
         mono: true,
         placeholder: "vm_reset,array_stop",
       },
+      {
+        key: "UNRAID_RMCP_HISTORY",
+        label: "Keep history",
+        help: "Records CPU, memory and disk readings every minute and changes to settings every hour, so MCP clients can ask what changed. It writes to this plugin's appdata folder every minute, which keeps the disk under it awake. Turning it off keeps what was recorded.",
+        kind: "toggle",
+      },
     ],
   },
   {
@@ -184,6 +190,12 @@ export const SECTIONS: Section[] = [
         key: "HOST_HELPER_UPGRADE_CHECK",
         label: "Upgrade check details",
         help: "Lets the helper add to the upgrade check: the Unraid versions each plugin allows, free space on the boot drive, and whether its start-up file and driver settings were changed. It only reads, and never returns what is in those files.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_CHANGE_LOG",
+        label: "Change log of files",
+        help: "Lets the helper add the boot drive's settings files to the change log, which needs Keep history too. Values that could be secret are left out. For app templates, passwords and the start-up file it only notes that they were edited.",
         kind: "toggle",
       },
       {

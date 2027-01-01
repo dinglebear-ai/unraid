@@ -206,6 +206,16 @@ for another way: without it there are only totals per disk.
 - **Pass on `before_you_upgrade` and `not_checked`,** and advise a new boot drive backup.
 - **It can't upgrade anything.** That's done on the Unraid web page.
 
+## What changed, and how it was before
+
+`config_changes` and `metric_history` only know what was recorded while the owner had history
+on. If it's off, say where to turn it on, and that it can't look back before that.
+
+- **A change near a problem isn't its cause.** Say that it happened between those two times.
+- **An app's `id` changed** means it was updated, edited or reinstalled, not which of them.
+- **Give a forecast with its `based_on_days`.** With no forecast, don't work one out yourself.
+- **Mention gaps** that touch the time the user asks about. Nothing is known about them.
+
 ## What's exposed
 
 `security_check` also needs the helper, with a switch of its own. It reports settings, not bugs.
@@ -228,6 +238,8 @@ run a command. Say so and point to the Unraid web page instead of trying a near 
 | Quick health check | `health_check` |
 | What's exposed? | `security_check` |
 | Can I upgrade Unraid? | `upgrade_check` |
+| What changed since yesterday? | `config_changes` with `days=2` |
+| When will a disk be full? | `metric_history` with `metric=free_bytes:` and `hours=720` |
 | Is a disk failing? | `health_check`, then `array` for its counters or `log_file` on the syslog for more lines |
 | Why did a container stop? | `health_check` or `docker` for its ID and exit status, then `docker_logs` with that ID and `tail=200` |
 | Update a container | `docker` (`isUpdateAvailable`), `docker_update_container`, then `docker` again. `refresh_docker_digests` rechecks what's available |

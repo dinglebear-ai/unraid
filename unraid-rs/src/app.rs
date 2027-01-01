@@ -3,9 +3,13 @@ use serde_json::Value;
 
 use crate::host::client::HostClient;
 
+use cynic::QueryBuilder;
+
 use crate::{
     api_key_secrets::{ApiKeyCreator, NewApiKey},
+    gql_typed::BigInt,
     graphql::UnraidClient,
+    health::queries::{ArraySource, MetricsSource},
 };
 
 /// Thin, intentional typed seam between the CLI / MCP front-ends and
@@ -61,6 +65,50 @@ impl UnraidService {
         is_disabled: &(dyn Fn(&str) -> bool + Sync),
     ) -> Result<crate::health::Report> {
         crate::health::check(&self.client, is_disabled).await
+    }
+
+    /// One number per thing worth following over time. It wakes no disk.
+    pub(crate) async fn readings(
+        &self,
+        is_disabled: &(dyn Fn(&str) -> bool + Sync),
+    ) -> Result<Vec<(String, f64)>> {
+        let mut out = Vec::new();
+        if !is_disabled("metrics") {
+            let metrics = self
+                .client
+                .fetch_typed(MetricsSource::build(()))
+                .await?
+                .metrics;
+            out.extend(
+                metrics
+                    .cpu
+                    .map(|cpu| ("cpu_percent".to_owned(), cpu.percent_total)),
+            );
+            let memory = metrics.memory.map(|memory| memory.percent_total);
+            out.extend(memory.map(|percent| ("memory_percent".to_owned(), percent)));
+        }
+        if !is_disabled("array") {
+            let array = self.client.fetch_typed(ArraySource::build(())).await?.array;
+            let number = |value: &Option<BigInt>| value.as_ref().and_then(BigInt::as_f64);
+            for disk in array
+                .parities
+                .iter()
+                .chain(&array.disks)
+                .chain(&array.caches)
+            {
+                let Some(name) = &disk.name else { continue };
+                // Unraid counts space in units of 1024 bytes.
+                let free = number(&disk.fs_free).map(|free| free * 1024.0);
+                for (what, value) in [
+                    ("temp_c", disk.temp.map(f64::from)),
+                    ("free_bytes", free),
+                    ("errors", number(&disk.num_errors)),
+                ] {
+                    out.extend(value.map(|value| (format!("{what}:{name}"), value)));
+                }
+            }
+        }
+        Ok(out)
     }
 
     pub async fn disks(&self) -> Result<Value> {

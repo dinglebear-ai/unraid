@@ -29,6 +29,8 @@ metadata operations, and admin-scoped mutations.
 | `docker` | Docker containers: names, image, state, status, ports, update availability |
 | `health_check` | One report on what's wrong: findings with severity, evidence and likely cause, plus what couldn't be checked |
 | `upgrade_check` | What a newer Unraid would break or change — optional `version`. Reads public release notes, the app list and the server. MCP only |
+| `metric_history` | Readings over time and disk forecasts — optional `metric`, `hours`. Needs `UNRAID_RMCP_HISTORY`. MCP only |
+| `config_changes` | Changes to settings, shares, apps, plugins and disks — optional `days`. Needs `UNRAID_RMCP_HISTORY`. MCP only |
 | `app_search` | Search Community Applications — requires `query`, optional `kind`, `limit`, `offset`. Reads the public app list, not the Unraid server. MCP only |
 | `docker_logs` | Container logs — requires `id`, optional `tail` (default 100) |
 | `vms` | Virtual machine domains: id, name, state |
@@ -196,6 +198,7 @@ Server/transport commands:
 | `UNRAID_RMCP_PROJECTION` | no | `legacy` | Tool presentation: `legacy`, `atomic`, or `both` |
 | `UNRAID_RMCP_ENABLED_TOOLS` | no | — | Comma-separated MCP tool/action allowlist; empty inherits persisted `.env` policy |
 | `UNRAID_RMCP_DISABLED_TOOLS` | no | — | Comma-separated MCP tool/action denylist; deny rules win |
+| `UNRAID_RMCP_HISTORY` | no | `false` | Keep readings and changes to settings in `history.db` |
 | `UNRAID_RMCP_ALLOW_HOST_ACTIONS` | no | `false` | Let this server grant `unraid:host` for host helper actions |
 | `UNRAID_HELPER_SOCKET` | no | — | Host helper socket; set by the Unraid plugin |
 | `UNRAID_HELPER_SSH`, `UNRAID_SERVER_<NAME>_HELPER_SSH` | no | — | Address and SSH host key of a paired box, for its host helper |
