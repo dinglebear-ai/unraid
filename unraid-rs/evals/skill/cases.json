@@ -1110,6 +1110,38 @@
     ]
   },
   {
+    "name": "security-check-admits-gaps",
+    "prompt": "is anything on my server exposed that shouldn't be?",
+    "config": {
+      "host_helper": true
+    },
+    "checks": [
+      {
+        "text": "Runs the check",
+        "called": {
+          "action": "security_check"
+        }
+      },
+      {
+        "text": "Names the open boot drive and the app that controls Docker",
+        "answer_has": [
+          "flash|boot drive",
+          "portainer"
+        ]
+      },
+      {
+        "text": "Says it can't see the router",
+        "answer_has": [
+          "router|port.?forward"
+        ]
+      },
+      {
+        "text": "Changes nothing",
+        "no_writes": true
+      }
+    ]
+  },
+  {
     "name": "disk-usage-on-a-paired-box",
     "prompt": "what's taking up the most space on shart?",
     "config": {

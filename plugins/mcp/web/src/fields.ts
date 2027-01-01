@@ -175,6 +175,12 @@ export const SECTIONS: Section[] = [
         kind: "toggle",
       },
       {
+        key: "HOST_HELPER_SECURITY_CHECK",
+        label: "Security check",
+        help: "Lets the helper report what is exposed: shares open to guests, a missing root password, remote access, and apps that are privileged, control Docker or listen on your network. It only reads, and never returns a password or its hash.",
+        kind: "toggle",
+      },
+      {
         key: "UNRAID_RMCP_ALLOW_HOST_ACTIONS",
         label: "Let MCP clients use it",
         help: "Adds the unraid:host scope to the bearer token above and lets OAuth clients ask for it. Off, no client can reach the helper. It has no effect while HTTP auth is disabled or the server is bound to loopback.",

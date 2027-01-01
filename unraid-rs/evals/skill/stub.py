@@ -51,6 +51,23 @@ ACCESS = {"access_type": ["DYNAMIC", "ALWAYS", "DISABLED"], "forward_type": ["UP
 
 HELPER_OFF = ("Host actions are off for this server. The owner of the Unraid box can turn them on in "
               "Settings > Unraid MCP, under Host helper.")
+SECURITY = {
+    "findings": [
+        {"severity": "critical", "subject": "flash", "problem": "Anyone on your network can read the boot drive, which holds this "
+         "server's settings and password hashes.", "evidence": [{"source": "sec.ini", "detail": "SMB export is on, security=secure"}],
+         "next_step": "Set Export to No under Main > Flash unless you need it."},
+        {"severity": "warning", "subject": "portainer", "problem": "This app can control Docker, and through it the whole server.",
+         "evidence": [{"source": "docker", "detail": "it was given /var/run/docker.sock"}],
+         "next_step": "Keep it only if the app needs it. A socket proxy can limit what it may do."}],
+    "findings_left_out": 0,
+    "apps_on_the_network": [{"name": "portainer", "running": True, "ports": ["9443/tcp"], "host_network": False, "own_address": False}],
+    "apps_left_out": 0,
+    "checked": ["Telnet and UPnP", "shares on the network over SMB", "the root password", "what each app can reach"],
+    "not_checked": [
+        {"what": "whether your router lets the internet in", "reason": "this box can't see its router's port forwards"},
+        {"what": "known bugs in apps and plugins", "reason": "this looks at settings, not at what is inside an app's image"}],
+    "note": "No findings doesn't mean safe: read not_checked.",
+}
 NO_HELPER_THERE = ("This is about another Unraid box than the one the host helper runs on. It only works for the box it is on. "
                    "Another box needs the plugin too, and has to be paired with this server.")
 
@@ -412,8 +429,10 @@ class Stub:
         unknown = set(args) - set(self.contract.parameters[action])
         if unknown:
             raise InvalidParams(f"{action}: unknown field `{sorted(unknown)[0]}`")
-        if action != "disk_usage" and "scan" not in self.data:
+        if action in ("disk_usage_result", "disk_usage_cancel") and "scan" not in self.data:
             raise InvalidParams("There is no scan to show. Start one with disk_usage.")
+        if action == "security_check":
+            return SECURITY
         woken = self.data.get("scan", {})
         job = {"id": "scan-1798500000-1", "state": "running", "disks_total": 2}
         if action == "disk_usage":

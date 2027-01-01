@@ -29,9 +29,13 @@ pub mod ssh;
 #[cfg(target_os = "linux")]
 mod disk_usage;
 #[cfg(target_os = "linux")]
+mod docker;
+#[cfg(target_os = "linux")]
 pub mod helper;
 #[cfg(target_os = "linux")]
 pub mod relay;
+#[cfg(target_os = "linux")]
+mod security_check;
 #[cfg(target_os = "linux")]
 mod storage;
 #[cfg(target_os = "linux")]

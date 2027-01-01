@@ -67,7 +67,7 @@ pub(super) struct Storage {
     pub parity_running: bool,
 }
 
-fn read_ini(locations: &Locations, file: &str) -> Result<Vec<Section>, HostError> {
+pub(super) fn read_ini(locations: &Locations, file: &str) -> Result<Vec<Section>, HostError> {
     fs::read(locations.state.join(file))
         .map(|bytes| parse_ini(&String::from_utf8_lossy(&bytes)))
         .map_err(|error| {
@@ -78,7 +78,7 @@ fn read_ini(locations: &Locations, file: &str) -> Result<Vec<Section>, HostError
         })
 }
 
-fn find<'a>(sections: &'a [Section], key: &str) -> Option<&'a str> {
+pub(super) fn find<'a>(sections: &'a [Section], key: &str) -> Option<&'a str> {
     sections.iter().find_map(|section| section.get(key))
 }
 
@@ -311,13 +311,13 @@ fn unescape(field: &[u8]) -> Vec<u8> {
 // ── ini files ─────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Default)]
-struct Section {
-    name: String,
+pub(super) struct Section {
+    pub name: String,
     values: Vec<(String, String)>,
 }
 
 impl Section {
-    fn get(&self, key: &str) -> Option<&str> {
+    pub fn get(&self, key: &str) -> Option<&str> {
         self.values
             .iter()
             .rev()

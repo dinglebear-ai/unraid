@@ -44,6 +44,11 @@ const HOST_ACTIONS: &[HostAction] = &[
         operation: "disk_usage_cancel",
         is_on: |features| features.disk_usage,
     },
+    HostAction {
+        name: "security_check",
+        operation: "security_check",
+        is_on: |features| features.security_check,
+    },
 ];
 
 /// Host actions that change something, if only what a scan is doing.

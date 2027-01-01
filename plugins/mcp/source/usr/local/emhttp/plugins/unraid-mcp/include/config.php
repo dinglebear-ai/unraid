@@ -91,6 +91,7 @@ const ALLOWED_KEYS = [
 const SWITCHES = [
     'HOST_HELPER' => 'HELPER',
     'HOST_HELPER_DISK_USAGE' => 'DISK_USAGE',
+    'HOST_HELPER_SECURITY_CHECK' => 'SECURITY_CHECK',
 ];
 
 /** Old Python-server keys accepted while installed configurations migrate. */

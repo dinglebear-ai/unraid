@@ -25,7 +25,7 @@ const SYSLOG: &str = "/var/log/syslog";
 const MAX_DETAIL: usize = 240;
 const MAX_EVIDENCE: usize = 8;
 /// Keeps the report under the MCP response limit, which cuts text mid-JSON.
-const MAX_REPORT_BYTES: usize = 30_000;
+pub(crate) const MAX_REPORT_BYTES: usize = 30_000;
 
 /// Most serious first, so findings sort by it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -38,7 +38,7 @@ pub enum Severity {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Evidence {
-    /// The action that returns the same data.
+    /// The action, or for the host helper the file, that has the same data.
     pub source: &'static str,
     pub detail: String,
 }
@@ -60,7 +60,7 @@ pub struct Finding {
 }
 
 impl Finding {
-    fn new(severity: Severity, subject: &str, problem: &str) -> Self {
+    pub(crate) fn new(severity: Severity, subject: &str, problem: &str) -> Self {
         Self {
             severity,
             subject: subject.to_string(),
@@ -72,22 +72,22 @@ impl Finding {
         }
     }
 
-    fn id(mut self, id: &str) -> Self {
+    pub(crate) fn id(mut self, id: &str) -> Self {
         self.id = Some(id.to_string());
         self
     }
 
-    fn cause(mut self, cause: &str) -> Self {
+    pub(crate) fn cause(mut self, cause: &str) -> Self {
         self.likely_cause = Some(cause.to_string());
         self
     }
 
-    fn evidence(mut self, evidence: Evidence) -> Self {
+    pub(crate) fn evidence(mut self, evidence: Evidence) -> Self {
         self.evidence.push(evidence);
         self
     }
 
-    fn next(mut self, step: &str) -> Self {
+    pub(crate) fn next(mut self, step: &str) -> Self {
         self.next_step = Some(step.to_string());
         self
     }
@@ -450,7 +450,7 @@ fn note_missing_values(readings: &Readings, seen: &mut Coverage) {
 }
 
 /// One line, without control characters, at most [`MAX_DETAIL`] characters.
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     let flat: String = text
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -463,7 +463,7 @@ fn clean(text: &str) -> String {
 }
 
 /// Drop the least serious findings until the report fits. Returns how many went.
-fn trim_to_size(findings: &mut Vec<Finding>) -> usize {
+pub(crate) fn trim_to_size(findings: &mut Vec<Finding>) -> usize {
     let before = findings.len();
     let mut used = 0;
     let fits = findings

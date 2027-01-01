@@ -195,6 +195,16 @@ for another way: without it there are only totals per disk.
   `runraid --server <name> host add` on the machine this server runs on. Tell them that. Don't try it
   yourself, and don't answer with another box's figures.
 
+## What's exposed
+
+`security_check` also needs the helper, with a switch of its own. It reports settings, not bugs.
+
+- **No findings isn't "secure".** Say what `not_checked` lists, above all that it can't see the
+  router's port forwards or known bugs inside apps.
+- **"On the network" means the user's own network,** not the internet, unless a finding says so.
+- **Some findings are choices.** A public media share or a privileged app may be what the user
+  wants, so explain the risk and let them decide. Change nothing because of a finding.
+
 There is no action to run the mover or a SMART self-test, create or edit containers,
 VMs or shares, take snapshots, delete one notification, read files other than logs, or
 run a command. Say so and point to the Unraid web page instead of trying a near match:
@@ -205,6 +215,7 @@ run a command. Say so and point to the Unraid web page instead of trying a near 
 | Job | Calls |
 | --- | --- |
 | Quick health check | `health_check` |
+| What's exposed? | `security_check` |
 | Is a disk failing? | `health_check`, then `array` for its counters or `log_file` on the syslog for more lines |
 | Why did a container stop? | `health_check` or `docker` for its ID and exit status, then `docker_logs` with that ID and `tail=200` |
 | Update a container | `docker` (`isUpdateAvailable`), `docker_update_container`, then `docker` again. `refresh_docker_digests` rechecks what's available |

@@ -31,7 +31,7 @@ use unraid_rmcp::{
         },
         ssh,
     },
-    mcp::{AppState, router},
+    mcp::{AppState, host_action_names, router},
     servers::UnraidServers,
     testing,
 };
@@ -43,11 +43,11 @@ const HERE: &str = "4242-HERE";
 type Seen = Arc<Mutex<Vec<(String, HostRequest)>>>;
 
 /// A helper that answers everything. Greetings aren't recorded.
-fn stand_in(socket: &Path, disk_usage: bool) -> Seen {
-    stand_in_on(HERE, socket, disk_usage)
+fn stand_in(socket: &Path, on: bool) -> Seen {
+    stand_in_on(HERE, socket, on)
 }
 
-fn stand_in_on(here: &'static str, socket: &Path, disk_usage: bool) -> Seen {
+fn stand_in_on(here: &'static str, socket: &Path, on: bool) -> Seen {
     let listener = UnixListener::bind(socket).unwrap();
     let seen = Seen::default();
     let record = Arc::clone(&seen);
@@ -57,7 +57,7 @@ fn stand_in_on(here: &'static str, socket: &Path, disk_usage: bool) -> Seen {
                 read_message(&mut stream, MAX_REQUEST_BYTES).await.unwrap();
             let reply = if envelope.request == (HostRequest::Hello {}) {
                 Reply::Ok(
-                    json!({"helper_version": "9.9.9", "features": {"disk_usage": disk_usage}}),
+                    json!({"helper_version": "9.9.9", "features": {"disk_usage": on, "security_check": on}}),
                 )
             } else if envelope.boxes.iter().any(|guid| guid == here) {
                 record
@@ -183,8 +183,6 @@ fn is_forbidden(reply: &Value) -> bool {
         .is_some_and(|message| message.contains("requires scope: unraid:host"))
 }
 
-const ACTIONS: [&str; 3] = ["disk_usage", "disk_usage_result", "disk_usage_cancel"];
-
 #[tokio::test]
 async fn the_bearer_token_gains_nothing_until_the_owner_allows_it() {
     let dir = TempDir::new().unwrap();
@@ -194,13 +192,13 @@ async fn the_bearer_token_gains_nothing_until_the_owner_allows_it() {
 
     let state = connect(testing::bearer_state("t"), &socket, false, &config);
     assert!(!listed(&state, Some("t")).await);
-    for action in ACTIONS {
+    for action in host_action_names() {
         let reply = call(&state, json!({ "action": action }), Some("t")).await;
         assert!(is_forbidden(&reply), "{action}: {reply}");
     }
     let status = helper_status(&state, Some("t")).await;
     assert_eq!(status["state"], "not_allowed");
-    assert_eq!(status["unavailable_actions"], json!(ACTIONS));
+    assert_eq!(status["unavailable_actions"], json!(host_action_names()));
     assert!(seen.lock().unwrap().is_empty());
 
     let state = connect(testing::bearer_state("t"), &socket, true, &config);
@@ -248,7 +246,7 @@ async fn only_the_host_scope_opens_the_helper_to_oauth_clients() {
         "host",
     ] {
         let token = oauth_token(&auth, scope);
-        for action in ACTIONS {
+        for action in host_action_names() {
             let reply = call(&allowed, json!({ "action": action }), Some(&token)).await;
             assert!(is_forbidden(&reply), "{scope:?} {action}: {reply}");
         }
@@ -285,7 +283,7 @@ async fn a_server_without_sign_in_never_reaches_the_helper() {
     let seen = stand_in(&socket, true);
     let state = connect(testing::loopback_state(), &socket, true, &config);
     assert!(!listed(&state, None).await);
-    for action in ACTIONS {
+    for action in host_action_names() {
         let reply = call(&state, json!({ "action": action }), None).await;
         let text = reply["result"]["content"][0]["text"].as_str().unwrap();
         assert!(text.contains("signed-in caller"), "{reply}");
@@ -315,7 +313,7 @@ async fn a_missing_or_switched_off_helper_hides_its_actions_and_nothing_else() {
         let state = connect(testing::bearer_state("t"), &socket, true, &config);
         let status = helper_status(&state, Some("t")).await;
         assert_eq!(status["state"], expected);
-        assert_eq!(status["unavailable_actions"], json!(ACTIONS));
+        assert_eq!(status["unavailable_actions"], json!(host_action_names()));
         let explanation = status["explanation"].as_str().unwrap();
         assert!(
             explanation.contains("Settings > Unraid MCP"),
@@ -367,7 +365,7 @@ async fn a_call_for_another_box_is_refused_whichever_server_it_names() {
         };
         config.servers.insert("two".into(), api(second, None));
         let state = connect(testing::bearer_state("t"), &socket, true, &config);
-        for action in ACTIONS {
+        for action in host_action_names() {
             for (server, is_here) in [
                 (json!("one"), first_is_here),
                 (json!("two"), !first_is_here),
@@ -389,7 +387,9 @@ async fn a_call_for_another_box_is_refused_whichever_server_it_names() {
             }
         }
     }
-    assert_eq!(seen.lock().unwrap().len(), 2 * 3 + 2);
+    // Each action gets through three times, and the one that needs a name twice.
+    let expected = 3 * host_action_names().len() - 1;
+    assert_eq!(seen.lock().unwrap().len(), expected);
 }
 
 #[tokio::test]

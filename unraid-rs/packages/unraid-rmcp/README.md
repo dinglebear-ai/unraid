@@ -514,8 +514,8 @@ It is off until you switch it on in **Settings > Unraid MCP**, under **Host
 helper**. Three switches have to be on:
 
 1. **Run the host helper** starts the process.
-2. **Disk usage** allows that group of actions. The MCP server can't change this
-   or the first switch.
+2. **Disk usage** and **Security check** each allow one group of actions. The MCP server
+   can't change these or the first switch.
 3. **Let MCP clients use it** lets this server grant the `unraid:host` scope.
 
 Host actions also need sign-in, so they are unavailable over stdio, with HTTP auth
@@ -580,6 +580,19 @@ server can stay off, and SSH switched on.
   leave them.
 - Snapshots and copies that share blocks aren't told apart, so a disk's own used figure
   can differ. The result shows both.
+
+### Security check
+
+`security_check` reports what the box's settings leave open. It takes no arguments and only
+reads.
+
+- Settings: shares and the boot drive that guests can open over SMB or NFS, a missing root
+  password, Telnet, UPnP, a web page without encryption, and Unraid Connect's remote access.
+- Apps: which ones are privileged or were given Docker's socket, and which listen on your
+  network.
+- It can't see your router's port forwards and doesn't look for known bugs inside apps.
+  `not_checked` says so, along with anything it couldn't read.
+- It asks Docker and reads Unraid's files, and never returns a password or its hash.
 
 ## Safety And Trust Model
 

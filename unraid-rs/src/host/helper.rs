@@ -30,6 +30,7 @@ use super::{
         ErrorCode, Hello, HostError, HostRequest, MAX_REQUEST_BYTES, PROTOCOL_VERSION, Reply,
         RequestEnvelope, read_message, write_message,
     },
+    security_check,
     storage::{Locations, ensure_this_box},
     switches,
 };
@@ -46,6 +47,7 @@ const MAX_LOGGED_CALLER: usize = 120;
 pub struct Helper {
     switches: PathBuf,
     locations: Locations,
+    security: security_check::Sources,
     scans: Scans,
 }
 
@@ -54,6 +56,7 @@ impl Default for Helper {
         Self {
             switches: switches::SWITCHES_FILE.into(),
             locations: Locations::default(),
+            security: security_check::Sources::default(),
             scans: Scans::default(),
         }
     }
@@ -111,13 +114,16 @@ impl Helper {
             HostRequest::DiskUsageStart { .. }
             | HostRequest::DiskUsageResult { .. }
             | HostRequest::DiskUsageCancel { .. } => features.disk_usage,
+            HostRequest::SecurityCheck {} => features.security_check,
         };
         let caller: String = envelope.caller.chars().take(MAX_LOGGED_CALLER).collect();
         let shown = serde_json::to_string(&Shown { request: &request }).unwrap_or_default();
         if !allowed {
             // The settings page restarts the helper, which ends a scan anyway.
             // This covers switches that were edited by hand.
-            self.scans.stop_all();
+            if !features.disk_usage {
+                self.scans.stop_all();
+            }
             tracing::warn!(?caller, request = %shown, "refused: switched off");
             return Err(HostError::new(
                 ErrorCode::Disabled,
@@ -164,6 +170,7 @@ impl Helper {
                 limit,
             }),
             HostRequest::DiskUsageCancel { id } => self.scans.cancel(id.as_deref()),
+            HostRequest::SecurityCheck {} => security_check::run(&self.locations, &self.security),
         }
     }
 }
@@ -320,6 +327,7 @@ mod tests {
                 state: dir.join("state"),
                 mountinfo: dir.join("mountinfo"),
             },
+            security: security_check::Sources::default(),
             scans: Scans::default(),
         })
     }

@@ -70,6 +70,8 @@ pub enum HostRequest {
         #[serde(default)]
         id: Option<String>,
     },
+    /// How this box and its apps are set up, and what that leaves open.
+    SecurityCheck {},
 }
 
 /// The reply to [`HostRequest::Hello`].
@@ -85,6 +87,8 @@ pub struct Hello {
 pub struct Features {
     #[serde(default)]
     pub disk_usage: bool,
+    #[serde(default)]
+    pub security_check: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
