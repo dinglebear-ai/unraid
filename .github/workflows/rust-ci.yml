@@ -92,7 +92,7 @@ jobs:
 
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f  # v2
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908  # v2
         with:
           tool: nextest
 
@@ -114,7 +114,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install taplo
-        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f  # v2
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908  # v2
         with:
           tool: taplo-cli
 
