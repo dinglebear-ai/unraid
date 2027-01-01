@@ -93,6 +93,7 @@ impl Docker {
                     id: listed.id,
                     name: found.name.trim_start_matches('/').to_owned(),
                     running: found.state.running,
+                    image: found.image,
                     image_name: found.config.image,
                     mounts: found.mounts,
                 })
@@ -116,6 +117,8 @@ pub(super) struct App {
     pub id: String,
     pub name: String,
     pub running: bool,
+    /// The ID of its image.
+    pub image: String,
     pub image_name: String,
     pub mounts: Vec<AppMount>,
 }
@@ -147,6 +150,8 @@ struct Listed {
 #[serde(rename_all = "PascalCase")]
 struct Inspected {
     name: String,
+    #[serde(default)]
+    image: String,
     state: InspectedState,
     config: InspectedConfig,
     #[serde(default)]

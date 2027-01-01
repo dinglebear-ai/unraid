@@ -287,6 +287,11 @@ impl Mounts {
         self.0.iter().rev().find(|mount| mount.point == path)
     }
 
+    /// Whether anything is mounted at `path` or below it.
+    pub fn any_below(&self, path: &Path) -> bool {
+        self.0.iter().any(|mount| mount.point.starts_with(path))
+    }
+
     /// Whether the mount at `path` is a ZFS dataset inside the pool or disk
     /// mounted at `root`. Unraid gives a share on ZFS its own dataset, and each
     /// one is a mount, so these belong to the disk. Any other mount below it,

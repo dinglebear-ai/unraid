@@ -45,6 +45,8 @@ rights() {
     switched_on SNAPSHOTS && rights="${rights},+sys_admin,+fowner"
     # Putting back files that belong to an app, with their owner and mode.
     switched_on BACKUPS && rights="${rights},+chown,+dac_override,+fowner,+fsetid"
+    # Moving and deleting folders that belong to an app.
+    switched_on CLEANUP && rights="${rights},+dac_override,+fowner"
     echo "${rights}"
 }
 

@@ -699,11 +699,27 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
         scope: Scope::Host,
     },
     ActionSpec {
-        name: "app_task",
+        name: "task_status",
         scope: Scope::Host,
     },
     ActionSpec {
-        name: "app_task_cancel",
+        name: "task_cancel",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "cleanup_find",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "cleanup_set_aside",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "cleanup_put_back",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "cleanup_delete",
         scope: Scope::Host,
     },
     ActionSpec {
@@ -914,6 +930,8 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 "wake_disk": { "type": "boolean", "description": "Go on if the disk is asleep, which wakes it (smart_report, smart_test)." },
                 "app": { "type": "string", "description": "A Docker app's name (app_backup)." },
                 "backup": { "type": "string", "description": "A backup's name from app_backups (app_backup_check, app_restore)." },
+                "folder": { "type": "string", "description": "The name of an unused folder from cleanup_find (cleanup_set_aside)." },
+                "set_aside": { "type": "string", "description": "The name that cleanup_find shows under set_aside (cleanup_put_back, cleanup_delete)." },
                 "snapshot": { "type": "string", "description": "A snapshot's name from snapshot_list (snapshot_delete)." },
                 "version": { "type": "string", "description": "Unraid release to compare with, or omit for the newest (upgrade_check)." }
     })

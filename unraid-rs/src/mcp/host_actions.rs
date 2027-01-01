@@ -115,14 +115,34 @@ const HOST_ACTIONS: &[HostAction] = &[
         is_on: |features| features.backups,
     },
     HostAction {
-        name: "app_task",
-        operation: "app_task",
-        is_on: |features| features.backups,
+        name: "task_status",
+        operation: "task_status",
+        is_on: |features| features.backups || features.cleanup,
     },
     HostAction {
-        name: "app_task_cancel",
-        operation: "app_task_cancel",
-        is_on: |features| features.backups,
+        name: "task_cancel",
+        operation: "task_cancel",
+        is_on: |features| features.backups || features.cleanup,
+    },
+    HostAction {
+        name: "cleanup_find",
+        operation: "cleanup_find",
+        is_on: |features| features.cleanup,
+    },
+    HostAction {
+        name: "cleanup_set_aside",
+        operation: "cleanup_set_aside",
+        is_on: |features| features.cleanup,
+    },
+    HostAction {
+        name: "cleanup_put_back",
+        operation: "cleanup_put_back",
+        is_on: |features| features.cleanup,
+    },
+    HostAction {
+        name: "cleanup_delete",
+        operation: "cleanup_delete",
+        is_on: |features| features.cleanup,
     },
 ];
 
@@ -138,7 +158,10 @@ pub(super) const HOST_ACTIONS_THAT_CHANGE: &[&str] = &[
     "app_backup",
     "app_backup_check",
     "app_restore",
-    "app_task_cancel",
+    "task_cancel",
+    "cleanup_set_aside",
+    "cleanup_put_back",
+    "cleanup_delete",
 ];
 
 pub(super) fn is_host_action(action: &str) -> bool {

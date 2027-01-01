@@ -57,7 +57,7 @@ fn stand_in_on(here: &'static str, socket: &Path, on: bool) -> Seen {
                 read_message(&mut stream, MAX_REQUEST_BYTES).await.unwrap();
             let reply = if envelope.request == (HostRequest::Hello {}) {
                 Reply::Ok(json!({"helper_version": "9.9.9", "features": {
-                    "disk_usage": on, "security_check": on, "mover": on, "smart": on, "snapshots": on, "backups": on,
+                    "disk_usage": on, "security_check": on, "mover": on, "smart": on, "snapshots": on, "cleanup": on, "backups": on,
                 }}))
             } else if envelope.boxes.iter().any(|guid| guid == here) {
                 record
@@ -185,6 +185,8 @@ fn example(action: &str) -> Value {
         "snapshot_delete" => &["disk", "share", "snapshot"],
         "app_backup" => &["app", "share"],
         "app_backup_check" | "app_restore" => &["backup"],
+        "cleanup_set_aside" => &["folder"],
+        "cleanup_put_back" | "cleanup_delete" => &["set_aside"],
         _ => &[],
     };
     let mut arguments = json!({ "action": action });
@@ -201,6 +203,8 @@ const ASK_FIRST: &[&str] = &[
     "snapshot_delete",
     "app_backup",
     "app_restore",
+    "cleanup_set_aside",
+    "cleanup_delete",
 ];
 /// The rest of those that change something.
 const CHANGE: &[&str] = &[
@@ -209,7 +213,8 @@ const CHANGE: &[&str] = &[
     "smart_test_stop",
     "snapshot_take",
     "app_backup_check",
-    "app_task_cancel",
+    "task_cancel",
+    "cleanup_put_back",
 ];
 
 fn is_forbidden(reply: &Value) -> bool {

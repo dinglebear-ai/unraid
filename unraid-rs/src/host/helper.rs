@@ -25,7 +25,7 @@ use tokio::{
 };
 
 use super::{
-    app_backup, config_files,
+    app_backup, cleanup, config_files,
     disk_usage::{Scans, Start, View},
     maintenance,
     protocol::{
@@ -55,6 +55,7 @@ pub struct Helper {
     upgrade: upgrade_facts::Sources,
     maintenance: maintenance::Sources,
     backups: app_backup::Sources,
+    cleanup: cleanup::Sources,
     tasks: Tasks,
     scans: Scans,
 }
@@ -68,6 +69,7 @@ impl Default for Helper {
             upgrade: upgrade_facts::Sources::default(),
             maintenance: maintenance::Sources::default(),
             backups: app_backup::Sources::default(),
+            cleanup: cleanup::Sources::default(),
             tasks: Tasks::default(),
             scans: Scans::default(),
         }
@@ -138,9 +140,14 @@ impl Helper {
             HostRequest::AppBackups { .. }
             | HostRequest::AppBackup { .. }
             | HostRequest::AppBackupCheck { .. }
-            | HostRequest::AppRestore { .. }
-            | HostRequest::AppTask { .. }
-            | HostRequest::AppTaskCancel { .. } => features.backups,
+            | HostRequest::AppRestore { .. } => features.backups,
+            HostRequest::TaskStatus {} | HostRequest::TaskCancel {} => {
+                features.backups || features.cleanup
+            }
+            HostRequest::CleanupFind { .. }
+            | HostRequest::CleanupSetAside { .. }
+            | HostRequest::CleanupPutBack { .. }
+            | HostRequest::CleanupDelete { .. } => features.cleanup,
             HostRequest::SnapshotList {}
             | HostRequest::SnapshotTake { .. }
             | HostRequest::SnapshotDelete { .. } => features.snapshots,
@@ -234,8 +241,16 @@ impl Helper {
             HostRequest::AppRestore { backup } => {
                 app_backup::restore(at, &self.backups, &self.tasks, &backup)
             }
-            HostRequest::AppTask {} => Ok(self.tasks.status()),
-            HostRequest::AppTaskCancel {} => Ok(self.tasks.cancel()),
+            HostRequest::TaskStatus {} => Ok(self.tasks.status()),
+            HostRequest::TaskCancel {} => Ok(self.tasks.cancel()),
+            HostRequest::CleanupFind {} => cleanup::start(at, &self.cleanup, &self.tasks),
+            HostRequest::CleanupSetAside { folder } => cleanup::aside(at, &self.cleanup, &folder),
+            HostRequest::CleanupPutBack { set_aside } => {
+                cleanup::put_back(at, &self.cleanup, &set_aside)
+            }
+            HostRequest::CleanupDelete { set_aside } => {
+                cleanup::delete(at, &self.cleanup, &self.tasks, &set_aside)
+            }
             HostRequest::UpgradeFacts {} => {
                 serde_json::to_value(upgrade_facts::read(&self.upgrade)?)
                     .map_err(|error| HostError::new(ErrorCode::Internal, error.to_string()))
@@ -403,6 +418,7 @@ mod tests {
             upgrade: upgrade_facts::Sources::default(),
             maintenance: maintenance::Sources::default(),
             backups: app_backup::Sources::default(),
+            cleanup: cleanup::Sources::default(),
             tasks: Tasks::default(),
             scans: Scans::default(),
         })

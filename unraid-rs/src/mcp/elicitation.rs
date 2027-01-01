@@ -44,6 +44,8 @@ pub(super) const DESTRUCTIVE_ACTIONS: &[&str] = &[
     "enable_dynamic_remote_access",
     "app_backup",
     "app_restore",
+    "cleanup_set_aside",
+    "cleanup_delete",
     "initiate_flash_backup",
     "mover_start",
     "mover_stop",
@@ -104,6 +106,12 @@ pub(super) fn destructive_action_description(action: &str, args: &Value) -> Opti
             "Replace an app's data with the data from a backup. The app is stopped for a moment, and its data of today is kept beside the restored folders.".to_string()
         }
         "app_backup" => return None,
+        "cleanup_set_aside" => {
+            "Move a folder out of the apps' data. Nothing is deleted, and it can be put back.".to_string()
+        }
+        "cleanup_delete" => {
+            "Delete a folder that was set aside. Its files are gone for good.".to_string()
+        }
         "mover_start" => {
             "Start the mover. It moves files between pools and the array as the shares are set up, which can take hours and slow down apps."
                 .to_string()

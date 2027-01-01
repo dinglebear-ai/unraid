@@ -89,9 +89,21 @@ pub enum HostRequest {
     AppRestore {
         backup: String,
     },
-    /// How the last backup, check or restore is doing.
-    AppTask {},
-    AppTaskCancel {},
+    /// How the last long piece of work is doing.
+    TaskStatus {},
+    TaskCancel {},
+    /// Look for folders, images and volumes that removed apps left behind.
+    CleanupFind {},
+    /// Move an unused folder out of appdata, by its name there.
+    CleanupSetAside {
+        folder: String,
+    },
+    CleanupPutBack {
+        set_aside: String,
+    },
+    CleanupDelete {
+        set_aside: String,
+    },
     UpgradeFacts {},
     /// Settings on the boot drive, for the change log.
     ConfigFiles {},
@@ -154,6 +166,8 @@ pub struct Features {
     pub smart: bool,
     #[serde(default)]
     pub snapshots: bool,
+    #[serde(default)]
+    pub cleanup: bool,
     #[serde(default)]
     pub backups: bool,
 }

@@ -29,6 +29,8 @@ pub mod ssh;
 #[cfg(target_os = "linux")]
 mod app_backup;
 #[cfg(target_os = "linux")]
+mod cleanup;
+#[cfg(target_os = "linux")]
 mod config_files;
 #[cfg(target_os = "linux")]
 mod disk_usage;
