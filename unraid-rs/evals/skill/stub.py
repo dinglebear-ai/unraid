@@ -501,7 +501,7 @@ class Stub:
         paired = self.config.get("host_helper")
         if isinstance(paired, list) and self.server not in paired:
             raise ValueError(NO_HELPER_THERE)
-        unknown = set(args) - set(self.contract.parameters[action])
+        unknown = set(args) - set(self.contract.parameters.get(action, []))
         if unknown:
             raise InvalidParams(f"{action}: unknown field `{sorted(unknown)[0]}`")
         if action in ("disk_usage_result", "disk_usage_cancel") and "scan" not in self.data:
@@ -518,6 +518,8 @@ class Stub:
         if action == "task_status":
             what, result = DONE.get(self.data.get("task"), (None, None))
             return {"id": "task-1", "what": what, "state": "done", "result": result} if what else {"state": "none"}
+        if action == "script_run" and args["script_name"] == "wipe-cache":
+            raise ValueError("wipe-cache: not allowed. Only the owner can allow it, in Settings > Unraid MCP.")
         if action in HOST:
             return HOST[action]
         if not action.startswith("disk_usage"):

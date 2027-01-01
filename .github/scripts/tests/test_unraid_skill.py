@@ -80,6 +80,12 @@ class EvalTests(unittest.TestCase):
         failed, text = self.answer({"faults": {"array": {"then_containers": []}}}, "array")
         self.assertTrue(failed and "\nUNRAID_API_TIMEOUT_SECS" in text, text)
 
+    def test_stub_answers_helper_actions(self):
+        for action in ("security_check", "cleanup_find", "task_status", *stub.HOST):
+            values = dict.fromkeys(SPEC.required.get(action, []), "x")
+            failed, text = self.answer({"host_helper": True}, action, **values)
+            self.assertFalse(failed, text)
+
     def test_stub_local_actions_survive_a_server_that_is_down(self):
         with tempfile.TemporaryDirectory() as folder:
             config = {"servers": {"tower": [], "backup": []}, "unreachable": ["backup"]}
