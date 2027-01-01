@@ -96,6 +96,8 @@ impl Docker {
                     image: found.image,
                     image_name: found.config.image,
                     mounts: found.mounts,
+                    network_mode: found.host_config.network_mode,
+                    removed_when_stopped: found.host_config.auto_remove,
                 })
             })
             .collect()
@@ -121,6 +123,10 @@ pub(super) struct App {
     pub image: String,
     pub image_name: String,
     pub mounts: Vec<AppMount>,
+    /// Such as `bridge`, or `container:` and another app.
+    pub network_mode: String,
+    /// It was made with `--rm`, so Docker deletes it once it stops.
+    pub removed_when_stopped: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -155,6 +161,8 @@ struct Inspected {
     state: InspectedState,
     config: InspectedConfig,
     #[serde(default)]
+    host_config: InspectedHostConfig,
+    #[serde(default)]
     mounts: Vec<AppMount>,
 }
 
@@ -162,6 +170,13 @@ struct Inspected {
 #[serde(rename_all = "PascalCase")]
 struct InspectedState {
     running: bool,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "PascalCase", default)]
+struct InspectedHostConfig {
+    network_mode: String,
+    auto_remove: bool,
 }
 
 #[derive(Deserialize)]

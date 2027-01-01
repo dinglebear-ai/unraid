@@ -176,10 +176,11 @@ impl AppCatalog {
         }
     }
 
-    /// What the feed says about every plugin, blacklisted ones included.
-    pub async fn plugin_notes(&self) -> Result<Vec<PluginNote>, FeedError> {
-        let (feed, _) = self.current().await?;
-        Ok(feed
+    /// What the feed says about every plugin, blacklisted ones included, and whether
+    /// that is an old copy because a new one couldn't be had.
+    pub async fn plugin_notes(&self) -> Result<(Vec<PluginNote>, bool), FeedError> {
+        let (feed, refresh_failed) = self.current().await?;
+        let notes = feed
             .apps
             .iter()
             .filter(|app| app.kind == Kind::Plugin)
@@ -194,7 +195,8 @@ impl AppCatalog {
                     max_version: app.max_version.clone(),
                 })
             })
-            .collect())
+            .collect();
+        Ok((notes, refresh_failed))
     }
 
     pub async fn search(&self, query: Query<'_>) -> Result<Results, FeedError> {

@@ -674,3 +674,22 @@ async fn a_box_that_goes_quiet_does_not_keep_a_connection() {
     let answer = asked.await.unwrap().explain();
     assert!(answer.contains("in time"), "{answer}");
 }
+
+#[tokio::test]
+async fn a_helper_that_is_busy_for_long_still_gets_to_answer_over_ssh() {
+    let dir = TempDir::new().unwrap();
+    let (key_file, socket) = (dir.path().join("key"), dir.path().join("helper.sock"));
+    let listener = UnixListener::bind(&socket).unwrap();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let _: RequestEnvelope = read_message(&mut stream, MAX_REQUEST_BYTES).await.unwrap();
+        // Longer than a connection without any sign of life is kept.
+        tokio::time::sleep(std::time::Duration::from_secs(35)).await;
+        let reply = Reply::Ok(json!({"answered": true}));
+        write_message(&mut stream, &reply).await.unwrap();
+    });
+    let target = ssh_box(ssh::public_key(&key_file).unwrap(), socket).await;
+    let client = HostClient::over_ssh(target.parse().unwrap(), key_file, true).for_caller("a");
+    let answer = client.request(HostRequest::SnapshotList {}, vec![HERE.into()]);
+    assert_eq!(answer.await.unwrap(), json!({"answered": true}));
+}

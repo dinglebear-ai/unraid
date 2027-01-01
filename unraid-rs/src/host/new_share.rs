@@ -2,7 +2,7 @@
 
 use std::{
     fs,
-    os::unix::fs::{MetadataExt, PermissionsExt, chown},
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown},
     path::Path,
 };
 
@@ -122,9 +122,21 @@ fn create_as(
         )
     };
     fs::create_dir(&folder).map_err(failed)?;
-    let finished = fs::set_permissions(&folder, fs::Permissions::from_mode(0o777))
-        .and_then(|()| chown(&folder, Some(owner.0), Some(owner.1)))
-        .and_then(|()| fs::symlink_metadata(&folder));
+    // Through the open folder, so that nothing put in its place gets these rights.
+    let finish = || {
+        let opened = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(
+                (rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::NOFOLLOW)
+                    .bits()
+                    .cast_signed(),
+            )
+            .open(&folder)?;
+        opened.set_permissions(fs::Permissions::from_mode(0o777))?;
+        fchown(&opened, Some(owner.0), Some(owner.1))?;
+        opened.metadata()
+    };
+    let finished = finish();
     match finished {
         Ok(found) if found.is_dir() && found.uid() == owner.0 => Ok(json!({
             "created": name,

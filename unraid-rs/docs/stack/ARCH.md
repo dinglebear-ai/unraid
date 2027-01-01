@@ -72,7 +72,9 @@ what the GraphQL API can't, over a Unix socket that only the MCP server's own us
 may use. `src/host/protocol.rs` defines every request. The helper reads the owner's
 switches from a root-only file for each one, and keeps only the capabilities its
 features need. `src/host/client.rs` refuses to send anything until it is bound to a
-caller who signed in with `unraid:host`.
+caller who signed in with `unraid:host`. The one exception is the hourly change log, which
+acts for no person: it binds itself, only asks for the fingerprints of settings files behind a
+switch of its own, and `config_changes` shows those only to callers with `unraid:host`.
 
 Every request also says which box it is for, by the flash and license GUIDs that the
 chosen server's API reports. The helper refuses one that doesn't match its own, so
@@ -93,7 +95,8 @@ not every behavior of a deployed API. Preserve nullability/BigInt defenses
 and version compatibility where real servers differ from captured schemas.
 
 MCP list pagination/filtering and response-size bounds are not automatically
-CLI features. `status` is MCP-only; setup/doctor are CLI-only. Keep examples
+CLI features. `status`, `app_search`, `upgrade_check`, the history actions and the
+host helper actions are MCP-only; setup, doctor and `host add` are CLI-only. Keep examples
 explicit about the surface rather than promising perfect CLI/MCP parity.
 
 ## Discovery and errors

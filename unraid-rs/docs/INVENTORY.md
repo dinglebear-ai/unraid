@@ -96,6 +96,24 @@ before interpreting these counters as activity or throughput.
 | `status` | Server observability: version, PID, uptime, request counters (requires `unraid:read`; MCP-only) |
 | `help` | Markdown reference for actions enabled by server policy (no auth scope required) |
 
+### Host helper actions
+
+These need the plugin's host helper, its switch for the feature, and the `unraid:host` scope.
+All are MCP only. The [README](../README.md#host-helper) has their arguments.
+
+| Group | Actions |
+|-------|---------|
+| Disk usage | `disk_usage`, `disk_usage_result`, `disk_usage_cancel` |
+| Security check | `security_check` |
+| Mover | `mover_status`, `mover_start`, `mover_stop` |
+| SMART | `smart_report`, `smart_test`, `smart_test_stop` |
+| Snapshots | `snapshot_list`, `snapshot_take`, `snapshot_delete` |
+| Shares | `share_create` |
+| App backups | `app_backups`, `app_backup`, `app_backup_check`, `app_restore` |
+| Long jobs | `task_status`, `task_cancel` |
+| Cleaning up | `cleanup_find`, `cleanup_set_aside`, `cleanup_put_back`, `cleanup_delete` |
+| User scripts | `script_list`, `script_run`, `script_log` |
+
 ### Action parameters
 
 | Parameter | Type | Used by | Description |
@@ -157,7 +175,7 @@ All commands accept `--json` for machine-readable output.
 | `runraid connect` | `connect` | |
 | `runraid plugins` | `plugins` | |
 
-The `status` action is MCP-only and has no CLI command. The CLI additionally provides `setup` and `doctor` commands that have no MCP action.
+`status`, `app_search`, `upgrade_check`, `metric_history`, `config_changes` and the host helper actions are MCP-only. The CLI additionally provides `setup`, `doctor` and `host add` commands that have no MCP action.
 
 Server/transport commands:
 

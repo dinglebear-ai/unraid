@@ -3,7 +3,7 @@ use serde_json::Value;
 use super::{ToolError, classify_service_error};
 use crate::{
     health::NotChecked,
-    host::protocol::HostRequest,
+    host::protocol::{ErrorCode, HostRequest},
     mcp::{
         server_selection::ServerContext,
         tool_filter::{action_is_denied, action_is_enabled},
@@ -70,6 +70,12 @@ pub(super) async fn run(
             }
             Err(error) => skip(PLUGINS, failed(error).to_string()),
         }
+        if installed.plugins.as_ref().is_some_and(Vec::is_empty) {
+            skip(
+                PLUGINS,
+                "the Unraid API listed none, which it also does when it can't read them".to_owned(),
+            );
+        }
     }
     if let Some(reason) = off("array") {
         skip(DISKS, reason);
@@ -125,7 +131,13 @@ async fn facts(server: ServerContext<'_>) -> Result<BoxFacts, String> {
     let answer = helper
         .request(HostRequest::UpgradeFacts {}, boxes)
         .await
-        .map_err(|error| error.message)?;
+        .map_err(|error| match error.code {
+            // This request never varies, so a helper that refuses it doesn't know it.
+            ErrorCode::InvalidRequest => "the host helper is older than this server. Update the \
+                                          Unraid MCP plugin on that box"
+                .to_owned(),
+            _ => error.message,
+        })?;
     serde_json::from_value(answer)
         .map_err(|_| "the host helper's answer couldn't be read".to_owned())
 }

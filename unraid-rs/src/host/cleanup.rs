@@ -690,20 +690,47 @@ pub(super) fn put_back(
     let found = pick(locations, &storage, &appdata, id)?;
     let opened = found.root.open(locations, &storage)?;
     let aside = private(&opened, ASIDE)?;
-    // An app that started without its folder got an empty one from Docker.
-    let _ = fs::remove_dir(path_of(&opened).join(&found.original));
+    // An app that started without its folder got a new one. That can be on any disk,
+    // and /mnt/user would mix both.
+    let new_one = || {
+        fail(format!(
+            "There is a new folder {} with files in it, so nothing was changed.",
+            found.original
+        ))
+    };
+    let mut empty = Vec::new();
+    for root in roots(locations, &storage, &appdata) {
+        let parent = root.open(locations, &storage)?;
+        let there = path_of(&parent).join(&found.original);
+        match fs::symlink_metadata(&there) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Ok(kind)
+                if kind.is_dir()
+                    && fs::read_dir(&there).is_ok_and(|mut files| files.next().is_none()) =>
+            {
+                empty.push(parent);
+            }
+            _ => return Err(new_one()),
+        }
+    }
+    for parent in &empty {
+        fs::remove_dir(path_of(parent).join(&found.original))
+            .map_err(|error| fail(format!("Couldn't remove the empty new folder: {error}")))?;
+    }
     renameat_with(&aside, id, &opened, &found.original, RenameFlags::NOREPLACE).map_err(
-        |error| {
-            fail(match error {
-                rustix::io::Errno::EXIST => format!(
-                    "There is a new folder {} with files in it, so nothing was changed.",
-                    found.original
-                ),
-                error => format!("Couldn't move it: {error}"),
-            })
+        |error| match error {
+            rustix::io::Errno::EXIST => new_one(),
+            error => fail(format!("Couldn't move it: {error}")),
         },
     )?;
-    Ok(json!({"put_back": found.original, "on": found.root.root}))
+    Ok(json!({
+        "put_back": found.original,
+        "on": found.root.root,
+        "note": (!empty.is_empty()).then_some(
+            "An empty new folder was there and was removed. An app that is running now needs a \
+             restart to see its old files."
+        ),
+    }))
 }
 
 pub(super) fn delete(
@@ -796,6 +823,8 @@ mod tests {
                         writable: false,
                     })
                     .collect(),
+                network_mode: String::new(),
+                removed_when_stopped: false,
             }],
             volumes: Vec::new(),
             texts: texts
@@ -868,5 +897,58 @@ mod tests {
         let aside = Aside::parse("a~b~20270101T120000Z", &root).unwrap();
         assert_eq!(aside.original, "a~b");
         assert!(Aside::parse("deleted-1", &root).is_none());
+    }
+
+    #[test]
+    fn a_folder_goes_back_only_if_no_disk_has_a_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path();
+        let id = "plex~20270101T000000Z";
+        for folder in ["disk1/appdata", "cache/appdata/plex", "user", "config"] {
+            fs::create_dir_all(at.join(folder)).unwrap();
+        }
+        let write = |file: &str, text: &str| fs::write(at.join(file), text).unwrap();
+        write("var.ini", "version=\"7.4.1\"\nfsState=\"Started\"\n");
+        write(
+            "disks.ini",
+            "[\"disk1\"]\ntype=\"Data\"\n[\"cache\"]\ntype=\"Cache\"\n",
+        );
+        write("shares.ini", "[\"appdata\"]\nname=\"appdata\"\n");
+        write(
+            "config/docker.cfg",
+            &format!(
+                "DOCKER_APP_CONFIG_PATH=\"{}/user/appdata/\"\n",
+                at.display()
+            ),
+        );
+        let mount =
+            |name: &str| format!("1 1 0:1 / {} rw - xfs /dev/x rw\n", at.join(name).display());
+        write("mounts", &(mount("disk1") + &mount("cache")));
+        let locations = Locations {
+            mnt: at.into(),
+            state: at.into(),
+            mountinfo: at.join("mounts"),
+        };
+        let sources = Sources {
+            boot: at.join("config"),
+            ..Sources::default()
+        };
+        let disk = Place::parse(at, &at.join("disk1/appdata")).unwrap();
+        let storage = Storage::read(&locations).unwrap();
+        let aside = private(&disk.open(&locations, &storage).unwrap(), ASIDE).unwrap();
+        fs::create_dir(path_of(&aside).join(id)).unwrap();
+        fs::write(path_of(&aside).join(id).join("old"), "").unwrap();
+
+        // The app was installed again, and its new data is on another disk.
+        write("cache/appdata/plex/new", "");
+        let error = put_back(&locations, &sources, id).unwrap_err();
+        assert!(error.message.contains("new folder"), "{error}");
+        assert!(!at.join("disk1/appdata/plex").exists());
+
+        fs::remove_file(at.join("cache/appdata/plex/new")).unwrap();
+        let done = put_back(&locations, &sources, id).unwrap();
+        assert!(done["note"].as_str().unwrap().contains("restart"), "{done}");
+        assert!(at.join("disk1/appdata/plex/old").exists());
+        assert!(!at.join("cache/appdata/plex").exists());
     }
 }

@@ -50,7 +50,7 @@ Reads are free. For changes, what matters is whether the user already decided.
 - **They asked, but you found something they may not know** that changes the picture,
   such as a parity check that's already running: tell them before you act.
 
-The server asks for confirmation itself before 31 actions, marked **W!** in the reference.
+The server asks for confirmation itself before 42 actions, marked **W!** or **H!** in the reference.
 Call the action and let that prompt be the question: it names the container, VM or
 API key where it can, and lists every value that will be sent. Send only the parameters the
 action takes, because an unknown or mistyped one is refused before the user is asked, and so
@@ -245,7 +245,8 @@ Settings > Unraid MCP turns it on.
   call the job done before its `state` is `done`.
 - **A failed job can leave an app stopped.** If `error` says so, tell the user first.
 - **Backup:** use `dry_run=true` first and name what is under `not_part_of_it` and
-  `apps_that_may_open_the_backup`, because a backup can hold passwords. Ask which share to use. A backup nobody checked isn't known to be good, so offer `app_backup_check`. `passed` doesn't
+  `apps_that_may_open_the_backup`, because a backup can hold passwords. Say so too if `cant_be_restored_from_here` names a folder or
+  `apps_that_need_a_restart_after_it` names an app. Ask which share to use. A backup nobody checked isn't known to be good, so offer `app_backup_check`. `passed` doesn't
   cover what is in `not_checked`.
 - **Snapshots aren't backups,** because they are on the same disk.
 - **Cleanup:** only `unused_folders` can be set aside. Explain `why_not_offered` for the rest and
@@ -271,7 +272,7 @@ deletes the whole archive.
 | What's exposed? | `security_check` |
 | Back up an app | `app_backup(dry_run=true)`, then `app_backup`, `task_status`, and `app_backup_check` with the backup's name |
 | What can I clean up? | `cleanup_find`, then `task_status` |
-| Test a disk | `smart_test(disk=...)`, and after two minutes `smart_report` |
+| Test a disk | `smart_test(disk=...)`. If `test_running` is true, `smart_report` after two minutes. If not, the `answer` says why |
 | Can I upgrade Unraid? | `upgrade_check` |
 | What changed since yesterday? | `config_changes` with `days=2` |
 | When will a disk be full? | `metric_history` with `metric=free_bytes:` and `hours=720` |

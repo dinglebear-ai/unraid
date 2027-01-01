@@ -1169,10 +1169,20 @@ const NON_IDEMPOTENT_WRITE_ACTIONS: &[&str] = &[
     "initiate_flash_backup",
 ];
 
+/// Host actions that do their work again when they are asked again.
+const NON_IDEMPOTENT_HOST_ACTIONS: &[&str] = &[
+    "app_backup",
+    "app_restore",
+    "mover_start",
+    "script_run",
+    "smart_test",
+    "snapshot_take",
+];
+
 fn idempotent_hint(spec: &ActionSpec) -> bool {
     match spec.scope {
-        // Asking for a scan twice doesn't start a second one.
-        Scope::None | Scope::Read | Scope::Host => true,
+        Scope::None | Scope::Read => true,
+        Scope::Host => !NON_IDEMPOTENT_HOST_ACTIONS.contains(&spec.name),
         Scope::Write => {
             if IDEMPOTENT_WRITE_ACTIONS.contains(&spec.name) {
                 true
@@ -1442,6 +1452,20 @@ mod tests {
             .map(|spec| spec.name)
             .collect::<HashSet<_>>();
         assert_eq!(classified, writes, "every write action must be classified");
+    }
+
+    #[test]
+    fn host_actions_that_repeat_their_work_say_so() {
+        let hint = |name: &str| {
+            let spec = ACTIONS.iter().find(|spec| spec.name == name);
+            idempotent_hint(spec.expect(name))
+        };
+        for name in NON_IDEMPOTENT_HOST_ACTIONS {
+            assert!(!hint(name), "{name}");
+        }
+        for name in ["security_check", "mover_stop", "snapshot_delete"] {
+            assert!(hint(name), "{name}");
+        }
     }
 
     /// help must be present in the canonical list (it is reachable with no scope).

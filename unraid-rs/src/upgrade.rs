@@ -18,7 +18,11 @@ use version::Version;
 
 /// Releases whose notes are read, newest first.
 const MAX_NOTES: usize = 20;
+/// For all of them together.
+const NOTES_TIME: std::time::Duration = std::time::Duration::from_secs(45);
 const MAX_QUOTES: usize = 20;
+/// Per plugin, so that one with many can't push out the others.
+const MAX_QUOTES_PER_PLUGIN: usize = 2;
 /// Free space on the boot drive that the release's files need, roughly. The
 /// download is about 1.2 GB at the end of 2026.
 const FLASH_SPACE: u64 = 1_500_000_000;
@@ -178,13 +182,20 @@ pub async fn check(
             Obsolete::default()
         }
     };
-    let feed = feed.unwrap_or_else(|error| {
+    let (feed, problem) = match feed {
+        Ok((feed, false)) => (feed, None),
+        Ok((feed, true)) => (
+            feed,
+            Some("only an older copy of its list could be used".to_owned()),
+        ),
+        Err(error) => (Vec::new(), Some(error.to_string())),
+    };
+    if let Some(reason) = problem {
         report.not_checked.push(NotChecked {
             what: "what Community Applications says about the plugins".to_owned(),
-            reason: error.to_string(),
+            reason,
         });
-        Vec::new()
-    });
+    }
 
     let facts = installed.facts.unwrap_or_default();
     for name in installed.plugins.unwrap_or_default() {
@@ -247,8 +258,14 @@ pub async fn check(
         }
         let mut names = vec![name.as_str()];
         names.extend(listed.iter().map(|plugin| plugin.name.as_str()));
+        let mut quoted = 0;
         for (release, notes) in &notes {
             for line in notes.mentions(&names) {
+                quoted += 1;
+                if quoted > MAX_QUOTES_PER_PLUGIN {
+                    report.quotes_left_out += 1;
+                    continue;
+                }
                 report.likely.push(AboutPlugin {
                     plugin: name.clone(),
                     reason: format!("The notes of Unraid {} say: {line}", release.version),
@@ -286,8 +303,6 @@ pub async fn check(
         report.quotes_left_out += quotes.len().saturating_sub(MAX_QUOTES);
         quotes.truncate(MAX_QUOTES);
     }
-    report.quotes_left_out += report.likely.len().saturating_sub(MAX_QUOTES);
-    report.likely.truncate(MAX_QUOTES);
 
     report.before_you_upgrade = advice(&facts, &installed.disabled_disks);
     if !facts.plugins_unread.is_empty() {
@@ -310,9 +325,11 @@ async fn read_notes<'a>(
 ) -> Vec<(&'a Release, Notes)> {
     let mut missed: Vec<&str> = Vec::new();
     let mut read = Vec::new();
+    let deadline = tokio::time::Instant::now() + NOTES_TIME;
     for (index, release) in between.iter().enumerate() {
         let notes = if index < MAX_NOTES {
-            public.notes(release).await.ok()
+            let notes = tokio::time::timeout_at(deadline, public.notes(release)).await;
+            notes.ok().and_then(Result::ok)
         } else {
             None
         };
@@ -324,7 +341,8 @@ async fn read_notes<'a>(
     if !missed.is_empty() {
         not_checked.push(NotChecked {
             what: format!("the release notes of {}", missed.join(", ")),
-            reason: "they couldn't be downloaded, or there were too many to read".to_owned(),
+            reason: "they couldn't be downloaded in time, or there were too many to read"
+                .to_owned(),
         });
     }
     read

@@ -16,11 +16,13 @@ use super::{
 
 /// Marks the snapshots this helper took.
 const OURS: &str = "runraid-";
+const STAMP: &str = "%Y%m%d-%H%M%S";
+const STAMP_LENGTH: usize = 15;
 /// Where Btrfs snapshots go: on the same pool, and hidden, so it isn't a share.
 const FOLDER: &str = ".runraid-snapshots";
 const LIMIT: Duration = Duration::from_secs(15);
 const MAX_PER_SHARE: usize = 50;
-const MAX_LISTED: usize = 200;
+const MAX_LISTED: usize = 120;
 /// Snapshots hold on to deleted files, so a pool this full gets no more of them.
 const MAX_PERCENT_USED: u64 = 90;
 /// The number Btrfs gives the top folder of every subvolume.
@@ -48,11 +50,14 @@ struct Snapshot {
     taken_by_this_server: bool,
 }
 
-/// Every share on a disk or pool that can take snapshots.
-fn targets(locations: &Locations) -> Result<Vec<Target>, HostError> {
-    let storage = Storage::read(locations)?;
+/// Every share on a disk or pool that can take snapshots. Looking wakes a disk, so
+/// one that is asleep is left out unless it is the one in question.
+fn targets(locations: &Locations, storage: &Storage, wanted: Option<&str>) -> Vec<Target> {
     let mut out = Vec::new();
-    for disk in storage.disks.iter().filter(|disk| disk.mounted) {
+    for disk in &storage.disks {
+        if !disk.mounted || (disk.asleep && wanted != Some(disk.name.as_str())) {
+            continue;
+        }
         let root = locations.mnt.join(&disk.name);
         let Some(mount) = storage.mounts.at(&root) else {
             continue;
@@ -81,11 +86,18 @@ fn targets(locations: &Locations) -> Result<Vec<Target>, HostError> {
             });
         }
     }
-    Ok(out)
+    out
+}
+
+/// This server's own names, and no others that merely start the same.
+fn is_ours(snapshot: &str) -> bool {
+    snapshot.strip_prefix(OURS).is_some_and(|time| {
+        time.len() == STAMP_LENGTH && chrono::NaiveDateTime::parse_from_str(time, STAMP).is_ok()
+    })
 }
 
 fn target(locations: &Locations, disk: &str, share: &str) -> Result<Target, HostError> {
-    let targets = targets(locations)?;
+    let targets = targets(locations, &Storage::read(locations)?, Some(disk));
     let known: Vec<String> = targets
         .iter()
         .map(|target| format!("{} on {}", target.share, target.disk.name))
@@ -167,7 +179,7 @@ impl Target {
             .map(|(snapshot, bytes_only_here)| Snapshot {
                 disk: self.disk.name.clone(),
                 share: self.share.clone(),
-                taken_by_this_server: snapshot.starts_with(OURS),
+                taken_by_this_server: is_ours(&snapshot),
                 snapshot,
                 bytes_only_here,
             })
@@ -184,13 +196,18 @@ fn ensure(ok: bool, otherwise: &str) -> Result<(), HostError> {
 }
 
 pub(super) fn list(locations: &Locations) -> Result<Value, HostError> {
-    let targets = targets(locations)?;
+    let storage = Storage::read(locations)?;
+    let targets = targets(locations, &storage, None);
     let mut all = Vec::new();
     for target in &targets {
         all.extend(target.snapshots(locations)?);
     }
     let left_out = all.len().saturating_sub(MAX_LISTED);
+    // Only this server's own can be deleted from here, so those are kept.
+    all.sort_by_key(|snapshot: &Snapshot| snapshot.taken_by_this_server);
     all.drain(..left_out);
+    let asleep = storage.disks.iter().filter(|disk| disk.asleep);
+    let asleep: Vec<&str> = asleep.map(|disk| disk.name.as_str()).collect();
     let can_have: Vec<Value> = targets
         .iter()
         .map(|target| json!({"disk": target.disk.name, "share": target.share}))
@@ -199,8 +216,10 @@ pub(super) fn list(locations: &Locations) -> Result<Value, HostError> {
         "snapshots": all,
         "snapshots_left_out": left_out,
         "shares_that_can_have_them": can_have,
+        "not_looked_at_because_asleep": asleep,
         "note": "On Btrfs only snapshots taken by this server are listed. A snapshot is on the same \
-                 disk as its share, so it isn't a backup.",
+                 disk as its share, so it isn't a backup. Which ones this server took goes by their \
+                 name, so one copied here from another box that has this helper counts too.",
     }))
 }
 
@@ -230,7 +249,7 @@ pub(super) fn take(locations: &Locations, disk: &str, share: &str) -> Result<Val
             "This server already has {ours} snapshots of {share} on {disk}. Delete some first."
         ),
     )?;
-    let name = format!("{OURS}{}", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+    let name = format!("{OURS}{}", chrono::Utc::now().format(STAMP));
     let done = match &target.place {
         Place::Zfs(dataset) => {
             program::run("zfs", &["snapshot", &format!("{dataset}@{name}")], LIMIT)?
@@ -326,4 +345,22 @@ pub(super) fn delete(
         "The snapshot is still there. Something may be using it.",
     )?;
     Ok(json!({"deleted": snapshot, "disk": disk, "share": share}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_its_own_names_count_as_taken_by_this_server() {
+        assert!(is_ours("runraid-20270101-120000"));
+        for other in [
+            "runraid-before-upgrade",
+            "runraid-20270101-120000-copy",
+            "runraid-20271301-120000",
+            "autosnap-20270101-120000",
+        ] {
+            assert!(!is_ours(other), "{other}");
+        }
+    }
 }

@@ -73,12 +73,15 @@ impl UnraidService {
         is_disabled: &(dyn Fn(&str) -> bool + Sync),
     ) -> Result<Vec<(String, f64)>> {
         let mut out = Vec::new();
-        if !is_disabled("metrics") {
-            let metrics = self
-                .client
-                .fetch_typed(MetricsSource::build(()))
-                .await?
-                .metrics;
+        // One of the two failing shouldn't cost the other's readings.
+        let mut failed = None;
+        let metrics = if is_disabled("metrics") {
+            None
+        } else {
+            let answer = self.client.fetch_typed(MetricsSource::build(())).await;
+            answer.map_err(|error| failed = Some(error)).ok()
+        };
+        if let Some(MetricsSource { metrics }) = metrics {
             out.extend(
                 metrics
                     .cpu
@@ -87,8 +90,13 @@ impl UnraidService {
             let memory = metrics.memory.map(|memory| memory.percent_total);
             out.extend(memory.map(|percent| ("memory_percent".to_owned(), percent)));
         }
-        if !is_disabled("array") {
-            let array = self.client.fetch_typed(ArraySource::build(())).await?.array;
+        let array = if is_disabled("array") {
+            None
+        } else {
+            let answer = self.client.fetch_typed(ArraySource::build(())).await;
+            answer.map_err(|error| failed = Some(error)).ok()
+        };
+        if let Some(ArraySource { array }) = array {
             let number = |value: &Option<BigInt>| value.as_ref().and_then(BigInt::as_f64);
             for disk in array
                 .parities
@@ -97,8 +105,12 @@ impl UnraidService {
                 .chain(&array.caches)
             {
                 let Some(name) = &disk.name else { continue };
-                // Unraid counts space in units of 1024 bytes.
-                let free = number(&disk.fs_free).map(|free| free * 1024.0);
+                // A disk that isn't mounted has a size of 0, and its free space says
+                // nothing. The API counts in units of 1000 bytes.
+                let free = number(&disk.fs_size)
+                    .filter(|size| *size > 0.0)
+                    .and_then(|_| number(&disk.fs_free))
+                    .map(|free| free * 1000.0);
                 for (what, value) in [
                     ("temp_c", disk.temp.map(f64::from)),
                     ("free_bytes", free),
@@ -108,7 +120,10 @@ impl UnraidService {
                 }
             }
         }
-        Ok(out)
+        match failed {
+            Some(error) if out.is_empty() => Err(error),
+            _ => Ok(out),
+        }
     }
 
     pub async fn disks(&self) -> Result<Value> {

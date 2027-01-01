@@ -332,6 +332,8 @@ by default, starts from the moment you turn it on, and needs the HTTP server, no
 - **Forecasts** say when a disk would be full if it kept filling as it did, and how many days of
   readings that is based on. There is none from fewer than three days.
 - **Gaps** are listed. They are times when this server or Unraid's API was down.
+- **Another box:** readings are kept under the server's name in this server's settings. Delete
+  `history.db` if you point that name, or an unnamed server, at another box.
 - **`config_changes`** compares settings, shares, apps, plugins and disks once an hour, and keeps
   the differences for a year. It can't say who made a change.
 - **Files:** with the host helper's **Change log of files**, it also covers settings files on the
@@ -436,7 +438,10 @@ runraid setup check [--json]
 runraid setup repair [--json]
 ```
 
-`status` is MCP-only; `setup` and `doctor` are CLI-only.
+These actions are MCP-only: `status`, `app_search`, `upgrade_check`, `metric_history`,
+`config_changes` and everything that needs the [host helper](#host-helper). `setup`, `doctor` and
+`runraid host add`, which pairs this server with [another box](#helpers-on-other-boxes), are
+CLI-only.
 
 ## Configuration
 
@@ -615,7 +620,8 @@ server can stay off, and SSH switched on.
   refused, from the first connection.
 - The key is `host-helper-ssh-key` in the data directory. Keep it private. In a container,
   that directory has to be a volume, or the key is gone with the container.
-- To stop, choose **Remove** on the box's settings page. It counts from the next request.
+- To stop, choose **Remove** on the box's settings page. The key gets no new connection from
+  then on. One that is already open ends by itself; to cut it at once, switch the host helper off.
   Then take the line out of this server's settings.
 - No MCP client can add, allow or remove a box.
 
@@ -646,8 +652,9 @@ reads.
 - Settings: shares and the boot drive that guests can open over SMB or NFS, a missing root
   password, Telnet, UPnP, a web page without encryption, and Unraid Connect's remote access.
 - Apps: which ones are privileged or were given Docker's socket, and which listen on your
-  network.
-- It can't see your router's port forwards and doesn't look for known bugs inside apps.
+  network, also through another app's network.
+- It can't see your router's port forwards and doesn't look for known bugs inside apps. It also
+  doesn't look at SSH, VM screens, or other folders and devices that apps were given.
   `not_checked` says so, along with anything it couldn't read.
 - It asks Docker and reads Unraid's files, and never returns a password or its hash.
 
@@ -666,7 +673,8 @@ reads.
 | `share_create` | Make a share with Unraid's default settings, after you confirm | `new_share` |
 
 - The mover isn't started during a parity check, or while a disk is marked to be emptied.
-- Sleeping disks aren't woken for SMART unless `wake_disk` says so.
+- Sleeping disks aren't woken for SMART unless `wake_disk` says so, and `snapshot_list` skips them.
+- `test_running` says whether the disk really started its test. Some can't.
 - A snapshot is refused on a disk that is 90% full, and past 50 per share. Nothing here goes
   back to a snapshot. It is on the same disk as its share, so it isn't a backup.
 - A share needs its own ZFS dataset or Btrfs subvolume for this. Unraid gives every new share on
@@ -688,12 +696,14 @@ These, and the groups below, only make changes on Unraid 7.
 
 - The app is stopped while its data is packed, and is started again even if the backup fails.
 - Only folders in the appdata share are included. The plan names what isn't, such as volumes.
+- An app that was made with `--rm` is refused while it runs, because Docker deletes it on stopping.
 - Backups are in `runraid-backups` in the share you choose. They can hold
   passwords. Other users can't open them, but an app that runs as root and was given that share
   can, and could also change them. The plan names such apps. Nothing here deletes backups.
 - A check compares checksums, reads the whole archive and runs SQLite's own check on each
   database. It can't check PostgreSQL or MariaDB, or whether the app starts.
-- A restore keeps the folders it replaces beside the new ones. Backups of the Appdata Backup
+- A restore keeps the folders it replaces beside the new ones. It can't replace a folder that is a
+  ZFS dataset or has one in it; the plan of a backup names those. Backups of the Appdata Backup
   plugin can be checked here but are restored on that plugin's page.
 - A job that writes doesn't start, and stops, when there is less than 5% or 5 GiB of space left.
 
@@ -736,8 +746,8 @@ They can't be created, edited, scheduled or given arguments from here.
   form elicitation can confirm over stdio.
 - The client shows the form and returns the answer, so a confirmation is only as
   trustworthy as the client. It stops an agent working through a client that asks
-  you. It does not stop a program that holds an `unraid:admin` token and answers
-  its own form. Keep admin tokens out of an agent's reach, or disable actions with
+  you. It does not stop a program that holds an `unraid:admin` or `unraid:host` token
+  and answers its own form. Keep such tokens out of an agent's reach, or disable actions with
   the tool policy.
 - Ordinary mutations remain directly available after `unraid:admin` authorization;
   the server does not add a second confirmation parameter or disable writes.

@@ -11,7 +11,8 @@ use crate::{
 fn history(server: ServerContext<'_>) -> Result<&Arc<History>, ToolError> {
     server.history.ok_or_else(|| {
         ToolError::InvalidParams(
-            "This server keeps no history. Its owner can turn that on with Keep history in \
+            "This server keeps no history, or couldn't open its file, which its log would say. \
+             Its owner can turn history on with Keep history in \
              Settings > Unraid MCP, or UNRAID_RMCP_HISTORY=true. It starts from then. It needs the \
              HTTP server, not stdio."
                 .to_owned(),
@@ -44,7 +45,13 @@ pub(super) async fn metrics(
     )?;
     let now = chrono::Utc::now().timestamp();
     let answer = history
-        .metrics(key(server.identity), metric.unwrap_or_default(), hours, now)
+        .metrics(
+            key(server.identity),
+            metric.unwrap_or_default(),
+            hours,
+            now,
+            &|action| action_is_denied(&server.config.tools, action),
+        )
         .await?;
     serde_json::to_value(answer).map_err(|error| ToolError::Internal(error.into()))
 }

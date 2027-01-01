@@ -183,7 +183,8 @@ fn smart(sources: &Sources, disk: &Section, options: &str) -> Result<String, Hos
 
 /// ATA and NVMe disks each have their own words for it.
 fn test_runs(text: &str) -> bool {
-    let text = text.to_lowercase();
+    // An NVMe disk that is doing nothing says this.
+    let text = text.to_lowercase().replace("no self-test in progress", "");
     text.contains("self-test routine in progress")
         || text.contains("self-test in progress")
         || text.contains("self test in progress")
@@ -225,12 +226,20 @@ pub(super) fn smart_test(
         return Err(refuse(format!("{name} is already running a self-test.")));
     }
     let answer = smart(sources, &disk, if long { "-t long" } else { "-t short" })?;
+    // A disk or USB adapter can refuse, in words of its own.
+    let running = test_runs(&smart(sources, &disk, "-c -l selftest")?);
     Ok(json!({
         "disk": disk.name,
+        "test_running": running,
         "test": if long { "long" } else { "short" },
         "answer": answer.chars().take(2_000).collect::<String>(),
-        "note": "The disk tests itself and stays usable. Read the result with smart_report once it \
-                 is done. A disk that is put to sleep meanwhile may give up its test.",
+        "note": if running {
+            "The disk tests itself and stays usable. Read the result with smart_report once it is \
+             done. A disk that is put to sleep meanwhile may give up its test."
+        } else {
+            "The disk doesn't say that a test is running. Read the answer: it may not support \
+             self-tests. smart_report shows whether one was done."
+        },
     }))
 }
 
@@ -324,6 +333,9 @@ mod tests {
         assert!(smart_test(&locations, &sources, "disk2", false, false).is_err());
         let started = smart_test(&locations, &sources, "disk2", true, true).unwrap();
         assert_eq!(started["answer"], "disk2 -t long\n");
+        // The stand-in never says that a test runs, like a disk that refuses.
+        assert_eq!(started["test_running"], false);
+        assert!(started["note"].as_str().unwrap().contains("doesn't say"));
         let report = smart_report(&locations, &sources, "disk1", false).unwrap();
         assert_eq!(report["test_running"], false);
     }
@@ -336,6 +348,7 @@ mod tests {
         assert!(test_runs(
             "Self-test status: Short self-test in progress (12% completed)"
         ));
+        assert!(!test_runs("Self-test status: No self-test in progress"));
         assert!(!test_runs(
             "(   0) The previous self-test routine completed without error"
         ));

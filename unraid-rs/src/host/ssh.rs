@@ -31,8 +31,10 @@ use serde::{Deserialize, Serialize};
 use tokio::time::timeout;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// Longer than the client waits for a reply.
+/// Ends a connection on which the box says nothing at all.
 const QUIET_TIMEOUT: Duration = Duration::from_secs(30);
+/// A helper that is busy says nothing either, but its box answers these.
+const KEEPALIVE: Duration = Duration::from_secs(10);
 /// The settings page adds the key to root's list, tied to the relay.
 const USER: &str = "root";
 /// Ignored by the box, which runs the relay whatever is asked for.
@@ -138,6 +140,7 @@ async fn open(target: &SshTarget, key: PrivateKey) -> std::io::Result<Link> {
     // russh runs the connection in a task of its own, which outlives our timeout
     // when the other side goes quiet during the handshake.
     config.inactivity_timeout = Some(QUIET_TIMEOUT);
+    config.keepalive_interval = Some(KEEPALIVE);
     let pinned = Pinned(target.host_key.clone());
     let mut session = client::connect(
         Arc::new(config),

@@ -117,21 +117,25 @@ impl History {
         .await
     }
 
-    /// Every series whose name starts with `metric`, over the last `hours`.
+    /// The series called `metric`, or else every one that starts with it, over the
+    /// last `hours`. `is_disabled` names actions whose data the operator turned off,
+    /// perhaps after it was recorded.
     pub async fn metrics(
         self: &Arc<Self>,
         server: String,
         metric: String,
         hours: i64,
         now: i64,
+        is_disabled: &(dyn Fn(&str) -> bool + Sync),
     ) -> Result<Metrics> {
+        let wanted = metric.clone();
         let from = now - hours * HOUR;
         let span = if hours * HOUR <= KEEP_MINUTES {
             MINUTE
         } else {
             HOUR
         };
-        let (found, times) = self
+        let (mut found, times) = self
             .db(move |db| {
                 let mut found: BTreeMap<String, Vec<Row>> = BTreeMap::new();
                 let mut query = db.prepare(
@@ -150,17 +154,38 @@ impl History {
                 }
                 let mut query = db.prepare(
                     "SELECT DISTINCT at FROM reading
-                     WHERE server = ?1 AND span = ?2 AND at >= ?3 ORDER BY at",
+                     WHERE server = ?1 AND span = ?2 AND at >= ?3
+                       AND (?4 IS NULL OR (instr(series, ':') > 0) = ?4) ORDER BY at",
                 )?;
+                // Disks and the rest are read apart, so each can have gaps of its own.
+                let of_disks = |name: &String| name.contains(':');
+                let only = if found.is_empty() {
+                    None
+                } else if found.keys().all(of_disks) {
+                    Some(true)
+                } else {
+                    (!found.keys().any(of_disks)).then_some(false)
+                };
                 let times = query
-                    .query_map(params![server, span, from], |row| row.get(0))?
+                    .query_map(params![server, span, from, only], |row| row.get(0))?
                     .collect::<rusqlite::Result<Vec<i64>>>()?;
                 Ok((found, times))
             })
             .await?;
+        // disk1 is a disk of its own, and not the start of disk10.
+        if found.contains_key(&wanted) {
+            found.retain(|name, _| *name == wanted);
+        }
+        found.retain(|name, _| {
+            !is_disabled(if name.contains(':') {
+                "array"
+            } else {
+                "metrics"
+            })
+        });
         let width = (hours * HOUR / POINTS).max(span);
         let with_points = found.len() <= SERIES_WITH_POINTS;
-        let mut gaps = gaps(&times, span);
+        let mut gaps = gaps(&times, span, from, now);
         let gaps_left_out = gaps.len().saturating_sub(MAX_GAPS);
         gaps.drain(..gaps_left_out);
         Ok(Metrics {
@@ -234,17 +259,24 @@ fn forecast(rows: &[Row]) -> Option<Forecast> {
     })
 }
 
-fn gaps(times: &[i64], span: i64) -> Vec<Gap> {
+fn gaps(times: &[i64], span: i64, from: i64, now: i64) -> Vec<Gap> {
     // One missed minute is a slow answer, not a gap.
     let longest = if span == MINUTE { 5 * MINUTE } else { 2 * HOUR };
-    times
+    let gap = |from: i64, to: i64| Gap {
+        from: time(from),
+        to: time(to),
+    };
+    let mut gaps: Vec<Gap> = times
         .windows(2)
         .filter(|pair| pair[1] - pair[0] > longest)
-        .map(|pair| Gap {
-            from: time(pair[0]),
-            to: time(pair[1]),
-        })
-        .collect()
+        .map(|pair| gap(pair[0], pair[1]))
+        .collect();
+    // One that still goes on. An hour is only written down once it is over.
+    let last = times.last().copied().unwrap_or(from);
+    if now - last > longest + if span == HOUR { HOUR } else { 0 } {
+        gaps.push(gap(last, now));
+    }
+    gaps
 }
 
 #[cfg(test)]
@@ -295,12 +327,12 @@ mod tests {
         }
 
         let recent = history
-            .metrics(String::new(), "cpu".into(), 2, now)
+            .metrics(String::new(), "cpu".into(), 2, now, &|_| false)
             .await
             .unwrap();
         assert_eq!(recent.seconds_per_point, 150);
         let long = history
-            .metrics(String::new(), String::new(), 24 * 30, now)
+            .metrics(String::new(), String::new(), 24 * 30, now, &|_| false)
             .await
             .unwrap();
         let [cpu, disk] = &long.series[..] else {
@@ -332,7 +364,7 @@ mod tests {
         assert_eq!(left, now / HOUR * HOUR - 2 * DAY);
         assert!(
             history
-                .metrics("other".into(), String::new(), 24, now)
+                .metrics("other".into(), String::new(), 24, now, &|_| false)
                 .await
                 .unwrap()
                 .series
@@ -352,15 +384,44 @@ mod tests {
         )
         .await;
         let answer = history
-            .metrics(String::new(), "cpu_percent".into(), 2, now)
+            .metrics(String::new(), "cpu_percent".into(), 2, now, &|_| false)
             .await
             .unwrap();
+        // The second one still goes on.
         assert_eq!(
             answer.gaps,
-            [Gap {
-                from: time(now - 87 * MINUTE),
-                to: time(now - 30 * MINUTE)
-            }]
+            [
+                Gap {
+                    from: time(now - 87 * MINUTE),
+                    to: time(now - 30 * MINUTE)
+                },
+                Gap {
+                    from: time(now - 29 * MINUTE),
+                    to: time(now)
+                }
+            ]
         );
+    }
+
+    #[tokio::test]
+    async fn one_disk_is_not_the_start_of_another_and_what_is_off_stays_hidden() {
+        let history = Arc::new(History::in_memory().unwrap());
+        let now = 1_000 * DAY;
+        for series in ["cpu_percent", "errors:disk1", "errors:disk10"] {
+            put(&history, series, vec![(now - MINUTE, 1.0)]).await;
+        }
+        let names = async |metric: &str, off: &'static str| -> Vec<String> {
+            let answer = history
+                .metrics(String::new(), metric.into(), 2, now, &|action| {
+                    action == off
+                })
+                .await
+                .unwrap();
+            answer.series.into_iter().map(|one| one.name).collect()
+        };
+        assert_eq!(names("errors:disk1", "").await, ["errors:disk1"]);
+        assert_eq!(names("errors:", "").await.len(), 2);
+        assert_eq!(names("", "array").await, ["cpu_percent"]);
+        assert!(names("cpu", "metrics").await.is_empty());
     }
 }

@@ -31,7 +31,7 @@ const WORK: &str = ".runraid-work";
 const PART: &str = ".part-";
 const MANIFEST: &str = "backup.json";
 const TEMPLATE: &str = "template.xml";
-const MAX_LISTED: usize = 200;
+const MAX_NOTES: usize = 30;
 const MAX_MANIFEST: u64 = 256 * 1024;
 const MAX_DATABASES: usize = 500;
 /// How often and how long to try starting an app that was left stopped. After a
@@ -104,6 +104,31 @@ struct Plan {
     others: Vec<App>,
 }
 
+/// Each folder once, in a fixed order.
+fn distinct(mut folders: Vec<Place>) -> Vec<Place> {
+    // An app can have one folder twice: on its pool, and through /mnt/user, which
+    // shows the pools and disks as one. Then the second counts for both.
+    let all = folders.clone();
+    for folder in &mut folders {
+        if all
+            .iter()
+            .any(|other| other.root == "user" && other.overlaps(folder))
+        {
+            folder.root = "user".to_owned();
+        }
+    }
+    // A folder inside another one is in its archive already.
+    let all = folders.clone();
+    folders.retain(|one| {
+        !all.iter().any(|other| {
+            other.root == one.root && other.rest != one.rest && one.rest.starts_with(&other.rest)
+        })
+    });
+    folders.sort_by(|a, b| (&a.root, &a.rest).cmp(&(&b.root, &b.rest)));
+    folders.dedup();
+    folders
+}
+
 impl Plan {
     fn new(locations: &Locations, sources: &Sources, name: &str) -> Result<Self, HostError> {
         let appdata = folders::appdata(&locations.mnt, &sources.docker_config)?;
@@ -119,7 +144,7 @@ impl Plan {
             ));
         };
         let app = apps.swap_remove(found);
-        let (mut folders, mut left_out) = (Vec::<Place>::new(), Vec::new());
+        let (mut folders, mut left_out) = (Vec::new(), Vec::new());
         for mount in &app.mounts {
             let place = Place::parse(&locations.mnt, Path::new(&mount.source)).filter(|place| {
                 mount.r#type == "bind"
@@ -129,6 +154,13 @@ impl Plan {
                     && place.rest.starts_with(&appdata.rest)
             });
             match place {
+                // One that is missing stays, because a restore can bring it back.
+                Some(place)
+                    if fs::metadata(place.path(&locations.mnt))
+                        .is_ok_and(|found| !found.is_dir()) =>
+                {
+                    left_out.push(format!("the file {} ({})", mount.source, mount.destination));
+                }
                 Some(place) => folders.push(place),
                 None if mount.r#type == "volume" => {
                     left_out.push(format!("volume {} ({})", mount.name, mount.destination));
@@ -136,17 +168,7 @@ impl Plan {
                 None => left_out.push(format!("{} ({})", mount.source, mount.destination)),
             }
         }
-        // A folder inside another one is in its archive already.
-        let all = folders.clone();
-        folders.retain(|one| {
-            !all.iter().any(|other| {
-                other.root == one.root
-                    && other.rest != one.rest
-                    && one.rest.starts_with(&other.rest)
-            })
-        });
-        folders.sort_by(|a, b| (&a.root, &a.rest).cmp(&(&b.root, &b.rest)));
-        folders.dedup();
+        let folders = distinct(folders);
         let shared_with = apps
             .iter()
             .filter(|other| other.running)
@@ -203,7 +225,36 @@ impl Plan {
         )))
     }
 
-    fn describe(&self, mnt: &Path) -> Value {
+    /// Docker deletes some containers when they stop, and then nothing can start
+    /// them again.
+    fn ensure_it_can_stop(&self) -> Result<(), HostError> {
+        if self.app.running && self.app.removed_when_stopped {
+            return Err(fail(format!(
+                "{} was made with --rm, so Docker would delete it when it is stopped. Take that out \
+                 of its settings first.",
+                self.app.name
+            )));
+        }
+        Ok(())
+    }
+
+    /// Running apps that use this one's network, and lose it when this one stops.
+    fn on_its_network(&self) -> Vec<&str> {
+        let uses = |other: &&App| {
+            other
+                .network_mode
+                .strip_prefix("container:")
+                .is_some_and(|of| of == self.app.id || of == self.app.name)
+        };
+        let running = self.others.iter().filter(|other| other.running);
+        running
+            .filter(uses)
+            .map(|other| other.name.as_str())
+            .collect()
+    }
+
+    fn describe(&self, locations: &Locations, storage: &Storage) -> Value {
+        let mnt = &locations.mnt;
         json!({
             "app": self.app.name,
             "stops_the_app": self.app.running,
@@ -211,7 +262,29 @@ impl Plan {
             "template": self.template.is_some(),
             "not_part_of_it": self.left_out,
             "running_apps_that_use_the_same_folders": self.shared_with,
+            "apps_that_need_a_restart_after_it": self.on_its_network(),
+            "cant_be_restored_from_here": self.with_mounts(locations, storage),
         })
+    }
+
+    /// Folders that are a ZFS dataset or have another file system in them. Those
+    /// can't be swapped for a restored folder: the dataset would come back over it.
+    fn with_mounts(&self, locations: &Locations, storage: &Storage) -> Vec<PathBuf> {
+        let has_one = |place: &&Place| {
+            let disks = storage.disks.iter().map(|disk| disk.name.as_str());
+            disks
+                .filter(|disk| place.root == "user" || place.root == *disk)
+                .chain([place.root.as_str()])
+                .any(|root| {
+                    let there = Place {
+                        root: root.to_owned(),
+                        ..(*place).clone()
+                    };
+                    storage.mounts.any_below(&there.path(&locations.mnt))
+                })
+        };
+        let found = self.folders.iter().filter(has_one);
+        found.map(|place| place.path(&locations.mnt)).collect()
     }
 }
 
@@ -240,19 +313,37 @@ fn while_stopped(
     if !app.running {
         return work().map(|()| false);
     }
+    now.ensure_it_can_stop()?;
+    // The note below holds one app.
+    if let Ok(id) = fs::read_to_string(&sources.stopped)
+        && let Some(other) = now.others.iter().find(|other| other.id == id)
+        && !other.running
+    {
+        return Err(fail(format!(
+            "An earlier backup or restore left {} stopped. Start it first, so that it isn't forgotten.",
+            other.name
+        )));
+    }
     let docker = Docker::new(&sources.docker)?;
     // If this process dies, the next one starts the app from this note.
     write_private(&sources.stopped, app.id.as_bytes())
         .map_err(io("Couldn't note which app gets stopped"))?;
     task.step(format!("stopping {}", app.name));
-    let result = docker.set_running(&app.id, false).and_then(|()| {
+    let stopped = docker.set_running(&app.id, false);
+    let stop_failed = stopped.is_err();
+    let result = stopped.and_then(|()| {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
             .unwrap_or_else(|_| Err(fail("It crashed. The helper's log says why.")))
     });
     task.step(format!("starting {}", app.name));
-    let started = docker
-        .set_running(&app.id, true)
-        .or_else(|_| docker.set_running(&app.id, true));
+    let start = || {
+        // It may still be stopping, and a start means nothing until it has.
+        if stop_failed {
+            docker.set_running(&app.id, false)?;
+        }
+        docker.set_running(&app.id, true)
+    };
+    let started = start().or_else(|_| start());
     if started.is_ok() {
         let _ = fs::remove_file(&sources.stopped);
     }
@@ -263,8 +354,15 @@ fn while_stopped(
             app.name, error.message
         ))),
         (Err(first), Err(second)) => Err(fail(format!(
-            "{} Also, {} IS STILL STOPPED. {}",
-            first.message, app.name, second.message
+            "{} Also, {} {}. {}",
+            first.message,
+            app.name,
+            if stop_failed {
+                "MAY BE STOPPED NOW"
+            } else {
+                "IS STILL STOPPED"
+            },
+            second.message
         ))),
     }
 }
@@ -287,6 +385,12 @@ pub(super) fn recover(sources: &Sources, tasks: &Tasks) {
         for _ in 1..TRIES {
             if started.is_ok() {
                 break;
+            }
+            // An app that was made anew has another ID, so nothing is left to start.
+            let apps = Docker::new(&sources.docker).and_then(|docker| docker.apps());
+            if apps.is_ok_and(|apps| !apps.iter().any(|app| app.id == id)) {
+                fs::remove_file(&sources.stopped).map_err(io("Couldn't clear the note"))?;
+                return Ok(json!({"gone": id}));
             }
             task.check(&Space::default())?;
             std::thread::sleep(BETWEEN_TRIES);
@@ -379,7 +483,8 @@ pub(super) fn backup(
             plan.left_out.join(", ")
         )));
     }
-    let mut described = plan.describe(&locations.mnt);
+    plan.ensure_it_can_stop()?;
+    let mut described = plan.describe(locations, &storage);
     described["apps_that_may_open_the_backup"] = json!(plan.can_open(&locations.mnt, &target));
     if dry_run {
         return Ok(json!({"started": false, "dry_run": true, "plan": described}));
@@ -401,9 +506,10 @@ fn run_backup(
     task: &Task,
 ) -> Result<Value, HostError> {
     let root = private(&target.open(locations, storage)?, FOLDER)?;
+    // First, because leftovers may be what fills the disk.
+    sweep(&root, PART)?;
     let space = Space::for_writing(locations, storage, &root)?;
     let go_on = || task.check(&space);
-    sweep(&root, PART)?;
     let now = chrono::Utc::now();
     let name = format!("{}-{}", plan.app.name, now.format("%Y%m%d-%H%M%S"));
     let part = format!("{PART}{name}");
@@ -420,7 +526,16 @@ fn run_backup(
                 task.step(format!("packing folder {} of {}", number + 1, opened.len()));
                 let file = new_file(&path_of(&folder).join(format!("{number}.tar.zst")))
                     .map_err(io("Couldn't make the archive"))?;
-                let args = ["-c", "--zstd", "--numeric-owner", "-f", "-", "."];
+                let args = [
+                    "-c",
+                    "--zstd",
+                    "--numeric-owner",
+                    "--acls",
+                    "--xattrs",
+                    "-f",
+                    "-",
+                    ".",
+                ];
                 run_long("tar", &args, source, None, Some(file), &go_on)?;
             }
             Ok(())
@@ -515,8 +630,14 @@ struct Found {
     file: String,
 }
 
-fn ours(locations: &Locations, storage: &Storage, notes: &mut Vec<String>) -> Vec<Found> {
-    let mut all = Vec::new();
+/// Hands each one on, because keeping the folders of hundreds open at once can
+/// reach the limit for open files.
+fn ours(
+    locations: &Locations,
+    storage: &Storage,
+    notes: &mut Vec<String>,
+    each: &mut dyn FnMut(Found),
+) {
     for share in &storage.shares {
         let root = destination(storage, &share.name)
             .and_then(|place| place.open(locations, storage))
@@ -546,7 +667,7 @@ fn ours(locations: &Locations, storage: &Storage, notes: &mut Vec<String>) -> Ve
                     .then_some((folder, manifest))
             };
             match read() {
-                Some((folder, manifest)) => all.push(Found {
+                Some((folder, manifest)) => each(Found {
                     id: format!("{}/{name}", share.name),
                     app: manifest.app.clone(),
                     bytes: size_of(&folder),
@@ -558,7 +679,6 @@ fn ours(locations: &Locations, storage: &Storage, notes: &mut Vec<String>) -> Ve
             }
         }
     }
-    all
 }
 
 /// Names of ours in a folder, in order. Hidden ones aren't finished.
@@ -589,7 +709,8 @@ fn plugins(
     sources: &Sources,
     storage: &Storage,
     notes: &mut Vec<String>,
-) -> Vec<Found> {
+    each: &mut dyn FnMut(Found),
+) {
     #[derive(Deserialize)]
     struct Settings {
         #[serde(default)]
@@ -597,10 +718,10 @@ fn plugins(
     }
     let text = match fs::read(&sources.plugin_config) {
         Ok(text) => text,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Vec::new(),
+        Err(error) if error.kind() == ErrorKind::NotFound => return,
         Err(error) => {
             notes.push(format!("The Appdata Backup plugin's settings: {error}"));
-            return Vec::new();
+            return;
         }
     };
     let root = serde_json::from_slice::<Settings>(&text)
@@ -615,7 +736,7 @@ fn plugins(
                 "The Appdata Backup plugin's backups: {}",
                 error.message
             ));
-            return Vec::new();
+            return;
         }
     };
     let is_set = |name: &String| {
@@ -626,10 +747,15 @@ fn plugins(
                     .all(|byte| byte.is_ascii_digit() || byte == b'_')
         })
     };
-    let mut all = Vec::new();
     for set in names(&root).into_iter().filter(is_set) {
         let open = || below(&root, &set);
-        let Ok(folder) = open() else { continue };
+        let folder = match open() {
+            Ok(folder) => folder,
+            Err(error) => {
+                notes.push(error.message);
+                continue;
+            }
+        };
         for file in names(&folder) {
             let Some((app, _)) = packing(&file) else {
                 continue;
@@ -637,10 +763,11 @@ fn plugins(
             let (Ok(folder), Ok(found)) =
                 (open(), fs::symlink_metadata(path_of(&folder).join(&file)))
             else {
+                notes.push(format!("{set}/{file} can't be read."));
                 continue;
             };
             if found.is_file() {
-                all.push(Found {
+                each(Found {
                     id: format!("{set}/{file}"),
                     app: app.to_owned(),
                     bytes: found.len(),
@@ -651,7 +778,6 @@ fn plugins(
             }
         }
     }
-    all
 }
 
 /// A folder right in another, not through a link.
@@ -666,35 +792,83 @@ fn all(
     locations: &Locations,
     sources: &Sources,
     notes: &mut Vec<String>,
-) -> Result<Vec<Found>, HostError> {
+    each: &mut dyn FnMut(Found),
+) -> Result<(), HostError> {
     let storage = Storage::read(locations)?;
-    let mut all = ours(locations, &storage, notes);
-    all.extend(plugins(locations, sources, &storage, notes));
-    Ok(all)
+    ours(locations, &storage, notes, each);
+    plugins(locations, sources, &storage, notes, each);
+    Ok(())
+}
+
+/// When a backup was made, as digits. Both kinds have it in their name: ours ends
+/// in it, and the plugin's folder is called after it.
+fn time_of(id: &str, ours: bool) -> String {
+    let time = if ours {
+        id.len().checked_sub(15).and_then(|start| id.get(start..))
+    } else {
+        id.get(3..18)
+    };
+    let digits = time.unwrap_or_default().chars();
+    digits.filter(char::is_ascii_digit).collect()
+}
+
+/// The newest of every app first, then the second of every app, until `room` is
+/// used. Then by app again. Says how many didn't fit.
+fn fit(mut rows: Vec<Row>, mut room: usize) -> (Vec<Row>, usize) {
+    rows.sort_by(|a, b| (&a.app, &b.time).cmp(&(&b.app, &a.time)));
+    let mut seen = std::collections::BTreeMap::<String, usize>::new();
+    let mut ranked: Vec<(usize, Row)> = rows
+        .into_iter()
+        .map(|row| {
+            let rank = seen.entry(row.app.clone()).or_default();
+            *rank += 1;
+            (*rank, row)
+        })
+        .collect();
+    ranked.sort_by_key(|(rank, _)| *rank);
+    let all = ranked.len();
+    let mut shown: Vec<Row> = ranked
+        .into_iter()
+        .map(|(_, row)| row)
+        .take_while(|row| {
+            let size = serde_json::to_string_pretty(&row.shown).map_or(0, |text| text.len() + 40);
+            let fits = size <= room;
+            room = room.saturating_sub(size);
+            fits
+        })
+        .collect();
+    shown.sort_by(|a, b| (&a.app, &b.time).cmp(&(&b.app, &a.time)));
+    let left_out = all - shown.len();
+    (shown, left_out)
+}
+
+struct Row {
+    app: String,
+    time: String,
+    shown: Value,
 }
 
 pub(super) fn list(locations: &Locations, sources: &Sources) -> Result<Value, HostError> {
     let mut notes = Vec::new();
-    let mut found = all(locations, sources, &mut notes)?;
-    // Both kinds end in their time, so this puts the newest of each app first.
-    found.sort_by(|a, b| a.app.cmp(&b.app).then_with(|| b.id.cmp(&a.id)));
-    let left_out = found.len().saturating_sub(MAX_LISTED);
-    let shown: Vec<Value> = found
-        .iter()
-        .take(MAX_LISTED)
-        .map(|found| {
-            json!({
+    let mut rows = Vec::new();
+    all(locations, sources, &mut notes, &mut |found| {
+        rows.push(Row {
+            time: time_of(&found.id, found.manifest.is_some()),
+            shown: json!({
                 "backup": found.id,
                 "app": found.app,
                 "bytes": found.bytes,
                 "created": found.manifest.as_ref().map(|manifest| &manifest.created),
                 "made_by": if found.manifest.is_some() { "this server" } else { "Appdata Backup plugin" },
                 "can_be_restored_here": found.manifest.is_some(),
-            })
-        })
-        .collect();
+            }),
+            app: found.app,
+        });
+    })?;
+    notes.truncate(MAX_NOTES);
+    let (rows, left_out) = fit(rows, crate::health::MAX_REPORT_BYTES);
     Ok(json!({
-        "backups": shown,
+        "backups": rows.into_iter().map(|row| row.shown).collect::<Vec<_>>(),
         "backups_left_out": left_out,
         "couldnt_read": notes,
         "note": "Being listed doesn't mean a backup is good. app_backup_check tests one. Times in the \
@@ -703,15 +877,18 @@ pub(super) fn list(locations: &Locations, sources: &Sources) -> Result<Value, Ho
 }
 
 fn pick(locations: &Locations, sources: &Sources, id: &str) -> Result<Found, HostError> {
-    all(locations, sources, &mut Vec::new())?
-        .into_iter()
-        .find(|found| found.id == id)
-        .ok_or_else(|| {
-            HostError::new(
-                ErrorCode::NotFound,
-                format!("There is no backup {id:?}. app_backups lists them."),
-            )
-        })
+    let mut picked = None;
+    all(locations, sources, &mut Vec::new(), &mut |found| {
+        if found.id == id {
+            picked = Some(found);
+        }
+    })?;
+    picked.ok_or_else(|| {
+        HostError::new(
+            ErrorCode::NotFound,
+            format!("There is no backup {id:?}. app_backups lists them."),
+        )
+    })
 }
 
 // ── check a backup ────────────────────────────────────────────────────────────
@@ -729,8 +906,9 @@ pub(super) fn check(
     let locations = locations.clone();
     tasks.start(format!("check backup {id}"), move |task| {
         let work = private(&appdata.open(&locations, &storage)?, WORK)?;
-        let space = Space::for_writing(&locations, &storage, &work)?;
+        // First, because leftovers may be what fills the disk.
         sweep(&work, "")?;
+        let space = Space::for_writing(&locations, &storage, &work)?;
         let result = run_check(&found, &work, task, &space);
         sweep(&work, "")?;
         result
@@ -870,7 +1048,9 @@ impl Databases {
                     .push(format!("The database {}: too many.", shown()));
                 continue;
             }
-            match test_sqlite(&path) {
+            let tested = test_sqlite(&path, go_on);
+            go_on()?;
+            match tested {
                 Ok(None) => self.good += 1,
                 Ok(Some(problem)) => self
                     .bad
@@ -891,13 +1071,35 @@ fn is_sqlite(path: &Path) -> bool {
 }
 
 /// What is wrong with a database, or why that can't be told.
-fn test_sqlite(path: &Path) -> Result<Option<String>, String> {
+fn test_sqlite(
+    path: &Path,
+    go_on: &dyn Fn() -> Result<(), HostError>,
+) -> Result<Option<String>, String> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let test = || -> rusqlite::Result<String> {
         let database = Connection::open_with_flags(path, flags)?;
         // The file comes from an app, so nothing written in it gets to run.
         database.pragma_update(None, "trusted_schema", false)?;
-        database.query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))
+        // A large one takes long, so this thread keeps asking whether to go on.
+        let stop = database.get_interrupt_handle();
+        std::thread::scope(|scope| {
+            let (done, answer) = std::sync::mpsc::channel();
+            scope.spawn(move || {
+                let _ = done
+                    .send(database.query_row("PRAGMA integrity_check(1)", [], |row| row.get(0)));
+            });
+            loop {
+                match answer.recv_timeout(std::time::Duration::from_millis(250)) {
+                    Ok(answer) => return answer,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        if go_on().is_err() {
+                            stop.interrupt();
+                        }
+                    }
+                    Err(_) => return Err(rusqlite::Error::InvalidQuery),
+                }
+            }
+        })
     };
     match test() {
         Ok(answer) if answer == "ok" => Ok(None),
@@ -945,6 +1147,14 @@ pub(super) fn restore(
             manifest.app
         )));
     }
+    let blocked = plan.with_mounts(locations, &storage);
+    if !blocked.is_empty() {
+        return Err(fail(format!(
+            "Nothing was changed. These are ZFS datasets or have another file system in them, and only \
+             plain folders can be swapped: {blocked:?}. The owner can unpack the backup by hand."
+        )));
+    }
+    plan.ensure_it_can_stop()?;
     plan.ensure_alone()?;
     let (locations, sources) = (locations.clone(), sources.clone());
     tasks.start(format!("restore {id}"), move |task| {
@@ -975,6 +1185,7 @@ fn run_restore(
     let appdata = folders::appdata(&locations.mnt, &sources.docker_config)?;
     let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
     let mut swaps = Vec::new();
+    let mut kept = Vec::new();
     let result = (|| {
         let mut works = Vec::new();
         for place in &plan.folders {
@@ -1021,28 +1232,38 @@ fn run_restore(
                 &found.folder,
                 &archive.file,
                 &into,
-                &["--same-owner", "--same-permissions"],
+                &["--same-owner", "--same-permissions", "--acls", "--xattrs"],
                 &go_on,
             )?;
         }
         while_stopped(locations, sources, plan, task, true, || {
+            // Stopping can take minutes, and this is the last chance to cancel.
+            task.check(&Space::default())?;
             task.step("swapping the folders");
-            let mut done = Vec::new();
+            let mut done: Vec<(&Swap, bool)> = Vec::new();
             for swap in &swaps {
-                if let Err(error) = swap.forward() {
-                    let undone = done.iter().rev().all(|swap: &&Swap| swap.back().is_ok());
-                    return Err(fail(format!(
-                        "Couldn't swap {}: {error}. {}",
-                        swap.name,
-                        if undone {
-                            "The app has its old data."
-                        } else {
-                            "Some folders are still the restored ones, and the old ones are beside them."
-                        }
-                    )));
-                }
-                done.push(swap);
+                let had_one = match swap.forward() {
+                    Ok(had_one) => had_one,
+                    Err(error) => {
+                        let undone = done
+                            .iter()
+                            .rev()
+                            .all(|(swap, had_one)| swap.back(*had_one).is_ok());
+                        return Err(fail(format!(
+                            "Couldn't swap {}: {error}. {}",
+                            swap.name,
+                            if undone {
+                                "The app has its old data."
+                            } else {
+                                "Some folders are still the restored ones, and the old ones are beside them."
+                            }
+                        )));
+                    }
+                };
+                done.push((swap, had_one));
             }
+            let old = done.into_iter().filter(|(_, had_one)| *had_one);
+            kept = old.map(|(swap, _)| swap.old.clone()).collect();
             Ok(())
         })
     })();
@@ -1054,32 +1275,157 @@ fn run_restore(
         "restored": found.id,
         "app": manifest.app,
         "app_running": was_running,
-        "old_folders_kept": swaps.iter().map(|swap| &swap.old).collect::<Vec<_>>(),
+        "old_folders_kept": kept,
         "note": "The app's data is from the backup. Its settings in Unraid weren't changed. The old \
                  folders take up space until the owner deletes them.",
     }))
 }
 
 impl Swap {
-    fn forward(&self) -> rustix::io::Result<()> {
+    /// Says whether there was a folder to replace.
+    fn forward(&self) -> rustix::io::Result<bool> {
         use rustix::fs::{RenameFlags, renameat, renameat_with};
         let keep = RenameFlags::NOREPLACE;
         // Unraid's own file system under /mnt/user may not know that flag. The
         // name has the time in it, so it is free anyway.
-        match renameat_with(&self.parent, &self.name, &self.parent, &self.old, keep) {
+        let moved = match renameat_with(&self.parent, &self.name, &self.parent, &self.old, keep) {
             Err(rustix::io::Errno::INVAL | rustix::io::Errno::NOSYS) => {
-                renameat(&self.parent, &self.name, &self.parent, &self.old)?;
+                renameat(&self.parent, &self.name, &self.parent, &self.old)
             }
-            other => other?,
-        }
+            other => other,
+        };
+        let had_one = match moved {
+            Ok(()) => true,
+            Err(rustix::io::Errno::NOENT) => false,
+            Err(error) => return Err(error),
+        };
         renameat(&self.work, &self.number, &self.parent, &self.name).inspect_err(|_| {
-            let _ = renameat(&self.parent, &self.old, &self.parent, &self.name);
-        })
+            if had_one {
+                let _ = renameat(&self.parent, &self.old, &self.parent, &self.name);
+            }
+        })?;
+        Ok(had_one)
     }
 
-    fn back(&self) -> rustix::io::Result<()> {
+    fn back(&self, had_one: bool) -> rustix::io::Result<()> {
         use rustix::fs::renameat;
         renameat(&self.parent, &self.name, &self.work, &self.number)?;
+        if !had_one {
+            return Ok(());
+        }
         renameat(&self.parent, &self.old, &self.parent, &self.name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_app_keeps_its_newest_backup_when_the_list_is_cut() {
+        let row = |app: &str, id: &str, ours| Row {
+            app: app.to_owned(),
+            time: time_of(id, ours),
+            shown: json!({"backup": id}),
+        };
+        // The share's name and who made it say nothing about the time.
+        let rows = || {
+            vec![
+                row("plex", "zz/plex-20260101-000000", true),
+                row("plex", "backups/plex-20270101-000000", true),
+                row("plex", "ab_20260601_000000/plex.tar.zst", false),
+                row("sonarr", "backups/sonarr-20250101-000000", true),
+            ]
+        };
+        let ids = |rows: Vec<Row>| -> Vec<String> {
+            let id = |row: Row| row.shown["backup"].as_str().unwrap().to_owned();
+            rows.into_iter().map(id).collect()
+        };
+        let (all, left_out) = fit(rows(), 10_000);
+        assert_eq!(left_out, 0);
+        assert_eq!(
+            ids(all),
+            [
+                "backups/plex-20270101-000000",
+                "ab_20260601_000000/plex.tar.zst",
+                "zz/plex-20260101-000000",
+                "backups/sonarr-20250101-000000",
+            ]
+        );
+        let (cut, left_out) = fit(rows(), 180);
+        assert_eq!(left_out, 2);
+        assert_eq!(
+            ids(cut),
+            [
+                "backups/plex-20270101-000000",
+                "backups/sonarr-20250101-000000"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_folder_given_twice_is_backed_up_once() {
+        let paths = |given: &[&str]| -> Vec<PathBuf> {
+            let mnt = Path::new("/mnt");
+            let place = |path: &&str| Place::parse(mnt, Path::new(path)).unwrap();
+            let folders = distinct(given.iter().map(place).collect());
+            folders.iter().map(|place| place.path(mnt)).collect()
+        };
+        let plex = [PathBuf::from("/mnt/user/appdata/plex")];
+        for given in [
+            ["/mnt/cache/appdata/plex", "/mnt/user/appdata/plex"],
+            ["/mnt/cache/appdata/plex/db", "/mnt/user/appdata/plex"],
+            ["/mnt/user/appdata/plex/db", "/mnt/cache/appdata/plex"],
+            ["/mnt/user/appdata/plex/db", "/mnt/user/appdata/plex"],
+        ] {
+            assert_eq!(paths(&given), plex, "{given:?}");
+        }
+        let apart = ["/mnt/cache/appdata/a", "/mnt/user/appdata/b"];
+        assert_eq!(paths(&apart).len(), 2);
+    }
+
+    fn swap(dir: &Path) -> Swap {
+        let open = |name: &str| OwnedFd::from(File::open(dir.join(name)).unwrap());
+        fs::create_dir_all(dir.join("work/0")).unwrap();
+        fs::write(dir.join("work/0/new"), "").unwrap();
+        fs::create_dir_all(dir.join("appdata")).unwrap();
+        Swap {
+            work: open("work"),
+            number: "0".into(),
+            parent: open("appdata"),
+            name: "plex".into(),
+            old: "plex.before-restore-1".into(),
+        }
+    }
+
+    #[test]
+    fn a_restore_swaps_folders_and_can_take_it_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |path: &str| dir.path().join(path).exists();
+        let swap = swap(dir.path());
+        // The app's folder is gone, which is why it is restored.
+        assert!(!swap.forward().unwrap());
+        assert!(at("appdata/plex/new") && !at("appdata/plex.before-restore-1"));
+        swap.back(false).unwrap();
+        assert!(at("work/0/new") && !at("appdata/plex"));
+
+        fs::create_dir(dir.path().join("appdata/plex")).unwrap();
+        fs::write(dir.path().join("appdata/plex/old"), "").unwrap();
+        assert!(swap.forward().unwrap());
+        assert!(at("appdata/plex/new") && at("appdata/plex.before-restore-1/old"));
+        swap.back(true).unwrap();
+        assert!(at("appdata/plex/old") && !at("appdata/plex.before-restore-1"));
+    }
+
+    #[test]
+    fn a_database_check_can_be_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.db");
+        let database = Connection::open(&path).unwrap();
+        database
+            .execute_batch("CREATE TABLE t(a); INSERT INTO t VALUES (1);")
+            .unwrap();
+        drop(database);
+        assert_eq!(test_sqlite(&path, &|| Ok(())), Ok(None));
     }
 }

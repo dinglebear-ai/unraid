@@ -101,7 +101,10 @@ pub(super) fn run(locations: &Locations, sources: &Sources) -> Result<Value, Hos
         );
     }
     let apps = Docker::new(&sources.docker).and_then(|docker| read_apps(&docker));
-    let apps = report.take("what each app can reach", apps);
+    let apps = report.take(
+        "apps that are privileged, control Docker or listen on the network",
+        apps,
+    );
     let mut exposed = Vec::new();
     let (apps, missed) = apps.unwrap_or_default();
     if missed > 0 {
@@ -116,6 +119,14 @@ pub(super) fn run(locations: &Locations, sources: &Sources) -> Result<Value, Hos
             exposed.push(app);
         }
     }
+    report.skip(
+        "other rights that apps have",
+        "folders of this box such as /boot, devices and single privileges aren't looked at",
+    );
+    report.skip(
+        "SSH, VM screens and extra Samba settings",
+        "this doesn't read those settings",
+    );
     report.skip(
         "whether your router lets the internet in",
         "this box can't see its router's port forwards",
@@ -297,15 +308,26 @@ struct App {
     running: bool,
     /// Ports open on the box's own addresses.
     ports: Vec<String>,
+    #[serde(skip_serializing_if = "is_zero")]
+    ports_left_out: usize,
+    /// The app whose network it uses. What is open there is open here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    uses_network_of: Option<String>,
     /// Uses the box's network directly, so every port it opens is the box's.
     host_network: bool,
     /// Has an address of its own on your network, with every port it opens.
     own_address: bool,
     #[serde(skip)]
+    id: String,
+    #[serde(skip)]
     privileged: bool,
     /// The folder or socket it was given that leads to Docker's socket.
     #[serde(skip)]
     docker_socket: Option<String>,
+}
+
+fn is_zero(number: &usize) -> bool {
+    *number == 0
 }
 
 impl App {
@@ -340,6 +362,14 @@ struct Container {
     host_config: HostConfig,
     #[serde(default)]
     mounts: Vec<Mounted>,
+    #[serde(default)]
+    network_settings: NetworkSettings,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "PascalCase", default)]
+struct NetworkSettings {
+    networks: Option<HashMap<String, serde::de::IgnoredAny>>,
 }
 
 #[derive(Deserialize)]
@@ -357,6 +387,8 @@ struct HostConfig {
     network_mode: String,
     #[serde(default)]
     port_bindings: Option<HashMap<String, Option<Vec<Binding>>>>,
+    #[serde(default)]
+    publish_all_ports: bool,
 }
 
 #[derive(Deserialize)]
@@ -388,22 +420,55 @@ fn read_apps(docker: &Docker) -> Result<(Vec<App>, usize), HostError> {
         // One may be removed in between, and that isn't a reason to lose the rest.
         let path = format!("/containers/{}/json", listed.id);
         match docker.get::<Container>(&path) {
-            Ok(container) => apps.push(app(container, &networks)),
+            Ok(container) => apps.push(app(listed.id, container, &networks)),
             Err(_) => {
                 missed += 1;
                 tracing::warn!(id = %listed.id, "skipped an app Docker couldn't describe");
             }
         }
     }
+    join_networks(&mut apps);
     Ok((apps, missed))
 }
 
-fn app(container: Container, networks: &[Network]) -> App {
+/// An app that uses another one's network, such as a VPN's, is open wherever that
+/// one is. Docker lists the ports with the other one only.
+fn join_networks(apps: &mut [App]) {
+    for at in 0..apps.len() {
+        let Some(wanted) = &apps[at].uses_network_of else {
+            continue;
+        };
+        let other = apps
+            .iter()
+            .find(|other| other.id == *wanted || other.name == *wanted);
+        let Some(other) = other else { continue };
+        let (name, ports, left_out) = (
+            other.name.clone(),
+            other.ports.clone(),
+            other.ports_left_out,
+        );
+        let (host_network, own_address) = (other.host_network, other.own_address);
+        let app = &mut apps[at];
+        app.uses_network_of = Some(name);
+        app.ports = ports;
+        app.ports_left_out = left_out;
+        app.host_network = host_network;
+        app.own_address = own_address;
+    }
+}
+
+fn app(id: String, container: Container, networks: &[Network]) -> App {
     let mode = container.host_config.network_mode;
-    let own_address = networks
-        .iter()
-        .find(|network| network.name == mode || network.id == mode)
-        .is_some_and(|network| matches!(network.driver.as_str(), "macvlan" | "ipvlan"));
+    let has_own = |name: &str| {
+        networks
+            .iter()
+            .find(|network| network.name == name || network.id == name)
+            .is_some_and(|network| matches!(network.driver.as_str(), "macvlan" | "ipvlan"))
+    };
+    let own_network = has_own(&mode);
+    // It can have been given more networks than the one it started with.
+    let joined = container.network_settings.networks.unwrap_or_default();
+    let own_address = own_network || joined.keys().any(|name| has_own(name));
     let host_network = mode == "host";
     let mut ports: Vec<String> = container
         .host_config
@@ -411,7 +476,7 @@ fn app(container: Container, networks: &[Network]) -> App {
         .unwrap_or_default()
         .into_iter()
         // Docker ignores published ports on these networks.
-        .filter(|_| !host_network && !own_address)
+        .filter(|_| !host_network && !own_network)
         .flat_map(|(inside, bindings)| {
             bindings
                 .unwrap_or_default()
@@ -421,14 +486,24 @@ fn app(container: Container, networks: &[Network]) -> App {
                     let protocol = inside
                         .split_once('/')
                         .map_or("tcp", |(_, protocol)| protocol);
-                    format!("{}/{protocol}", binding.host_port)
+                    match binding.host_port.as_str() {
+                        "" | "0" => format!("{inside}, on a port that Docker picks"),
+                        port => format!("{port}/{protocol}"),
+                    }
                 })
         })
         .collect();
+    if container.host_config.publish_all_ports && !host_network && !own_network {
+        ports.push("all that its image names, on ports that Docker picks".to_owned());
+    }
     ports.sort();
     ports.dedup();
+    let ports_left_out = ports.len().saturating_sub(MAX_PORTS);
     ports.truncate(MAX_PORTS);
     App {
+        id,
+        uses_network_of: mode.strip_prefix("container:").map(str::to_owned),
+        ports_left_out,
         name: clean(container.name.trim_start_matches('/')),
         running: container.state.running,
         ports,
@@ -515,7 +590,7 @@ mod tests {
                 let body = match path {
                     "/networks" => json!([{"Id": "n1", "Name": "br0", "Driver": "ipvlan"}]),
                     "/containers/json?all=true" => {
-                        json!([{"Id": "a1"}, {"Id": "b2"}, {"Id": "c3"}, {"Id": "d4"}, {"Id": "../x"}])
+                        json!([{"Id": "a1"}, {"Id": "b2"}, {"Id": "c3"}, {"Id": "d4"}, {"Id": "e5"}, {"Id": "f6"}, {"Id": "../x"}])
                     }
                     "/containers/a1/json" => container(
                         "/manager",
@@ -539,6 +614,17 @@ mod tests {
                         json!({"Privileged": true, "NetworkMode": "host", "PortBindings": null}),
                         json!([]),
                     ),
+                    // Goes out through the manager's network, which has the ports.
+                    "/containers/e5/json" => container(
+                        "/behind-vpn",
+                        true,
+                        json!({"Privileged": true, "NetworkMode": "container:a1", "PortBindings": null}),
+                        json!([]),
+                    ),
+                    // Started on a bridge, and was given br0 as well.
+                    "/containers/f6/json" => json!({"Name": "/two-networks", "State": {"Running": true},
+                        "HostConfig": {"NetworkMode": "bridge", "PortBindings": {"80/tcp": [{"HostPort": ""}]}},
+                        "Mounts": [], "NetworkSettings": {"Networks": {"bridge": {}, "br0": {}}}}),
                     _ => json!(null),
                 }
                 .to_string();
@@ -613,6 +699,7 @@ mod tests {
                 ("warning", "Unraid web page"),
                 ("warning", "manager"),
                 ("warning", "manager"),
+                ("warning", "behind-vpn"),
                 ("info", "tv"),
                 ("info", "old"),
             ]
@@ -622,6 +709,8 @@ mod tests {
             json!([
                 {"name": "manager", "running": true, "ports": ["53/udp", "9000/tcp"], "host_network": false, "own_address": false},
                 {"name": "dns", "running": true, "ports": [], "host_network": false, "own_address": true},
+                {"name": "behind-vpn", "running": true, "ports": ["53/udp", "9000/tcp"], "uses_network_of": "manager", "host_network": false, "own_address": false},
+                {"name": "two-networks", "running": true, "ports": ["80/tcp, on a port that Docker picks"], "host_network": false, "own_address": true},
             ])
         );
         assert!(!report.to_string().contains("19000"), "{report}");
@@ -643,7 +732,7 @@ mod tests {
         // Telnet is all that is left, and each gap is named.
         assert_eq!(problems(&report).len(), 1, "{report}");
         let gaps = report["not_checked"].as_array().unwrap().len();
-        assert_eq!(gaps, 4 + 2, "{report}");
+        assert_eq!(gaps, 4 + 4, "{report}");
     }
 
     #[test]

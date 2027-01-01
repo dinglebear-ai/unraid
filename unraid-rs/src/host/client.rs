@@ -167,6 +167,10 @@ impl HostClient {
         match self.exchange(caller, boxes, request).await {
             Ok(Reply::Ok(value)) => Ok(value),
             Ok(Reply::Error(error)) => Err(error),
+            // It got the request and is busy, so a restart would only end that work.
+            Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
+                Err(HostError::new(ErrorCode::Unavailable, error.to_string()))
+            }
             Err(error) => Err(Availability::Unreachable(error.to_string()).refusal()),
         }
     }
@@ -192,6 +196,9 @@ impl HostClient {
                 let mut link = ssh::connect(&way.0, &way.1).await?;
                 // The relay's own words go to stderr, which doesn't get here.
                 ask(&mut link.stream, &envelope).await.map_err(|error| {
+                    if error.kind() == std::io::ErrorKind::TimedOut {
+                        return error;
+                    }
                     std::io::Error::other(format!(
                         "SSH worked, but the helper there gave no answer: {error}. It may be \
                          switched off, or the plugin there may be older than this server"
@@ -216,7 +223,7 @@ async fn ask(
         .map_err(|_| {
             std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
-                "it took too long to answer. If this was a change, it may still go through, so look \
+                "The host helper took too long to answer. If this was a change, it may still go through, so look \
                  before you try again",
             )
         })?
@@ -229,7 +236,7 @@ pub(super) async fn connect_socket(
 ) -> std::io::Result<tokio::net::UnixStream> {
     let stream = timeout(CONNECT_TIMEOUT, tokio::net::UnixStream::connect(socket))
         .await
-        .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))??;
+        .map_err(|_| std::io::Error::other("its socket didn't accept a connection"))??;
     // Anyone but root here is a stand-in for the helper.
     if stream.peer_cred()?.uid() != helper_uid {
         return Err(std::io::Error::other("the socket isn't the host helper's"));
@@ -267,15 +274,11 @@ impl Availability {
                 "The host helper isn't answering ({reason}). The owner of the Unraid box can \
                  switch it on or restart it in {WHERE}."
             ),
-            Self::Ready(hello) if !hello.features.disk_usage => format!(
-                "The host helper is running with disk usage switched off. The owner of the \
-                 Unraid box can turn it on in {WHERE}."
+            Self::Ready(_) => format!(
+                "The host helper is running. Its features have a switch each, and the owner of the \
+                 Unraid box can turn on those that are off in {WHERE}. Its actions need a token \
+                 with the unraid:host scope, and work only for the Unraid box the helper runs on."
             ),
-            Self::Ready(_) => {
-                "The host helper is running. Its actions need a token with the unraid:host scope, and \
-                 work only for the Unraid box the helper runs on."
-                    .to_owned()
-            }
         }
     }
 

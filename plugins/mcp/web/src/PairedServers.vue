@@ -53,7 +53,7 @@ async function allow() {
 }
 
 async function remove(server: PairingState["servers"][number]) {
-  if (!window.confirm(`Stop ${server.name} from using the host helper on this box?`)) return;
+  if (!window.confirm(`Stop ${server.name} from using the host helper on this box? It can't connect again. To cut a connection that is open right now, switch the host helper off.`)) return;
   await change(() => unpairServer(server.key));
 }
 

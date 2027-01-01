@@ -288,10 +288,7 @@ pub(super) fn parse(action: &str, arguments: &Value) -> Result<HostRequest, Tool
 pub(super) fn failed(action: &str, error: HostError) -> ToolError {
     match error.code {
         ErrorCode::InvalidRequest | ErrorCode::NotFound => ToolError::InvalidParams(error.message),
-        _ => ToolError::Host(format!(
-            "ERROR: {action} didn't run\nReason: {}",
-            error.message
-        )),
+        _ => ToolError::Host(format!("ERROR: {action} failed\nReason: {}", error.message)),
     }
 }
 

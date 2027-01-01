@@ -251,12 +251,12 @@ async fn run_cli(mut args: Vec<String>) -> Result<()> {
 async fn build_state(config: Config) -> Result<AppState> {
     let auth_policy = build_auth_policy(&config).await?;
     let servers = UnraidServers::new(&config)?;
-    let history = config
-        .mcp
-        .history
-        .then(|| History::open(&default_data_dir().join("history.db")))
-        .transpose()?
-        .map(Arc::new);
+    // A damaged history file is no reason to go without the rest of the server.
+    let history = config.mcp.history.then(|| {
+        History::open(&default_data_dir().join("history.db"))
+            .inspect_err(|error| tracing::error!(%error, "history is off: couldn't open its file"))
+    });
+    let history = history.and_then(Result::ok).map(Arc::new);
     Ok(AppState {
         config: config.mcp,
         auth_policy,

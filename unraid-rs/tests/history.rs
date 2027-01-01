@@ -77,7 +77,7 @@ async fn a_changed_app_shows_up_and_readings_can_be_followed() {
     .unwrap();
     assert_eq!(
         metrics["series"][0]["latest"],
-        json!(2_100_000_000.0 * 1024.0)
+        json!(2_100_000_000.0 * 1000.0)
     );
     assert!(
         metrics["series"][0].get("forecast").is_none(),

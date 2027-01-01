@@ -17,7 +17,7 @@ use serde_json::Value;
 use super::{DAY, HOUR, History, time};
 use crate::{
     app::UnraidService,
-    health::{NotChecked, clean},
+    health::{MAX_REPORT_BYTES, NotChecked, clean},
     host::protocol::HostRequest,
 };
 
@@ -73,7 +73,8 @@ const SOURCES: &[Source] = &[
         action: "docker",
         path: "/docker/containers",
         // A new ID means the app was updated, edited or reinstalled.
-        fields: &["id", "image", "autoStart", "ports"],
+        // Its ports aren't here, because an app that is stopped has none.
+        fields: &["id", "image", "autoStart"],
     },
     Source {
         name: "plugins",
@@ -178,9 +179,14 @@ impl History {
         self: &Arc<Self>,
         server: &str,
         source: &'static str,
-        new: Settings,
+        mut new: Settings,
         now: i64,
     ) {
+        // Something with no settings is still there. Without a row it would be new
+        // every hour.
+        for settings in new.values_mut().filter(|settings| settings.is_empty()) {
+            settings.insert(String::new(), String::new());
+        }
         let server = server.to_owned();
         let result = self
             .db(move |db| {
@@ -202,9 +208,10 @@ impl History {
                         old.entry(item).or_default().insert(name, value);
                         Ok(())
                     })?;
-                // With the array or Docker stopped, lists come back empty. That isn't
-                // everything being deleted. Plugins don't depend on either.
-                if new.is_empty() && !matches!(source, "plugins" | "api_plugins") {
+                // With the array or Docker stopped, or the boot drive unreadable, lists
+                // come back empty. That isn't everything being deleted. Only the API's
+                // own plugins depend on none of these.
+                if new.is_empty() && source != "api_plugins" {
                     return Ok(());
                 }
                 if let Some(last_read) = last_read {
@@ -305,8 +312,18 @@ impl History {
                 reason,
             });
         }
-        let changes_left_out = changes.len().saturating_sub(MAX_CHANGES);
-        changes.truncate(MAX_CHANGES);
+        let found = changes.len();
+        let mut room = MAX_REPORT_BYTES;
+        let fit = changes.iter().take(MAX_CHANGES).take_while(|change| {
+            // With the spaces that the list around it adds.
+            let size = serde_json::to_string_pretty(change).map_or(0, |text| text.len() + 40);
+            let fits = size <= room;
+            room = room.saturating_sub(size);
+            fits
+        });
+        let shown = fit.count();
+        changes.truncate(shown);
+        let changes_left_out = found - shown;
         Ok(Changes {
             changes,
             changes_left_out,
@@ -396,7 +413,7 @@ fn differences(old: &Settings, new: &Settings) -> Vec<Difference> {
                 let names: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
                 for name in names
                     .into_iter()
-                    .filter(|name| before.get(*name) != after.get(*name))
+                    .filter(|name| !name.is_empty() && before.get(*name) != after.get(*name))
                 {
                     out.push((
                         item.clone(),
@@ -468,6 +485,10 @@ mod tests {
                 ("plex", "image", Some("plex:1"), Some("plex:2"))
             ]
         );
+        // It has no settings, and it isn't new a second time.
+        let same = json!([{"names": ["/plex"], "image": "plex:2", "ports": [{"p": 1}, {"p": 2}]}, {"names": ["/new"]}]);
+        history.compare("", "apps", apps(same), 3 * HOUR).await;
+        assert_eq!(all(&history, true).await.changes.len(), 2);
         assert_eq!(report.changes[0].after, time(HOUR));
         assert_eq!(report.changes[0].before, time(2 * HOUR));
         assert!(report.not_checked.iter().any(|gap| gap.what == "shares"));
@@ -476,18 +497,37 @@ mod tests {
     #[tokio::test]
     async fn removing_the_last_plugin_is_a_change() {
         let history = Arc::new(History::in_memory().unwrap());
-        let plugins = |list: Value| flatten(&list, &[]);
-        history
-            .compare("", "plugins", plugins(json!(["a.plg"])), HOUR)
-            .await;
-        history
-            .compare("", "plugins", plugins(json!([])), 2 * HOUR)
-            .await;
+        let plugins = |list: Value| flatten(&list, &["version"]);
+        let one = || json!([{"name": "a.plg", "version": "1"}]);
+        for source in ["api_plugins", "plugins"] {
+            history.compare("", source, plugins(one()), HOUR).await;
+            history
+                .compare("", source, plugins(json!([])), 2 * HOUR)
+                .await;
+        }
         let report = all(&history, true).await;
+        // Unraid's list of installed plugins is also empty when it can't be read.
+        assert_eq!(report.changes[0].kind, "api_plugins");
         assert_eq!(report.changes.len(), 1);
         assert_eq!(report.changes[0].item, "a.plg");
         assert_eq!(report.changes[0].new, None);
         assert_eq!(report.watched[0].last_read, time(2 * HOUR));
+    }
+
+    #[tokio::test]
+    async fn a_long_list_is_cut_to_what_an_answer_can_hold() {
+        let history = Arc::new(History::in_memory().unwrap());
+        let apps = |version: &str| -> Settings {
+            let image = format!("{version}{}", "x".repeat(200));
+            let one = |n: i32| (format!("app{n}"), [("image".into(), image.clone())].into());
+            (0..100).map(one).collect()
+        };
+        history.compare("", "apps", apps("1"), 0).await;
+        history.compare("", "apps", apps("2"), HOUR).await;
+        let report = all(&history, true).await;
+        assert!(!report.changes.is_empty() && report.changes_left_out > 0);
+        assert_eq!(report.changes.len() + report.changes_left_out, 100);
+        assert!(serde_json::to_string_pretty(&report).unwrap().len() < 40_000);
     }
 
     #[tokio::test]
