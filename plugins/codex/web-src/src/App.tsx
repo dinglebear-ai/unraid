@@ -459,7 +459,7 @@ export function App({ rootElement }: { rootElement: HTMLElement }) {
               </span>
               <div className="uc-brand-copy">
                 <SheetTitle className="aurora-text-section">Codex</SheetTitle>
-                <SheetDescription className="aurora-text-meta">
+                <SheetDescription className="aurora-text-meta uc-brand-subtitle">
                   {surface === "extensions"
                     ? "Extensions workspace"
                     : surface === "inspector"

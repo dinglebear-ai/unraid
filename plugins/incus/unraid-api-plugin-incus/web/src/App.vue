@@ -1593,7 +1593,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="unapi w-full max-w-4xl text-foreground xl:max-w-6xl 2xl:max-w-[1600px] min-[1920px]:max-w-[1880px] min-[2560px]:max-w-[2200px]">
+  <div class="unapi incus-workspace w-full min-w-0 text-foreground 2xl:max-w-[1600px] min-[1920px]:max-w-[1880px] min-[2560px]:max-w-[2200px]">
     <div v-if="loading" class="py-8 text-muted-foreground">Loading incus configuration…</div>
 
     <template v-else>
@@ -1610,16 +1610,20 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Masthead -->
-      <header class="mb-6 flex items-center gap-3 border-b border-border pb-4">
-        <svg width="14" height="20" viewBox="0 0 10 14" fill="none" aria-hidden="true" class="shrink-0 text-foreground">
+      <header class="mb-4 flex flex-wrap items-center gap-3 border-b border-border pb-4">
+        <div class="flex w-full min-w-0 items-start gap-3 sm:w-auto sm:flex-1">
+        <svg width="14" height="20" viewBox="0 0 10 14" fill="none" aria-hidden="true" class="mt-1 shrink-0 text-foreground">
           <path d="M5 0L9 2.5L5 5L1 2.5Z" fill="currentColor" opacity="0.95" />
           <path d="M5 3L9 5.5L5 8L1 5.5Z" fill="currentColor" opacity="0.7" />
           <path d="M5 6L9 8.5L5 11L1 8.5Z" fill="currentColor" opacity="0.45" />
           <path d="M5 9L9 11.5L5 14L1 11.5Z" fill="currentColor" opacity="0.25" />
         </svg>
-        <span class="text-sm font-semibold tracking-[0.14em] uppercase">Incus</span>
-        <span class="text-xs text-muted-foreground">dev containers</span>
-        <div class="ml-auto flex items-center gap-3">
+        <div class="min-w-0">
+          <h2 class="text-xl leading-tight font-semibold">Incus dev containers</h2>
+          <p class="mt-1 text-sm text-muted-foreground">Build isolated images, launch workspaces and manage their resources.</p>
+        </div>
+        </div>
+        <div class="ml-auto flex shrink-0 flex-wrap items-center gap-2">
           <Badge :variant="environmentDegraded ? 'orange' : incusHealthy ? 'green' : 'red'">{{ environmentDegraded ? "Degraded" : incusHealthy ? "Reachable" : "Not running" }}</Badge>
           <Button size="sm" variant="outline" @click="refreshStatus">Refresh</Button>
         </div>
@@ -2035,57 +2039,43 @@ onBeforeUnmount(() => {
 
       <!-- Jails tab -->
       <section v-else-if="activeTab === 'jails'" id="incus-panel-jails" role="tabpanel" aria-labelledby="incus-tab-jails" tabindex="0">
-        <!-- Dashboard: live summary cards -->
-        <p class="mb-2 text-xs font-semibold tracking-[0.08em] uppercase text-muted-foreground">Dashboard</p>
-        <div class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <div class="rounded-lg border border-border bg-card p-3">
-            <p class="text-[10px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">Total Containers</p>
-            <p class="mt-1 font-mono text-xl">{{ jails.length }}</p>
+        <!-- One status strip, not six equally weighted cards. -->
+        <div class="mb-4 rounded-lg border border-border bg-card">
+          <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+            <h3 class="text-base font-semibold">Container fleet</h3>
+            <span class="text-xs text-muted-foreground">Live resource summary</span>
           </div>
-          <div class="rounded-lg border border-border bg-card p-3">
-            <p class="text-[10px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">Running</p>
-            <p class="mt-1 font-mono text-xl">{{ runningJails.length }}</p>
-          </div>
-          <div class="rounded-lg border border-border bg-card p-3">
-            <p class="text-[10px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">Stopped</p>
-            <p class="mt-1 font-mono text-xl">{{ stoppedJailsCount }}</p>
-          </div>
-          <div class="rounded-lg border border-border bg-card p-3">
-            <p class="text-[10px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">Daemon</p>
-            <div class="mt-1.5">
-              <Badge :variant="environmentDegraded ? 'orange' : incusHealthy ? 'green' : 'red'">{{ environmentDegraded ? "Degraded" : incusHealthy ? "Reachable" : "Not running" }}</Badge>
+          <dl class="incus-fleet-metrics grid grid-cols-2 sm:grid-cols-5 border-t border-border">
+            <div class="px-4 py-3">
+              <dt class="text-xs text-muted-foreground">Total containers</dt>
+              <dd class="mt-1 text-xl font-semibold tabular-nums">{{ jails.length }}</dd>
             </div>
-          </div>
-          <div class="rounded-lg border border-border bg-card p-3">
-            <p class="text-[10px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">Memory In Use</p>
-            <p class="mt-1 font-mono text-xl">{{ formatBytes(totalMemoryUsageBytes) }}</p>
-          </div>
-          <div class="rounded-lg border border-border bg-card p-3">
-            <p class="text-[10px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">Total CPU (live)</p>
-            <p class="mt-1 font-mono text-xl">{{ totalCpuRateLabel() }}</p>
-            <svg
-              v-if="fleetHistory.length >= 2"
-              viewBox="0 0 80 24"
-              width="80"
-              height="24"
-              class="mt-1 text-primary"
-              preserveAspectRatio="none"
-            >
-              <polyline
-                :points="sparklinePoints(fleetHistory, 'cpuPct')"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.5"
-              />
-            </svg>
-            <p class="mt-0.5 text-[10px] text-muted-foreground">last ~2 min, sum of running containers</p>
-          </div>
+            <div class="px-4 py-3">
+              <dt class="text-xs text-muted-foreground">Running</dt>
+              <dd class="mt-1 text-xl font-semibold tabular-nums">{{ runningJails.length }}</dd>
+            </div>
+            <div class="px-4 py-3">
+              <dt class="text-xs text-muted-foreground">Stopped</dt>
+              <dd class="mt-1 text-xl font-semibold tabular-nums">{{ stoppedJailsCount }}</dd>
+            </div>
+            <div class="px-4 py-3">
+              <dt class="text-xs text-muted-foreground">Memory in use</dt>
+              <dd class="mt-1 text-xl font-semibold tabular-nums">{{ formatBytes(totalMemoryUsageBytes) }}</dd>
+            </div>
+            <div class="px-4 py-3">
+              <dt class="text-xs text-muted-foreground">Total CPU (live)</dt>
+              <dd class="mt-1 text-xl font-semibold tabular-nums">{{ totalCpuRateLabel() }}</dd>
+              <svg v-if="fleetHistory.length >= 2" viewBox="0 0 80 24" width="80" height="24"
+                class="mt-1 text-primary" preserveAspectRatio="none" aria-hidden="true">
+                <polyline :points="sparklinePoints(fleetHistory, 'cpuPct')" fill="none" stroke="currentColor" stroke-width="1.5" />
+              </svg>
+            </div>
+          </dl>
+          <details class="border-t border-border px-4 py-2 text-xs text-muted-foreground">
+            <summary class="cursor-pointer">How live CPU is calculated</summary>
+            <p class="mt-2 max-w-prose">CPU shown here is a live rate (% of one core), computed from the change in cumulative CPU time between polls every 5 seconds. The sparkline is a rolling ~2-minute client-side window that resets on page reload; nothing is persisted server-side.</p>
+          </details>
         </div>
-        <HelpText class="mb-6">
-          CPU shown here is a live rate (% of one core), computed from the change in cumulative CPU time between
-          polls every 5 seconds — not the raw counter Incus reports, which only ever goes up. The sparkline is a
-          rolling client-side window that resets on page reload; nothing is persisted server-side.
-        </HelpText>
 
         <!-- Network & ACL status — real, already-loaded config, not a per-jail live check -->
         <div class="mb-6 grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
@@ -2142,20 +2132,19 @@ onBeforeUnmount(() => {
           </div>
           <p v-if="newJailName && newJailNameError" class="mt-2 text-xs text-destructive">{{ newJailNameError }}</p>
           <div class="mt-3 flex items-center gap-2.5">
-            <Switch id="launch-allow-sudo" v-model="launchAllowSudo" />
+            <Switch id="launch-allow-sudo" v-model="launchAllowSudo" aria-describedby="launch-sudo-risk" />
             <label for="launch-allow-sudo" class="cursor-pointer text-xs">
               Allow sudo (NOPASSWD) for the agent user
             </label>
           </div>
-          <HelpText>
-            "Default" launches from Config → Container Defaults' image (the golden master, if one is set).
-            Picking a specific image here launches from that image instead, just for this container — it
-            doesn't change the default. Every launch, from any image, gets its own independent root filesystem;
-            nothing is shared between containers built from the same source image. Sudo is off by default on
-            purpose — the agent user having no path to root is what keeps a compromised dependency from
-            escalating inside the container. Turning it on trades that away for convenience; you can also grant
-            or check it later, per-container, from its Details panel.
-          </HelpText>
+          <p id="launch-sudo-risk" class="mt-2 rounded-md border border-orange/40 bg-orange/10 px-3 py-2 text-xs">
+            <strong>Passwordless sudo allows the agent user to become root inside the container.</strong>
+            It is off by default to prevent compromised dependencies from escalating.
+          </p>
+          <details class="mt-3 text-xs text-muted-foreground">
+            <summary class="cursor-pointer">Image selection and isolation details</summary>
+            <p class="mt-2 max-w-prose">“Default” uses the Config → Container Defaults image (the golden master, if set). Choosing another image applies only to this container and does not change the default. Every launch has an independent root filesystem, even from the same source image. You can grant or check sudo later in the container's Details panel.</p>
+          </details>
         </div>
         </div>
 
@@ -2170,12 +2159,11 @@ onBeforeUnmount(() => {
               @click="deleteStoppedJails"
             >{{ deletingStopped ? "Deleting…" : `Delete ${stoppedJailsCount} stopped` }}</Button>
           </div>
-          <HelpText>
-            "On bridge" means this container's address falls inside the configured subnet — a real check, not a
-            claim that the LAN-ban ACL is actively enforced for it specifically (that's a daemon-level policy on
-            the whole bridge, shown above under Network &amp; ACL). Each row's mini charts are the same rolling
-            client-side window as the summary cards above.
-          </HelpText>
+          <p class="mb-2 text-xs text-muted-foreground">“On bridge” checks the container's address against the configured subnet; it does not verify active ACL enforcement.</p>
+          <details class="mb-3 text-xs text-muted-foreground">
+            <summary class="cursor-pointer">About network and resource indicators</summary>
+            <p class="mt-1 max-w-prose">LAN-ban ACL enforcement is a daemon-level policy on the whole bridge, configured above under Network &amp; ACL. Each row's mini charts use the same rolling client-side window as the fleet summary.</p>
+          </details>
 
           <p v-if="jails.length === 0" class="text-sm text-muted-foreground">
             No containers yet — launch one above to get started.
@@ -2189,12 +2177,12 @@ onBeforeUnmount(() => {
             <div
               v-for="jail in jails"
               :key="jail.name"
-              class="rounded-lg border border-border p-3"
+              class="incus-container-row min-w-0 rounded-lg border border-border p-3"
               :class="detailsJailName === jail.name ? 'border-primary/50' : 'border-border'"
             >
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex min-w-0 items-center gap-2">
-                  <span class="truncate font-mono text-[13px] font-medium">{{ jail.name }}</span>
+                <div class="flex min-w-0 flex-wrap items-center gap-2">
+                  <span class="min-w-0 break-all font-mono text-sm font-semibold">{{ jail.name }}</span>
                   <span
                     v-if="jailOnBridgeSubnet(jail)"
                     class="shrink-0 inline-flex items-center rounded-full bg-unraid-green-200 px-1.5 py-0.5 text-[10px] font-semibold text-unraid-green-800"
@@ -2250,7 +2238,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
-              <div class="mt-3 flex flex-wrap gap-2">
+              <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
                 <Button size="sm" variant="outline" @click="jailAction(jail.name, 'start')">Start</Button>
                 <Button size="sm" variant="outline" @click="jailAction(jail.name, 'stop')">Stop</Button>
                 <Button
@@ -2262,9 +2250,10 @@ onBeforeUnmount(() => {
                 <Button
                   size="sm"
                   variant="outline"
+                  :aria-expanded="detailsJailName === jail.name"
                   @click="toggleJailDetails(jail.name)"
                 >{{ detailsJailName === jail.name ? "Hide manage" : "Manage" }}</Button>
-                <Button size="sm" variant="destructive" @click="deleteJail(jail.name)">Delete</Button>
+                <Button size="sm" variant="outline" class="incus-danger ml-auto" @click="deleteJail(jail.name)">Delete</Button>
               </div>
 
               <div v-if="detailsJailName === jail.name" class="mt-3 rounded-md border border-border bg-muted/30 p-3">

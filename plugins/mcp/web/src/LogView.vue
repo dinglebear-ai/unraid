@@ -7,7 +7,7 @@
  * logger name.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { Button, Switch } from "./components/ui";
+import { Switch } from "./components/ui";
 import { fetchLogs } from "./lib/config-client";
 
 const raw = ref("");
@@ -179,24 +179,25 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-2 rounded-lg border p-3 h-full" style="background: #07131c; border-color: #1d3d4e; min-height: 320px">
-    <div class="flex items-center justify-between">
-      <div class="flex items-center gap-2">
-        <span class="text-[11px] font-semibold tracking-[0.08em] uppercase" style="color: #a7bcc9">Server log</span>
-        <span class="font-mono text-xs" style="color: #7c93a1">/var/log/unraid-mcp/server.log</span>
-      </div>
-      <div class="flex items-center gap-3">
+  <section class="mcp-log flex min-w-0 flex-col gap-3 rounded-lg border p-3" aria-labelledby="mcp-log-heading">
+    <div class="min-w-0">
+      <h3 id="mcp-log-heading" class="text-base font-semibold">Server log</h3>
+      <p class="mt-1 break-all font-mono text-xs mcp-log-path">/var/log/unraid-mcp/server.log</p>
+    </div>
+    <div class="mcp-log-toolbar flex min-w-0 flex-wrap items-center gap-2">
         <input
           v-model="search"
           type="search"
-          placeholder="filter…"
-          class="h-7 w-40 rounded-md border bg-transparent px-2 text-xs"
+          placeholder="Filter log…"
+          aria-label="Filter server log"
+          class="h-9 min-w-0 flex-1 basis-32 rounded-md border bg-transparent px-2 text-xs"
           style="border-color: #1d3d4e; color: #e6f4fb"
         />
         <select
           v-model="minLevel"
-          class="h-7 rounded-md border bg-transparent px-1.5 text-xs"
+          class="h-9 rounded-md border bg-transparent px-1.5 text-xs"
           style="border-color: #1d3d4e; color: #e6f4fb"
+          aria-label="Minimum severity"
           title="Minimum severity"
         >
           <option value="">all levels</option>
@@ -208,7 +209,7 @@ onBeforeUnmount(() => {
           lines
           <select
             v-model.number="lineCount"
-            class="h-7 rounded-md border bg-transparent px-1.5 text-xs"
+            class="h-9 rounded-md border bg-transparent px-1.5 text-xs"
             style="border-color: #1d3d4e; color: #e6f4fb"
             @change="refresh()"
           >
@@ -218,13 +219,12 @@ onBeforeUnmount(() => {
           </select>
         </label>
         <div class="flex items-center gap-1.5">
-          <Switch :model-value="auto" @update:model-value="setAuto($event)" />
+          <Switch :model-value="auto" aria-label="Follow server log" @update:model-value="setAuto($event)" />
           <span class="text-xs" style="color: #a7bcc9">Follow</span>
         </div>
-        <Button size="sm" variant="ghost" class="px-2" :disabled="loading" @click="refresh()">
-          {{ loading ? "…" : "Refresh" }}
-        </Button>
-      </div>
+        <button type="button" class="mcp-log-refresh rounded-md px-3 py-2 text-sm font-medium" :disabled="loading" @click="refresh()">
+          {{ loading ? "Refreshing…" : "Refresh" }}
+        </button>
     </div>
 
     <div
@@ -238,7 +238,8 @@ onBeforeUnmount(() => {
 
     <div
       ref="pane"
-      class="flex-1 min-h-0 overflow-auto rounded-md font-mono text-xs leading-relaxed"
+      class="mcp-log-pane flex-1 min-h-0 min-w-0 overflow-auto rounded-md font-mono text-xs leading-relaxed"
+      tabindex="0" aria-label="Server log output"
       style="background: #07111a; border: 1px solid #142a37"
     >
       <div
@@ -248,7 +249,7 @@ onBeforeUnmount(() => {
         style="border-left: 2px solid"
         :style="{ borderLeftColor: ln.rail }"
       >
-        <code class="flex-1">
+        <code class="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <span v-for="(s, j) in ln.segs" :key="j" :style="{ color: s.c, fontWeight: s.b ? 600 : 400 }">{{ s.t }}</span>
         </code>
       </div>
@@ -260,5 +261,5 @@ onBeforeUnmount(() => {
     <p v-if="search || minLevel" class="text-xs" style="color: #7c93a1">
       showing {{ lines.length }} of {{ totalLines }} lines
     </p>
-  </div>
+  </section>
 </template>

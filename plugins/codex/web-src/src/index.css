@@ -2146,7 +2146,7 @@
     --aurora-border-default: var(--gray-200, #d3d3d3);
     --aurora-border-strong: var(--gray-300, #cccccc);
     --aurora-text-primary: var(--black, #1d1b1b);
-    --aurora-text-muted: var(--gray-500, #808080);
+    --aurora-text-muted: var(--gray-700, #595959);
     --aurora-accent-primary: var(--orange-500, #ff8c2f);
     --aurora-accent-strong: var(--orange-800, #f15a2c);
     --aurora-accent-deep: var(--orange-900, #d63301);
@@ -2209,7 +2209,7 @@
     --aurora-control-surface: var(--gray-700, #303030);
     --aurora-hover-bg: var(--gray-600, #404040);
     --aurora-border-default: var(--gray-700, #303030);
-    padding-block: 5px !important;
+    padding-block: 9px !important;
     color: var(--white, #ffffff);
     border-top: 3px solid var(--orange-500, #ff8c2f);
     border-bottom: 1px solid var(--gray-700, #303030);
@@ -2219,7 +2219,7 @@
 
   .uc-theme-unraid .uc-header-popover {
     --aurora-text-primary: var(--black, #1d1b1b);
-    --aurora-text-muted: var(--gray-500, #808080);
+    --aurora-text-muted: var(--gray-700, #595959);
     --aurora-control-surface: var(--white, #ffffff);
     --aurora-hover-bg: var(--gray-150, #e8e8e8);
     --aurora-border-default: var(--gray-200, #d3d3d3);
@@ -2282,21 +2282,56 @@
     color: color-mix(in srgb, var(--orange-900, #d63301) 85%, var(--black, #1d1b1b));
   }
 
-  .uc-theme-unraid .uc-quick-start {
-    min-height: 100px !important;
-    border-color: var(--gray-200, #d3d3d3) !important;
-    border-radius: 6px !important;
-    background: var(--white, #ffffff) !important;
-    box-shadow: 0 1px 2px var(--black-opacity-10, rgba(0, 0, 0, 0.1)) !important;
+  /* Native theme: a compact list of actions rather than three cramped cards. */
+  .uc-theme-unraid .uc-quick-starts {
+    grid-template-columns: 1fr;
+    width: min(100%, 420px);
+    gap: 0;
+    border: 1px solid var(--gray-200, #d3d3d3);
+    border-radius: 7px;
+    background: var(--white, #ffffff);
   }
 
+  .uc-theme-unraid .uc-quick-start {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto;
+    align-items: center;
+    justify-items: start;
+    min-height: 60px !important;
+    column-gap: 12px !important;
+    row-gap: 4px !important;
+    padding: 10px 12px !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--gray-200, #d3d3d3) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    white-space: normal;
+    transform: none !important;
+  }
+
+  .uc-theme-unraid .uc-quick-start:first-child { border-radius: 7px 7px 0 0 !important; }
+  .uc-theme-unraid .uc-quick-start:last-child { border-bottom: 0 !important; border-radius: 0 0 7px 7px !important; }
+
   .uc-theme-unraid .uc-quick-start:hover {
-    border-color: var(--orange-500, #ff8c2f) !important;
-    box-shadow: 0 2px 5px var(--black-opacity-10, rgba(0, 0, 0, 0.1)) !important;
+    background: var(--aurora-hover-bg) !important;
+    box-shadow: none !important;
+  }
+
+  .uc-theme-unraid .uc-quick-start:focus-visible {
+    outline: 2px solid var(--orange-900, #d63301);
+    outline-offset: -3px;
+    box-shadow: none !important;
+  }
+
+  .uc-theme-unraid .uc-quick-start-copy,
+  .uc-theme-unraid .uc-quick-start-description {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .uc-theme-unraid .uc-quick-start-icon {
-    color: var(--orange-800, #f15a2c);
+    color: var(--orange-900, #d63301);
     border-color: var(--orange-100, #ffdfb9);
     border-radius: 5px;
     background: color-mix(in srgb, var(--orange-100, #ffdfb9) 55%, var(--white, #ffffff));
@@ -2376,7 +2411,7 @@
 
   .uc-theme-unraid .uc-prompt > div > div[aria-busy]:focus-within {
     border-color: var(--orange-500, #ff8c2f) !important;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--orange-500, #ff8c2f) 24%, transparent) !important;
+    box-shadow: 0 0 0 1px var(--orange-900, #d63301) !important;
   }
 
   .uc-theme-unraid .aurora-btn {
@@ -2476,7 +2511,7 @@
 
     .uc-quick-start,
     .uc-theme-unraid .uc-quick-start {
-      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-columns: auto minmax(0, 1fr) auto;
       grid-template-rows: auto;
       align-items: center;
       min-height: 72px !important;
@@ -2822,5 +2857,20 @@
       animation: none !important;
       transition: none !important;
     }
+  }
+}
+
+/* The sheet title names the product; retain its supporting description in the
+   accessibility tree when mobile controls leave insufficient visual space. */
+@media (max-width: 480px) {
+  .uc-theme-unraid .uc-brand-subtitle {
+    position: absolute;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
   }
 }
