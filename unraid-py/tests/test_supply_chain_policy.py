@@ -49,6 +49,15 @@ def test_local_action_changes_trigger_workflow_policy() -> None:
     assert '".github/actions/**"' in push_filter
 
 
+def test_shared_kache_setup_requires_engine_in_verified_archive() -> None:
+    action = (MONOREPO_ROOT / ".github" / "actions" / "setup-rust-kache" / "action.yml").read_text()
+    assert "command -v kache-engine" in action
+    assert "kache-engine --version" in action
+    assert "for binary in kache kache-engine" in action
+    assert "sha256sum -c" in action
+    assert 'install -Dm755 "$extracted" "$RUNNER_TEMP/kache-bin/$binary"' in action
+
+
 def test_audit_targets_locked_application_graph() -> None:
     workflow = _workflows()["ci.yml"]
     assert "uv export --frozen --no-dev --no-emit-project" in workflow

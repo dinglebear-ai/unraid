@@ -110,7 +110,10 @@ runs:
       run: |
         set -euo pipefail
         if command -v kache >/dev/null 2>&1 &&
-           kache --version | grep -qE " ${KACHE_VERSION//./\\.}$"; then
+           command -v kache-engine >/dev/null 2>&1 &&
+           [ "$(dirname "$(command -v kache)")" = "$(dirname "$(command -v kache-engine)")" ] &&
+           kache --version | grep -qE " ${KACHE_VERSION//./\\.}$" &&
+           kache-engine --version | grep -qE " ${KACHE_VERSION//./\\.}$"; then
           exit 0
         fi
         case "$(uname -m)" in
@@ -125,9 +128,13 @@ runs:
         curl -fsSL --retry 3 -o "$temp/$artifact.sha256" "$url.sha256"
         (cd "$temp" && sha256sum -c --status "$artifact.sha256")
         tar -xzf "$temp/$artifact" -C "$temp"
-        install -Dm755 "$(find "$temp" -type f -name kache | head -n1)" "$RUNNER_TEMP/kache-bin/kache"
+        for binary in kache kache-engine; do
+          extracted="$(find "$temp" -type f -name "$binary" -print -quit)"
+          test -n "$extracted" || { echo "::error::Kache release lacks $binary"; exit 1; }
+          install -Dm755 "$extracted" "$RUNNER_TEMP/kache-bin/$binary"
+          "$RUNNER_TEMP/kache-bin/$binary" --version | grep -qE " ${KACHE_VERSION//./\\.}$"
+        done
         echo "$RUNNER_TEMP/kache-bin" >> "$GITHUB_PATH"
-        "$RUNNER_TEMP/kache-bin/kache" --version
 
     - name: Configure job-private Kache with native AWS profile
       if: steps.profile.outputs.usable == 'true'
