@@ -1518,7 +1518,7 @@ dependencies = [
 
 [[package]]
 name = "lab-auth"
-version = "0.8.0"
+version = "0.15.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
