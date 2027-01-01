@@ -181,6 +181,12 @@ export const SECTIONS: Section[] = [
         kind: "toggle",
       },
       {
+        key: "HOST_HELPER_UPGRADE_CHECK",
+        label: "Upgrade check details",
+        help: "Lets the helper add to the upgrade check: the Unraid versions each plugin allows, free space on the boot drive, and whether its start-up file and driver settings were changed. It only reads, and never returns what is in those files.",
+        kind: "toggle",
+      },
+      {
         key: "UNRAID_RMCP_ALLOW_HOST_ACTIONS",
         label: "Let MCP clients use it",
         help: "Adds the unraid:host scope to the bearer token above and lets OAuth clients ask for it. Off, no client can reach the helper. It has no effect while HTTP auth is disabled or the server is bound to loopback.",

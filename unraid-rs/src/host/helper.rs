@@ -32,7 +32,7 @@ use super::{
     },
     security_check,
     storage::{Locations, ensure_this_box},
-    switches,
+    switches, upgrade_facts,
 };
 
 pub const SOCKET: &str = "/var/run/unraid-mcp/host-helper.sock";
@@ -48,6 +48,7 @@ pub struct Helper {
     switches: PathBuf,
     locations: Locations,
     security: security_check::Sources,
+    upgrade: upgrade_facts::Sources,
     scans: Scans,
 }
 
@@ -57,6 +58,7 @@ impl Default for Helper {
             switches: switches::SWITCHES_FILE.into(),
             locations: Locations::default(),
             security: security_check::Sources::default(),
+            upgrade: upgrade_facts::Sources::default(),
             scans: Scans::default(),
         }
     }
@@ -115,6 +117,7 @@ impl Helper {
             | HostRequest::DiskUsageResult { .. }
             | HostRequest::DiskUsageCancel { .. } => features.disk_usage,
             HostRequest::SecurityCheck {} => features.security_check,
+            HostRequest::UpgradeFacts {} => features.upgrade_check,
         };
         let caller: String = envelope.caller.chars().take(MAX_LOGGED_CALLER).collect();
         let shown = serde_json::to_string(&Shown { request: &request }).unwrap_or_default();
@@ -171,6 +174,10 @@ impl Helper {
             }),
             HostRequest::DiskUsageCancel { id } => self.scans.cancel(id.as_deref()),
             HostRequest::SecurityCheck {} => security_check::run(&self.locations, &self.security),
+            HostRequest::UpgradeFacts {} => {
+                serde_json::to_value(upgrade_facts::read(&self.upgrade)?)
+                    .map_err(|error| HostError::new(ErrorCode::Internal, error.to_string()))
+            }
         }
     }
 }
@@ -328,6 +335,7 @@ mod tests {
                 mountinfo: dir.join("mountinfo"),
             },
             security: security_check::Sources::default(),
+            upgrade: upgrade_facts::Sources::default(),
             scans: Scans::default(),
         })
     }

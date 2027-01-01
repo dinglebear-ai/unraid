@@ -7,6 +7,7 @@ pub mod apps;
 pub mod config;
 mod docker_restart;
 pub mod graphql;
+pub mod upgrade;
 
 /// Typed GraphQL operations (cynic) — spike for compile-time query checking.
 mod gql_typed;
@@ -150,6 +151,14 @@ pub mod testing {
         AppState {
             apps: Arc::new(AppCatalog::for_tests(vec![url.to_string()])),
             ..state_with_upstream("http://127.0.0.1:1/graphql")
+        }
+    }
+
+    /// A loopback `AppState` for `url`, with everything public served by `public`.
+    pub fn state_with_public_data(url: &str, public: &str) -> AppState {
+        AppState {
+            apps: Arc::new(AppCatalog::for_upgrade_tests(public)),
+            ..state_with_upstream(url)
         }
     }
 

@@ -256,6 +256,7 @@ Selectors are applied to canonical actions before projection, so the same `[mcp.
 | Action | Description | Required params | Optional params |
 |---|---|---|---|
 | `health_check` | One report on what's wrong: disks, parity, disk temperatures, space, containers, UPS, alerts and syslog errors. See [Health check](#health-check). | none | none |
+| `upgrade_check` | What a newer Unraid would break or change on this server. See [Upgrade check](#upgrade-check). | none | `version` |
 | `app_search` | Search Community Applications for Docker apps and plugins. See [App search](#app-search). | `query` | `kind`, `limit`, `offset` |
 | `array` | Array state, disk health, parity check status, and capacity. | none | none |
 | `disks` | Physical disks with SMART status, temperature, size, interface, and partitions. | none | `limit`, `offset`, `name` |
@@ -286,6 +287,28 @@ one call. It only reads.
 
 The syslog check reads the newest 5,000 lines of `/var/log/syslog`, which Unraid starts
 afresh at each boot.
+
+### Upgrade Check
+
+`upgrade_check` compares your server with a newer Unraid release, or with one you name in
+`version`. It only reads, and never says that an upgrade is safe.
+
+- **Installed plugins** are sorted by the evidence against them. `certain`: the plugin's own
+  file or the new release's start-up script rules it out. `strong`: Community Applications
+  marks it. `likely`: release notes mention it, or its installed version decides and isn't
+  known. All others are named under `no_information`.
+- **Release notes** of every release in between are read for known issues and rolling back,
+  each quoted with its link.
+- **Before you upgrade** lists disabled disks. With the host helper's **Upgrade check
+  details** it also covers each plugin's own version limit, free space on the boot drive, and
+  changes to its start-up file and driver settings.
+- **`not_checked`** names what it couldn't see. How old your boot drive backup is always
+  stays there, because Unraid keeps no record.
+- **Internet access:** it reads `releases.unraid.net`, `raw.githubusercontent.com` and the
+  app list. Your plugin names are compared on this server and aren't sent anywhere. To turn
+  it off, add `upgrade_check` to `UNRAID_RMCP_DISABLED_TOOLS`.
+
+There is no CLI command for it.
 
 ### App Search
 
@@ -514,8 +537,9 @@ It is off until you switch it on in **Settings > Unraid MCP**, under **Host
 helper**. Three switches have to be on:
 
 1. **Run the host helper** starts the process.
-2. **Disk usage** and **Security check** each allow one group of actions. The MCP server
-   can't change these or the first switch.
+2. **Disk usage** and **Security check** each allow one group of actions, and **Upgrade
+   check details** adds to `upgrade_check`. The MCP server can't change these or the first
+   switch.
 3. **Let MCP clients use it** lets this server grant the `unraid:host` scope.
 
 Host actions also need sign-in, so they are unavailable over stdio, with HTTP auth

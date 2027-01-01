@@ -195,6 +195,17 @@ for another way: without it there are only totals per disk.
   `runraid --server <name> host add` on the machine this server runs on. Tell them that. Don't try it
   yourself, and don't answer with another box's figures.
 
+## Upgrading Unraid
+
+`upgrade_check` answers "will the new version break anything?". It works without the helper.
+
+- **Never call an upgrade safe.** Give the strength of each group as it stands: `certain`,
+  `strong`, `likely`. A `likely` line is often just a mention, so read it before you call it a
+  problem.
+- **Name the plugins under `no_information`.** Nothing was found about them, good or bad.
+- **Pass on `before_you_upgrade` and `not_checked`,** and advise a new boot drive backup.
+- **It can't upgrade anything.** That's done on the Unraid web page.
+
 ## What's exposed
 
 `security_check` also needs the helper, with a switch of its own. It reports settings, not bugs.
@@ -216,6 +227,7 @@ run a command. Say so and point to the Unraid web page instead of trying a near 
 | --- | --- |
 | Quick health check | `health_check` |
 | What's exposed? | `security_check` |
+| Can I upgrade Unraid? | `upgrade_check` |
 | Is a disk failing? | `health_check`, then `array` for its counters or `log_file` on the syslog for more lines |
 | Why did a container stop? | `health_check` or `docker` for its ID and exit status, then `docker_logs` with that ID and `tail=200` |
 | Update a container | `docker` (`isUpdateAvailable`), `docker_update_container`, then `docker` again. `refresh_docker_digests` rechecks what's available |

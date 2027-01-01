@@ -92,6 +92,7 @@ const SWITCHES = [
     'HOST_HELPER' => 'HELPER',
     'HOST_HELPER_DISK_USAGE' => 'DISK_USAGE',
     'HOST_HELPER_SECURITY_CHECK' => 'SECURITY_CHECK',
+    'HOST_HELPER_UPGRADE_CHECK' => 'UPGRADE_CHECK',
 ];
 
 /** Old Python-server keys accepted while installed configurations migrate. */

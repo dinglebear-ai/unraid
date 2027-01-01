@@ -33,6 +33,8 @@ mod docker;
 #[cfg(target_os = "linux")]
 pub mod helper;
 #[cfg(target_os = "linux")]
+mod program;
+#[cfg(target_os = "linux")]
 pub mod relay;
 #[cfg(target_os = "linux")]
 mod security_check;
@@ -40,5 +42,7 @@ mod security_check;
 mod storage;
 #[cfg(target_os = "linux")]
 mod switches;
+#[cfg(target_os = "linux")]
+mod upgrade_facts;
 #[cfg(target_os = "linux")]
 mod walk;

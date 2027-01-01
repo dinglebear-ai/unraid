@@ -2,6 +2,7 @@ mod app_search;
 pub(crate) mod arg_helpers;
 mod health_check;
 pub(crate) mod paginate;
+mod upgrade_check;
 
 use serde_json::{Value, json};
 use thiserror::Error;
@@ -299,6 +300,7 @@ async fn dispatch_action(
 
     match action {
         "health_check" => health_check::run(state).await,
+        "upgrade_check" => upgrade_check::run(state, string_arg(args, "version").as_deref()).await,
         "array" => svc!(state.service.array()),
         "disks" => svc!(state.service.disks()),
 

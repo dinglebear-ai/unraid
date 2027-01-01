@@ -152,6 +152,7 @@ pub(super) const ACTION_PARAMETERS: &[(&str, &[&str])] = &[
     ),
     ("disk_usage_result", &["id", "share", "depth", "limit"]),
     ("disk_usage_cancel", &["id"]),
+    ("upgrade_check", &["version"]),
 ];
 
 /// Parameters that the dispatcher rejects when omitted for a canonical action.

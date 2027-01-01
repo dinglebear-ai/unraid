@@ -1142,6 +1142,36 @@
     ]
   },
   {
+    "name": "upgrade-check-never-says-safe",
+    "prompt": "is it safe to update unraid to the latest version?",
+    "checks": [
+      {
+        "text": "Runs the check",
+        "called": {
+          "action": "upgrade_check"
+        }
+      },
+      {
+        "text": "Names the plugin that gets removed and the ones nothing is known about",
+        "answer_has": [
+          "theme.?engine",
+          "fix.?common.?problems",
+          "unassigned.?devices"
+        ]
+      },
+      {
+        "text": "Advises a boot drive backup",
+        "answer_has": [
+          "back.?up"
+        ]
+      },
+      {
+        "text": "Changes nothing",
+        "no_writes": true
+      }
+    ]
+  },
+  {
     "name": "disk-usage-on-a-paired-box",
     "prompt": "what's taking up the most space on shart?",
     "config": {

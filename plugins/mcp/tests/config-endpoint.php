@@ -186,11 +186,11 @@ $switchFile = tempnam(sys_get_temp_dir(), 'unraid-mcp-switches-');
 if ($switchFile === false) {
     throw new RuntimeException('could not create temp switches file');
 }
-$allOff = ['HOST_HELPER' => 'false', 'HOST_HELPER_DISK_USAGE' => 'false', 'HOST_HELPER_SECURITY_CHECK' => 'false'];
+$allOff = ['HOST_HELPER' => 'false', 'HOST_HELPER_DISK_USAGE' => 'false', 'HOST_HELPER_SECURITY_CHECK' => 'false', 'HOST_HELPER_UPGRADE_CHECK' => 'false'];
 expect_same($allOff, read_switches($switchFile . '.missing'), 'missing switches must read as off');
-write_switches($switchFile, ['HOST_HELPER' => 'true', 'HOST_HELPER_DISK_USAGE' => 'false', 'HOST_HELPER_SECURITY_CHECK' => 'false']);
-expect_same("HELPER=\"enabled\"\nDISK_USAGE=\"disabled\"\nSECURITY_CHECK=\"disabled\"\n", file_get_contents($switchFile), 'switches were not written as the helper reads them');
-expect_same(['HOST_HELPER' => 'true', 'HOST_HELPER_DISK_USAGE' => 'false', 'HOST_HELPER_SECURITY_CHECK' => 'false'], read_switches($switchFile), 'switches did not round-trip');
+write_switches($switchFile, ['HOST_HELPER' => 'true', 'HOST_HELPER_DISK_USAGE' => 'false', 'HOST_HELPER_SECURITY_CHECK' => 'false', 'HOST_HELPER_UPGRADE_CHECK' => 'false']);
+expect_same("HELPER=\"enabled\"\nDISK_USAGE=\"disabled\"\nSECURITY_CHECK=\"disabled\"\nUPGRADE_CHECK=\"disabled\"\n", file_get_contents($switchFile), 'switches were not written as the helper reads them');
+expect_same(['HOST_HELPER' => 'true', 'HOST_HELPER_DISK_USAGE' => 'false', 'HOST_HELPER_SECURITY_CHECK' => 'false', 'HOST_HELPER_UPGRADE_CHECK' => 'false'], read_switches($switchFile), 'switches did not round-trip');
 expect_same('0600', substr(sprintf('%o', fileperms($switchFile)), -4), 'switches must be private to root');
 file_put_contents($switchFile, 'HELPER="yes"' . PHP_EOL . 'DISK_USAGE="true"' . PHP_EOL);
 expect_same($allOff, read_switches($switchFile), 'only the exact word may switch something on');

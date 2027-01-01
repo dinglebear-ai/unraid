@@ -47,6 +47,10 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
         scope: Scope::Read,
     },
     ActionSpec {
+        name: "upgrade_check",
+        scope: Scope::Read,
+    },
+    ActionSpec {
         name: "app_search",
         scope: Scope::Read,
     },
@@ -650,7 +654,7 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
 ];
 
 /// Read actions that ask Unraid for more than one GraphQL query. They have their own tests.
-const NOT_ONE_QUERY: &[&str] = &["health_check"];
+const NOT_ONE_QUERY: &[&str] = &["health_check", "upgrade_check"];
 
 /// The upstream-GraphQL-backed data actions (every read-only action that is one
 /// query, so not the local ones or [`NOT_ONE_QUERY`]). Re-exported so
@@ -828,7 +832,8 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 "max_minutes": { "type": "integer", "description": "Stop the scan after this long, 1-240, default 30 (disk_usage)." },
                 "dry_run": { "type": "boolean", "description": "Only say what a scan would read (disk_usage)." },
                 "share": { "type": "string", "description": "Show one share (disk_usage_result)." },
-                "depth": { "type": "integer", "description": "Folder levels to show, 1-3, default 2 (disk_usage_result)." }
+                "depth": { "type": "integer", "description": "Folder levels to show, 1-3, default 2 (disk_usage_result)." },
+                "version": { "type": "string", "description": "Unraid release to compare with, or omit for the newest (upgrade_check)." }
     })
     .as_object()
     .expect("tool properties must be a JSON object")
@@ -928,7 +933,7 @@ fn atomic_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                     "readOnlyHint": read_only,
                     "destructiveHint": destructive,
                     "idempotentHint": idempotent_hint(spec),
-                    "openWorldHint": *action == "app_search"
+                    "openWorldHint": ["app_search", "upgrade_check"].contains(action)
                 }
             })
         })

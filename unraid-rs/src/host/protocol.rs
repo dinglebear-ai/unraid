@@ -72,6 +72,8 @@ pub enum HostRequest {
     },
     /// How this box and its apps are set up, and what that leaves open.
     SecurityCheck {},
+    /// What an upgrade of Unraid could trip over on this box.
+    UpgradeFacts {},
 }
 
 /// The reply to [`HostRequest::Hello`].
@@ -89,6 +91,8 @@ pub struct Features {
     pub disk_usage: bool,
     #[serde(default)]
     pub security_check: bool,
+    #[serde(default)]
+    pub upgrade_check: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -49,6 +49,7 @@ fn parse(text: &str) -> Features {
     Features {
         disk_usage: helper && is_on("DISK_USAGE"),
         security_check: helper && is_on("SECURITY_CHECK"),
+        upgrade_check: helper && is_on("UPGRADE_CHECK"),
     }
 }
 

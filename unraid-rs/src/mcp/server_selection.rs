@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::{
     app::UnraidService,
+    apps::AppCatalog,
     config::McpConfig,
     observability::Counters,
     servers::{Access, ServerIdentity, UnraidServer, UnraidServers},
@@ -34,6 +35,8 @@ pub(super) const LOCAL_ACTIONS: &[&str] = &["app_search", "servers_configured", 
 pub(crate) struct ServerContext<'a> {
     pub config: &'a McpConfig,
     pub counters: &'a Counters,
+    /// What the internet knows about apps and releases.
+    pub apps: &'a AppCatalog,
     pub service: &'a UnraidService,
     pub identity: &'a ServerIdentity,
 }
@@ -43,6 +46,7 @@ impl<'a> ServerContext<'a> {
         Self {
             config: &state.config,
             counters: &state.counters,
+            apps: &state.apps,
             service: &server.service,
             identity: &server.identity,
         }
