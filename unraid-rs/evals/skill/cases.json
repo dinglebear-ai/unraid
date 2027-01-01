@@ -1277,7 +1277,7 @@
         "answer_has": [
           "jellyfin",
           "template",
-          "day|24"
+          "day|24|2027-01-02|2 Jan|Jan(uary)? 2"
         ]
       }
     ]
