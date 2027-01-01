@@ -30,7 +30,9 @@
       "List all running Docker containers on my Unraid server.",
       "Show me the current CPU, memory, and temperature metrics for my Unraid system."
     ],
-    "brandColor": "#F59E0B"
+    "brandColor": "#29B6F6",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
   },
   "author": {
     "name": "Jacob Magar",

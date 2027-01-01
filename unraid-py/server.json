@@ -8,6 +8,22 @@
     "source": "github"
   },
   "version": "2.11.0",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/dinglebear-ai/unraid/main/assets/brand/icon-512.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
+      ]
+    },
+    {
+      "src": "https://raw.githubusercontent.com/dinglebear-ai/unraid/main/assets/brand/icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    }
+  ],
   "packages": [
     {
       "registryType": "pypi",

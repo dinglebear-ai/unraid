@@ -20,6 +20,7 @@ from fastmcp import FastMCP
 from fastmcp.server.middleware.error_handling import ErrorHandlingMiddleware
 from fastmcp.server.middleware.logging import LoggingMiddleware
 from fastmcp.server.middleware.rate_limiting import SlidingWindowRateLimitingMiddleware
+from mcp.types import Icon
 from starlette.middleware import Middleware as ASGIMiddleware
 
 from .config import settings as _settings
@@ -214,12 +215,21 @@ def register_all_modules(app: FastMCP) -> None:
         raise
 
 
+_BRAND = "https://raw.githubusercontent.com/dinglebear-ai/unraid/main/assets/brand"
+# The logo that apps show. PNG comes first, because every app has to support it.
+SERVER_ICONS = [
+    Icon(src=f"{_BRAND}/icon-512.png", mimeType="image/png", sizes=["512x512"]),
+    Icon(src=f"{_BRAND}/icon.svg", mimeType="image/svg+xml", sizes=["any"]),
+]
+
+
 def create_app(*, auth_provider: Any | None = None) -> FastMCP:
     """Construct a fully registered server without relying on a prebuilt app global."""
     app = FastMCP(
         name="Unraid MCP Server",
         instructions="Provides tools to interact with an Unraid server's GraphQL API.",
         version=VERSION,
+        icons=SERVER_ICONS,
         lifespan=lifespan,
         auth=auth_provider,
         middleware=[

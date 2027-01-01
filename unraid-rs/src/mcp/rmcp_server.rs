@@ -321,10 +321,13 @@ impl ServerHandler for UnraidRmcpServer {
                 .enable_prompts()
                 .build(),
         )
-        .with_server_info(Implementation::new(
-            self.state.config.server_name.clone(),
-            env!("CARGO_PKG_VERSION"),
-        ))
+        .with_server_info(
+            Implementation::new(
+                self.state.config.server_name.clone(),
+                env!("CARGO_PKG_VERSION"),
+            )
+            .with_icons(super::icons::server_icons()),
+        )
     }
 }
 
@@ -394,7 +397,8 @@ fn rmcp_tool_from_json(value: Value) -> Result<Tool, ErrorData> {
         Cow::Owned(name.to_string()),
         description,
         Arc::new(input_schema),
-    );
+    )
+    .with_icons(super::icons::tool_icons(name));
     if let Some(annotations) = annotations {
         tool = tool.annotate(annotations);
     }
