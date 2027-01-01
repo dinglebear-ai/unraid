@@ -104,6 +104,19 @@ pub enum HostRequest {
     CleanupDelete {
         set_aside: String,
     },
+    /// The User Scripts plugin's scripts, and which of them may be run.
+    ScriptList {},
+    /// Run one that the owner allowed, by its name.
+    ScriptRun {
+        script_name: String,
+    },
+    ScriptLog {
+        script_name: String,
+    },
+    /// Make a share with Unraid's default settings.
+    ShareCreate {
+        new_share: String,
+    },
     UpgradeFacts {},
     /// Settings on the boot drive, for the change log.
     ConfigFiles {},
@@ -166,6 +179,10 @@ pub struct Features {
     pub smart: bool,
     #[serde(default)]
     pub snapshots: bool,
+    #[serde(default)]
+    pub create_shares: bool,
+    #[serde(default)]
+    pub user_scripts: bool,
     #[serde(default)]
     pub cleanup: bool,
     #[serde(default)]

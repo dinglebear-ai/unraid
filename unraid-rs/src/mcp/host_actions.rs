@@ -144,6 +144,26 @@ const HOST_ACTIONS: &[HostAction] = &[
         operation: "cleanup_delete",
         is_on: |features| features.cleanup,
     },
+    HostAction {
+        name: "script_list",
+        operation: "script_list",
+        is_on: |features| features.user_scripts,
+    },
+    HostAction {
+        name: "script_run",
+        operation: "script_run",
+        is_on: |features| features.user_scripts,
+    },
+    HostAction {
+        name: "script_log",
+        operation: "script_log",
+        is_on: |features| features.user_scripts,
+    },
+    HostAction {
+        name: "share_create",
+        operation: "share_create",
+        is_on: |features| features.create_shares,
+    },
 ];
 
 /// Host actions that change something, if only what a scan is doing.
@@ -162,6 +182,8 @@ pub(super) const HOST_ACTIONS_THAT_CHANGE: &[&str] = &[
     "cleanup_set_aside",
     "cleanup_put_back",
     "cleanup_delete",
+    "script_run",
+    "share_create",
 ];
 
 pub(super) fn is_host_action(action: &str) -> bool {

@@ -46,6 +46,8 @@ pub(super) const DESTRUCTIVE_ACTIONS: &[&str] = &[
     "app_restore",
     "cleanup_set_aside",
     "cleanup_delete",
+    "script_run",
+    "share_create",
     "initiate_flash_backup",
     "mover_start",
     "mover_stop",
@@ -111,6 +113,12 @@ pub(super) fn destructive_action_description(action: &str, args: &Value) -> Opti
         }
         "cleanup_delete" => {
             "Delete a folder that was set aside. Its files are gone for good.".to_string()
+        }
+        "script_run" => {
+            "Run one of this box's user scripts as root. What it does is up to the script.".to_string()
+        }
+        "share_create" => {
+            "Make a new share with Unraid's default settings, which put its files on the array, not on a pool.".to_string()
         }
         "mover_start" => {
             "Start the mover. It moves files between pools and the array as the shares are set up, which can take hours and slow down apps."

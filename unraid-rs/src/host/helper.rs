@@ -27,7 +27,7 @@ use tokio::{
 use super::{
     app_backup, cleanup, config_files,
     disk_usage::{Scans, Start, View},
-    maintenance,
+    maintenance, new_share,
     protocol::{
         ErrorCode, Hello, HostError, HostRequest, MAX_REQUEST_BYTES, PROTOCOL_VERSION, Reply,
         RequestEnvelope, read_message, write_message,
@@ -36,7 +36,7 @@ use super::{
     storage::{Locations, ensure_this_box},
     switches,
     tasks::Tasks,
-    upgrade_facts,
+    upgrade_facts, user_scripts,
 };
 
 pub const SOCKET: &str = "/var/run/unraid-mcp/host-helper.sock";
@@ -56,6 +56,7 @@ pub struct Helper {
     maintenance: maintenance::Sources,
     backups: app_backup::Sources,
     cleanup: cleanup::Sources,
+    user_scripts: user_scripts::Sources,
     tasks: Tasks,
     scans: Scans,
 }
@@ -70,6 +71,7 @@ impl Default for Helper {
             maintenance: maintenance::Sources::default(),
             backups: app_backup::Sources::default(),
             cleanup: cleanup::Sources::default(),
+            user_scripts: user_scripts::Sources::default(),
             tasks: Tasks::default(),
             scans: Scans::default(),
         }
@@ -148,6 +150,10 @@ impl Helper {
             | HostRequest::CleanupSetAside { .. }
             | HostRequest::CleanupPutBack { .. }
             | HostRequest::CleanupDelete { .. } => features.cleanup,
+            HostRequest::ScriptList { .. }
+            | HostRequest::ScriptRun { .. }
+            | HostRequest::ScriptLog { .. } => features.user_scripts,
+            HostRequest::ShareCreate { .. } => features.create_shares,
             HostRequest::SnapshotList {}
             | HostRequest::SnapshotTake { .. }
             | HostRequest::SnapshotDelete { .. } => features.snapshots,
@@ -251,6 +257,14 @@ impl Helper {
             HostRequest::CleanupDelete { set_aside } => {
                 cleanup::delete(at, &self.cleanup, &self.tasks, &set_aside)
             }
+            HostRequest::ScriptList {} => user_scripts::list(&self.user_scripts),
+            HostRequest::ScriptRun { script_name } => {
+                user_scripts::run(at, &self.user_scripts, &script_name)
+            }
+            HostRequest::ScriptLog { script_name } => {
+                user_scripts::log(&self.user_scripts, &script_name)
+            }
+            HostRequest::ShareCreate { new_share } => new_share::create(at, &new_share),
             HostRequest::UpgradeFacts {} => {
                 serde_json::to_value(upgrade_facts::read(&self.upgrade)?)
                     .map_err(|error| HostError::new(ErrorCode::Internal, error.to_string()))
@@ -419,6 +433,7 @@ mod tests {
             maintenance: maintenance::Sources::default(),
             backups: app_backup::Sources::default(),
             cleanup: cleanup::Sources::default(),
+            user_scripts: user_scripts::Sources::default(),
             tasks: Tasks::default(),
             scans: Scans::default(),
         })

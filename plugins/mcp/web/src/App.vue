@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { Badge, Button, HelpText, Input, Label, Select, Switch } from "./components/ui";
 import { SECTIONS, type FieldDef, type Section } from "./fields";
 import LogView from "./LogView.vue";
+import AllowedScripts from "./AllowedScripts.vue";
 import PairedServers from "./PairedServers.vue";
 import {
   buildEndpoint,
@@ -704,6 +705,12 @@ onBeforeUnmount(() => {
           </component>
         </div>
       </div>
+
+      <AllowedScripts
+        v-if="payload?.scripts?.length"
+        :scripts="payload.scripts"
+        @changed="payload.scripts = $event"
+      />
 
       <PairedServers
         v-if="payload?.pairing"

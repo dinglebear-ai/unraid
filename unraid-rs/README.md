@@ -561,9 +561,10 @@ It is off until you switch it on in **Settings > Unraid MCP**, under **Host
 helper**. Three switches have to be on:
 
 1. **Run the host helper** starts the process.
-2. **Disk usage** and **Security check** each allow one group of actions, **Upgrade check
-   details** adds to `upgrade_check`, and **Change log of files** adds to `config_changes`. The
-   MCP server can't change these or the first switch.
+2. One switch for each group of actions below, such as **Disk usage** or **App backups**.
+   **Upgrade check details** adds to `upgrade_check`, and **Change log of files** adds to
+   `config_changes`. The MCP server can't change these or the first switch. Each switch also
+   gives the helper only the root rights that its group needs.
 3. **Let MCP clients use it** lets this server grant the `unraid:host` scope.
 
 Host actions also need sign-in, so they are unavailable over stdio, with HTTP auth
@@ -642,6 +643,68 @@ reads.
   `not_checked` says so, along with anything it couldn't read.
 - It asks Docker and reads Unraid's files, and never returns a password or its hash.
 
+### Maintenance
+
+| Action | What it does | Arguments |
+|---|---|---|
+| `mover_status` | Whether the mover runs, and how far it is | none |
+| `mover_start`, `mover_stop` | Start or stop it, after you confirm | none |
+| `smart_report` | A disk's SMART health, error log and self-tests | `disk`, `wake_disk` |
+| `smart_test` | Have a disk test itself: about two minutes, or hours with `long`, which you confirm | `disk`, `long`, `wake_disk` |
+| `smart_test_stop` | End a self-test | `disk` |
+| `snapshot_list` | Snapshots, and the shares that can have them | none |
+| `snapshot_take` | Take a snapshot of one share on one ZFS or Btrfs disk or pool | `disk`, `share` |
+| `snapshot_delete` | Delete a snapshot this server took, after you confirm | `disk`, `share`, `snapshot` |
+| `share_create` | Make a share with Unraid's default settings, after you confirm | `new_share` |
+
+- The mover isn't started during a parity check, or while a disk is marked to be emptied.
+- Sleeping disks aren't woken for SMART unless `wake_disk` says so.
+- A snapshot is refused on a disk that is 90% full, and past 50 per share. Nothing here goes
+  back to a snapshot. It is on the same disk as its share, so it isn't a backup.
+- A new share gets a free name only, and its settings are changed on Unraid's own page.
+
+These, and the groups below, only make changes on Unraid 7.
+
+### App backups
+
+| Action | What it does | Arguments |
+|---|---|---|
+| `app_backup` | Back up one app's appdata folders and template to a share, after you confirm | `app`, `share`, `dry_run` |
+| `app_backups` | List backups, also those of the Appdata Backup plugin | none |
+| `app_backup_check` | Unpack a backup and test it | `backup` |
+| `app_restore` | Put a backup in place of the app's folders, after you confirm | `backup` |
+| `task_status`, `task_cancel` | Progress and result of the last long job, or stop it | none |
+
+- The app is stopped while its data is packed, and is started again even if the backup fails.
+- Only folders in the appdata share are included. The plan names what isn't, such as volumes.
+- Backups are in `runraid-backups` in the share you choose. Only root can open them, because
+  app data can hold passwords. Nothing here deletes them, so they add up.
+- A check compares checksums, reads the whole archive and runs SQLite's own check on each
+  database. It can't check PostgreSQL or MariaDB, or whether the app starts.
+- A restore keeps the folders it replaces beside the new ones. Backups of the Appdata Backup
+  plugin can be checked here but are restored on that plugin's page.
+- Jobs stop before a disk or pool has less than 5% of its space left.
+
+### Cleaning up after removed apps
+
+`cleanup_find` looks for appdata folders that nothing uses, and lists unused images and volumes.
+`task_status` has the result. A folder can then be set aside with `cleanup_set_aside`, put back
+with `cleanup_put_back`, and deleted a day later with `cleanup_delete`. You confirm setting
+aside and deleting separately.
+
+- A folder counts as used if a container, app template, Compose stack, VM, user script or
+  plugin setting mentions it. In doubt it is listed under `not_sure` and can't be touched.
+- Unraid keeps an app's template after the app is removed. Delete the template on the Docker
+  page first if the app won't come back.
+- ZFS datasets and folders on several disks are only reported, and so are images and volumes.
+
+### User scripts
+
+`script_list`, `script_run` and `script_log` work with the User Scripts plugin. The owner allows
+scripts one by one in **Settings > Unraid MCP**. After an edit, a script has to be allowed again.
+Each run is confirmed, and a script's own rules, such as `noParity`, hold. Scripts run as root.
+They can't be created, edited, scheduled or given arguments from here.
+
 ## Safety And Trust Model
 
 - Unraid API keys are loaded from config/env only.
@@ -666,7 +729,7 @@ reads.
 - Ordinary mutations remain directly available after `unraid:admin` authorization;
   the server does not add a second confirmation parameter or disable writes.
 - The host helper takes a fixed set of typed requests. None carries a command or a
-  path, and names are checked against the disks and shares Unraid lists.
+  path, and names are checked against lists from Unraid, Docker and the owner.
 - The helper limits what an agent can do, not what a stolen Unraid API key can. An
   admin key can install a plugin through the Unraid API, and plugins run as root.
 - `log_file` reads through the Unraid GraphQL API, not arbitrary local files.

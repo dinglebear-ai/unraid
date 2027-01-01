@@ -51,12 +51,19 @@ export interface PairingState {
   hostKey: string;
 }
 
+/** A script of the User Scripts plugin, and whether the host helper may run it. */
+export interface UserScript {
+  name: string;
+  state: "off" | "allowed" | "changed";
+}
+
 export interface ConfigPayload {
   config: Record<string, string | boolean>;
   extra: Record<string, string>;
   service: ServiceState;
   helper?: { running: boolean };
   pairing?: PairingState;
+  scripts?: UserScript[];
   tailscale?: TailscaleState;
   version?: VersionState;
   process?: ProcessState;
@@ -184,4 +191,9 @@ export async function pairServer(key: string, name: string): Promise<PairingStat
 
 export async function unpairServer(key: string): Promise<PairingState> {
   return (await postJson<{ pairing: PairingState }>({ action: "unpair", key })).pairing;
+}
+
+/** Let the host helper run a script as it is now, or stop letting it. */
+export async function allowScript(name: string, allow: boolean): Promise<UserScript[]> {
+  return (await postJson<{ scripts: UserScript[] }>({ action: "allowScript", name, allow })).scripts;
 }

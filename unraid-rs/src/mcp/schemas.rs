@@ -723,6 +723,22 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
         scope: Scope::Host,
     },
     ActionSpec {
+        name: "script_list",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "script_run",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "script_log",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "share_create",
+        scope: Scope::Host,
+    },
+    ActionSpec {
         name: "servers_configured",
         scope: Scope::Read,
     },
@@ -932,6 +948,8 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 "backup": { "type": "string", "description": "A backup's name from app_backups (app_backup_check, app_restore)." },
                 "folder": { "type": "string", "description": "The name of an unused folder from cleanup_find (cleanup_set_aside)." },
                 "set_aside": { "type": "string", "description": "The name that cleanup_find shows under set_aside (cleanup_put_back, cleanup_delete)." },
+                "script_name": { "type": "string", "description": "A script's name from script_list (script_run, script_log)." },
+                "new_share": { "type": "string", "description": "The name for a new share (share_create)." },
                 "snapshot": { "type": "string", "description": "A snapshot's name from snapshot_list (snapshot_delete)." },
                 "version": { "type": "string", "description": "Unraid release to compare with, or omit for the newest (upgrade_check)." }
     })

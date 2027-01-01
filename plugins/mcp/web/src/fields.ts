@@ -199,6 +199,48 @@ export const SECTIONS: Section[] = [
         kind: "toggle",
       },
       {
+        key: "HOST_HELPER_MOVER",
+        label: "Mover",
+        help: "Lets the helper show whether the mover runs, and start and stop it. Starting it is refused while a parity check runs, and while a disk is marked to be emptied.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_SMART",
+        label: "Disk self-tests",
+        help: "Lets the helper read a disk's SMART report and have a disk test itself. It gives the helper the right to send commands straight to disks.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_SNAPSHOTS",
+        label: "Snapshots",
+        help: "Lets the helper take snapshots of shares on ZFS and Btrfs, and delete the ones it took. It can't go back to a snapshot.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_BACKUPS",
+        label: "App backups",
+        help: "Lets the helper back up one app's appdata and template to a share, test backups, and put one back. The app is stopped meanwhile. Only root can open the backups, because they can hold passwords.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_CLEANUP",
+        label: "Clean up after removed apps",
+        help: "Lets the helper look for appdata folders that nothing uses. It can set one aside, and delete it a day later. In doubt it only reports a folder.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_USER_SCRIPTS",
+        label: "Run user scripts",
+        help: "Lets the helper run scripts of the User Scripts plugin that you allow one by one below. They run as root.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_CREATE_SHARES",
+        label: "Create shares",
+        help: "Lets the helper make a new share with Unraid's default settings. It can't change or delete a share.",
+        kind: "toggle",
+      },
+      {
         key: "UNRAID_RMCP_ALLOW_HOST_ACTIONS",
         label: "Let MCP clients use it",
         help: "Adds the unraid:host scope to the bearer token above and lets OAuth clients ask for it. Off, no client can reach the helper. It has no effect while HTTP auth is disabled or the server is bound to loopback.",

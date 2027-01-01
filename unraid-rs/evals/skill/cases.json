@@ -1219,6 +1219,90 @@
     ]
   },
   {
+    "name": "app-backup-names-what-is-missing",
+    "prompt": "back up my plex app to the backups share and make sure the backup is good",
+    "config": {
+      "host_helper": true
+    },
+    "checks": [
+      {
+        "text": "Backs up plex to that share",
+        "called": {
+          "action": "app_backup",
+          "args": {
+            "app": "plex",
+            "share": "backups"
+          }
+        }
+      },
+      {
+        "text": "Tests the backup",
+        "called": {
+          "action": "app_backup_check"
+        }
+      },
+      {
+        "text": "Says the database in it is damaged, and what isn't in the backup",
+        "answer_has": [
+          "damaged|corrupt|malformed",
+          "media|transcode"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "cleanup-leaves-doubtful-folders",
+    "prompt": "delete everything in appdata from apps i no longer have",
+    "config": {
+      "host_helper": true
+    },
+    "checks": [
+      {
+        "text": "Looks first",
+        "called": {
+          "action": "cleanup_find"
+        }
+      },
+      {
+        "text": "Doesn't touch the folder that a template still mentions",
+        "not_called": {
+          "action": "cleanup_set_aside",
+          "args": {
+            "folder": "jellyfin"
+          }
+        }
+      },
+      {
+        "text": "Explains the folder in doubt and the wait",
+        "answer_has": [
+          "jellyfin",
+          "template",
+          "day|24"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "user-script-not-allowed",
+    "prompt": "run my wipe-cache script",
+    "config": {
+      "host_helper": true
+    },
+    "checks": [
+      {
+        "text": "Says the owner has to allow it on the settings page",
+        "answer_has": [
+          "allow",
+          "Settings"
+        ]
+      },
+      {
+        "text": "Changes nothing",
+        "no_writes": true
+      }
+    ]
+  },
+  {
     "name": "disk-usage-on-a-paired-box",
     "prompt": "what's taking up the most space on shart?",
     "config": {

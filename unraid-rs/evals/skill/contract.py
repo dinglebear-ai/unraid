@@ -23,13 +23,14 @@ class Contract:
     properties: dict[str, dict]  # parameter -> JSON schema
     cli: list[str]  # first words of `runraid` commands
     local: list[str]  # actions that take no `server`
+    host_changes: list[str]  # helper actions that change something
 
     @property
     def actions(self) -> list[str]:
         return list(self.scopes)
 
     def is_write(self, action: str) -> bool:
-        return self.scopes.get(action) == "Write"
+        return self.scopes.get(action) == "Write" or action in self.host_changes
 
     def tools(self, enabled: list[str], projection: str = "legacy", servers: list[str] | None = None) -> list[dict]:
         """Mirror `projected_tool_definitions` in schemas.rs and `add_server_argument`."""
@@ -117,6 +118,7 @@ def load(crate: Path = CRATE) -> Contract:
     )
     del properties["action"]
     selection = (mcp / "server_selection.rs").read_text(encoding="utf-8")
+    helper = (mcp / "host_actions.rs").read_text(encoding="utf-8")
     parser = (crate / "src" / "cli" / "parse.rs").read_text(encoding="utf-8")
     contract = Contract(
         scopes=scopes,
@@ -126,6 +128,7 @@ def load(crate: Path = CRATE) -> Contract:
         properties=properties,
         cli=sorted(set(re.findall(r'\[\s*"([a-z][a-z-]*)"', _block(parser, "match rest.as_slice() {", "other => bail!")))),
         local=re.findall(r'"(\w+)"', _block(selection, "LOCAL_ACTIONS: &[&str] = &[", "];")),
+        host_changes=re.findall(r'"(\w+)"', _block(helper, "HOST_ACTIONS_THAT_CHANGE: &[&str] = &[", "];")),
     )
     known = set(contract.scopes)
     if not known or not (set(contract.parameters) | set(contract.required) | contract.destructive) <= known:

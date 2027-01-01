@@ -186,11 +186,11 @@ $switchFile = tempnam(sys_get_temp_dir(), 'unraid-mcp-switches-');
 if ($switchFile === false) {
     throw new RuntimeException('could not create temp switches file');
 }
-$allOff = ['HOST_HELPER' => 'false', 'HOST_HELPER_DISK_USAGE' => 'false', 'HOST_HELPER_SECURITY_CHECK' => 'false', 'HOST_HELPER_UPGRADE_CHECK' => 'false', 'HOST_HELPER_CHANGE_LOG' => 'false'];
+$allOff = array_fill_keys(array_keys(SWITCHES), 'false');
 expect_same($allOff, read_switches($switchFile . '.missing'), 'missing switches must read as off');
-write_switches($switchFile, ['HOST_HELPER' => 'true', 'HOST_HELPER_DISK_USAGE' => 'false', 'HOST_HELPER_SECURITY_CHECK' => 'false', 'HOST_HELPER_UPGRADE_CHECK' => 'false', 'HOST_HELPER_CHANGE_LOG' => 'false']);
-expect_same("HELPER=\"enabled\"\nDISK_USAGE=\"disabled\"\nSECURITY_CHECK=\"disabled\"\nUPGRADE_CHECK=\"disabled\"\nCHANGE_LOG=\"disabled\"\n", file_get_contents($switchFile), 'switches were not written as the helper reads them');
-expect_same(['HOST_HELPER' => 'true', 'HOST_HELPER_DISK_USAGE' => 'false', 'HOST_HELPER_SECURITY_CHECK' => 'false', 'HOST_HELPER_UPGRADE_CHECK' => 'false', 'HOST_HELPER_CHANGE_LOG' => 'false'], read_switches($switchFile), 'switches did not round-trip');
+write_switches($switchFile, ['HOST_HELPER' => 'true'] + $allOff);
+expect_same("HELPER=\"enabled\"\nDISK_USAGE=\"disabled\"\n", implode('', array_slice(file($switchFile), 0, 2)), 'switches were not written as the helper reads them');
+expect_same(['HOST_HELPER' => 'true'] + $allOff, read_switches($switchFile), 'switches did not round-trip');
 expect_same('0600', substr(sprintf('%o', fileperms($switchFile)), -4), 'switches must be private to root');
 file_put_contents($switchFile, 'HELPER="yes"' . PHP_EOL . 'DISK_USAGE="true"' . PHP_EOL);
 expect_same($allOff, read_switches($switchFile), 'only the exact word may switch something on');
@@ -201,6 +201,25 @@ expect_same(
     'helper switches must never reach the MCP server settings',
 );
 expect_same([], array_intersect(array_keys(SWITCHES), ALLOWED_KEYS), 'a helper switch is also an MCP server setting');
+
+// A script is allowed as it is now, and one that changed needs the owner again.
+$scriptsDir = sys_get_temp_dir() . '/unraid-mcp-scripts-' . getmypid();
+$allowedFile = $scriptsDir . '/allowed';
+mkdir($scriptsDir . '/all/my job', 0700, true);
+file_put_contents($scriptsDir . '/all/my job/script', 'echo hi');
+$state = fn(): array => scripts_info($allowedFile, $scriptsDir . '/all');
+expect_same([['name' => 'my job', 'state' => 'off']], $state(), 'a script was allowed by itself');
+allow_script($allowedFile, $scriptsDir . '/all', 'my job', true);
+expect_same(hash('sha256', 'echo hi') . "  my job\n", file_get_contents($allowedFile), 'not written as the helper reads it');
+expect_same('0600', substr(sprintf('%o', fileperms($allowedFile)), -4), 'the allowed scripts must be private to root');
+expect_same([['name' => 'my job', 'state' => 'allowed']], $state(), 'an allowed script was not read back');
+file_put_contents($scriptsDir . '/all/my job/script', 'echo ho');
+expect_same([['name' => 'my job', 'state' => 'changed']], $state(), 'a changed script stayed allowed');
+allow_script($allowedFile, $scriptsDir . '/all', 'my job', false);
+expect_same([['name' => 'my job', 'state' => 'off']], $state(), 'a script could not be taken back');
+unlink($allowedFile);
+unlink($scriptsDir . '/all/my job/script');
+array_map('rmdir', [$scriptsDir . '/all/my job', $scriptsDir . '/all', $scriptsDir]);
 
 // Loosening this would hand another server a root shell.
 expect_same(

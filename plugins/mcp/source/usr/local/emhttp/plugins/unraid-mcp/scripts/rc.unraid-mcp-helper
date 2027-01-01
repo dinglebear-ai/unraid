@@ -47,6 +47,10 @@ rights() {
     switched_on BACKUPS && rights="${rights},+chown,+dac_override,+fowner,+fsetid"
     # Moving and deleting folders that belong to an app.
     switched_on CLEANUP && rights="${rights},+dac_override,+fowner"
+    # Handing a script to `at`, which runs it with all of root's rights.
+    switched_on USER_SCRIPTS && rights="${rights},+setuid,+setgid,+kill,+chown,+dac_override,+fowner"
+    # Giving a new share its owner.
+    switched_on CREATE_SHARES && rights="${rights},+chown,+dac_override"
     echo "${rights}"
 }
 

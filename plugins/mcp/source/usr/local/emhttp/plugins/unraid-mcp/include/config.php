@@ -27,6 +27,9 @@ const CFG_FILE = CFG_DIR . '/unraid-mcp.cfg';
 const RC = '/etc/rc.d/rc.unraid-mcp';
 const HELPER_RC = '/etc/rc.d/rc.unraid-mcp-helper';
 const SWITCHES_FILE = CFG_DIR . '/host-helper.cfg';
+/** The user scripts that the helper may run, as `sha256sum` writes them. */
+const ALLOWED_SCRIPTS = CFG_DIR . '/allowed-scripts';
+const USER_SCRIPTS = '/boot/config/plugins/user.scripts/scripts';
 /** Root's SSH keys, the file the webGUI's own Users page edits. */
 const AUTHORIZED_KEYS = '/boot/config/ssh/root/authorized_keys';
 /** What a paired server's key can do, which is this and nothing else: pass a
@@ -95,6 +98,13 @@ const SWITCHES = [
     'HOST_HELPER_SECURITY_CHECK' => 'SECURITY_CHECK',
     'HOST_HELPER_UPGRADE_CHECK' => 'UPGRADE_CHECK',
     'HOST_HELPER_CHANGE_LOG' => 'CHANGE_LOG',
+    'HOST_HELPER_MOVER' => 'MOVER',
+    'HOST_HELPER_SMART' => 'SMART',
+    'HOST_HELPER_SNAPSHOTS' => 'SNAPSHOTS',
+    'HOST_HELPER_BACKUPS' => 'BACKUPS',
+    'HOST_HELPER_CLEANUP' => 'CLEANUP',
+    'HOST_HELPER_USER_SCRIPTS' => 'USER_SCRIPTS',
+    'HOST_HELPER_CREATE_SHARES' => 'CREATE_SHARES',
 ];
 
 /** Old Python-server keys accepted while installed configurations migrate. */
@@ -330,6 +340,67 @@ function write_paired(string $path, string $key, ?string $name): void
 }
 
 /** What the page shows about other servers, and what they need to reach this box. */
+/** @return array<string,string> script name => SHA-256 when it was allowed */
+function read_allowed_scripts(string $path): array
+{
+    $allowed = [];
+    foreach (@file($path, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+        if (preg_match('/^([0-9a-f]{64})  (.+)$/D', $line, $m)) {
+            $allowed[$m[2]] = $m[1];
+        }
+    }
+    return $allowed;
+}
+
+/** Allow one user script as it is now, or stop allowing it. */
+function allow_script(string $path, string $scripts, string $name, bool $allow): void
+{
+    $allowed = read_allowed_scripts($path);
+    unset($allowed[$name]);
+    if ($allow) {
+        // The User Scripts plugin hands the name to a shell, so the helper runs
+        // only these. user_scripts.rs has the same rule.
+        if (!preg_match('/^[A-Za-z0-9_](?:[A-Za-z0-9_.-]| (?! ))*$/D', $name) || str_ends_with($name, ' ')) {
+            fail(400, 'the helper only runs scripts with plain names: letters, digits, spaces, dots, hyphens and underscores');
+        }
+        $sum = @hash_file('sha256', "$scripts/$name/script");
+        if ($sum === false) {
+            fail(404, 'there is no such script');
+        }
+        $allowed[$name] = $sum;
+    }
+    $lines = '';
+    foreach ($allowed as $script => $sum) {
+        $lines .= "$sum  $script\n";
+    }
+    $umask = umask(0077);
+    $tmp = $path . '.tmp';
+    $ok = @file_put_contents($tmp, $lines) !== false && @rename($tmp, $path);
+    umask($umask);
+    if (!$ok) {
+        @unlink($tmp);
+        fail(500, 'failed to save the allowed scripts');
+    }
+}
+
+/** @return list<array{name:string,state:string}> */
+function scripts_info(string $path, string $scripts): array
+{
+    $allowed = read_allowed_scripts($path);
+    $found = [];
+    foreach (@scandir($scripts) ?: [] as $name) {
+        if ($name[0] === '.' || !is_file("$scripts/$name/script")) {
+            continue;
+        }
+        $state = 'off';
+        if (isset($allowed[$name])) {
+            $state = hash_equals($allowed[$name], (string) @hash_file('sha256', "$scripts/$name/script")) ? 'allowed' : 'changed';
+        }
+        $found[] = ['name' => $name, 'state' => $state];
+    }
+    return $found;
+}
+
 function pairing_info(): array
 {
     $servers = [];
@@ -730,6 +801,7 @@ function current_payload(): array
         ],
         'helper' => ['running' => command_result(escapeshellarg(HELPER_RC) . ' status')[0] === 0],
         'pairing' => pairing_info(),
+        'scripts' => scripts_info(ALLOWED_SCRIPTS, USER_SCRIPTS),
         'tailscale' => tailscale_info(),
         'version' => version_info(),
         'process' => process_stats(),
@@ -932,6 +1004,12 @@ if ($action === 'inspectKey' || $action === 'pair' || $action === 'unpair') {
     }
     write_paired(AUTHORIZED_KEYS, $key, $name);
     echo json_encode(['pairing' => pairing_info()]);
+    exit;
+}
+
+if ($action === 'allowScript') {
+    allow_script(ALLOWED_SCRIPTS, USER_SCRIPTS, (string) ($body['name'] ?? ''), ($body['allow'] ?? null) === true);
+    echo json_encode(['scripts' => scripts_info(ALLOWED_SCRIPTS, USER_SCRIPTS)]);
     exit;
 }
 

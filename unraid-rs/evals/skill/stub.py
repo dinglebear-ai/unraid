@@ -108,6 +108,36 @@ METRICS = {
     "note": "Nothing is known about the gaps. A sleeping disk has no temperature, which isn't a gap. A forecast only carries on the "
             "trend of the days it names.",
 }
+DONE = {
+    "app_backup": ("back up plex", {"backup": "backups/plex-20270101-090000", "bytes": 2_100_000_000,
+                                    "not_part_of_it": ["/mnt/user/media (/media)", "volume plex-transcode (/transcode)"],
+                                    "note": "Not tested yet: app_backup_check does that."}),
+    "app_backup_check": ("check a backup", {"passed": False, "problems": [
+        "The database 0/Library/library.db is damaged: database disk image is malformed"], "archives": 1,
+        "checksums_that_match": 1, "files_unpacked": 48_211, "sqlite_databases_ok": 3,
+        "not_checked": ["Whether the app starts with this data."]}),
+    "cleanup_find": ("look for what removed apps left behind", {
+        "unused_folders": [{"folder": "sonarr-old", "bytes": 4_200_000_000, "on": ["cache"]}],
+        "not_sure": [{"folder": "jellyfin", "bytes": 31_000_000_000, "on": ["cache"], "why_not_offered": [
+            "It is mentioned in /boot/config/plugins/dockerMan/templates-user/my-jellyfin.xml.",
+            "Unraid keeps an app's template after the app is removed. If the app won't come back, delete its template first."]}],
+        "folders_in_use": 14, "set_aside": [], "unused_images": [], "unused_volumes": [],
+        "not_checked": ["Programs and scripts that aren't in Unraid's settings."],
+        "note": "Only unused_folders can be set aside, with cleanup_set_aside."}),
+}
+HOST = {
+    "mover_status": {"running": False, "progress": None, "disks_to_empty": ""},
+    "mover_start": {"started": True, "running": True},
+    "app_backups": {"backups": [{"backup": "backups/plex-20270101-090000", "app": "plex", "bytes": 2_100_000_000,
+                                 "created": "2027-01-01T09:00:00Z", "made_by": "this server", "can_be_restored_here": True}],
+                    "backups_left_out": 0, "couldnt_read": []},
+    "cleanup_set_aside": {"done": {"set_aside": "sonarr-old~20270101T100000Z", "folder": "sonarr-old", "on": "cache",
+                                   "can_be_deleted_from": "2027-01-02T10:00:00Z"},
+                          "note": "Nothing was deleted, so no space is free yet."},
+    "snapshot_list": {"snapshots": [], "snapshots_left_out": 0, "shares_that_can_have_them": [{"disk": "cache", "share": "appdata"}]},
+    "script_list": {"scripts": [{"script_name": "nightly-sync", "state": "allowed", "running": False},
+                                {"script_name": "wipe-cache", "state": "not allowed", "running": False}], "left_out": 0},
+}
 NO_HELPER_THERE = ("This is about another Unraid box than the one the host helper runs on. It only works for the box it is on. "
                    "Another box needs the plugin too, and has to be paired with this server.")
 
@@ -272,7 +302,9 @@ class Stub:
             if args.get(name) in (None, [], ""):
                 raise InvalidParams(f'"{name}" is required for action={action}.')
         needs_confirmation = action in self.contract.destructive and not (
-            action == "array_set_state" and str(args.get("desired_state", "")).upper() != "STOP")
+            (action == "array_set_state" and str(args.get("desired_state", "")).upper() != "STOP")
+            or (action == "smart_test" and args.get("long") is not True)
+            or (action == "app_backup" and args.get("dry_run") is True))
         if needs_confirmation:
             self._check_confirmable(action, args)
             answer = self.config.get("confirmation", "accept")
@@ -476,6 +508,20 @@ class Stub:
             raise InvalidParams("There is no scan to show. Start one with disk_usage.")
         if action == "security_check":
             return SECURITY
+        if action == "app_backup" and args.get("dry_run"):
+            return {"started": False, "dry_run": True, "plan": {
+                "app": args["app"], "stops_the_app": True, "folders": ["/mnt/user/appdata/plex"], "template": True,
+                "not_part_of_it": DONE[action][1]["not_part_of_it"], "running_apps_that_use_the_same_folders": []}}
+        if action in DONE:
+            self.data["task"] = action
+            return {"started": True, "task": {"id": "task-1", "what": DONE[action][0], "state": "running"}}
+        if action == "task_status":
+            what, result = DONE.get(self.data.get("task"), (None, None))
+            return {"id": "task-1", "what": what, "state": "done", "result": result} if what else {"state": "none"}
+        if action in HOST:
+            return HOST[action]
+        if not action.startswith("disk_usage"):
+            raise ValueError(f"the stand-in has no reply for {action}")
         woken = self.data.get("scan", {})
         job = {"id": "scan-1798500000-1", "state": "running", "disks_total": 2}
         if action == "disk_usage":

@@ -226,10 +226,34 @@ on. If it's off, say where to turn it on, and that it can't look back before tha
 - **Some findings are choices.** A public media share or a privileged app may be what the user
   wants, so explain the risk and let them decide. Change nothing because of a finding.
 
-There is no action to run the mover or a SMART self-test, create or edit containers,
-VMs or shares, take snapshots, delete one notification, read files other than logs, or
-run a command. Say so and point to the Unraid web page instead of trying a near match:
-`delete_archived_notifications`, for one, deletes the whole archive.
+## Changes on the box itself
+
+The mover, SMART self-tests, snapshots, app backups, cleanup, user scripts and new shares also need
+the helper, each with a switch of its own. An action that isn't listed is off: say which switch in
+Settings > Unraid MCP turns it on.
+
+- **Long jobs go on after the reply.** `app_backup`, `app_backup_check`, `app_restore`,
+  `cleanup_find` and `cleanup_delete` only start one. Ask `task_status` for the result, and don't
+  call the job done before its `state` is `done`.
+- **A failed job can leave an app stopped.** If `error` says so, tell the user first.
+- **Backup:** use `dry_run=true` first and name what is under `not_part_of_it`. Ask which share to
+  use. A backup nobody checked isn't known to be good, so offer `app_backup_check`. `passed` doesn't
+  cover what is in `not_checked`.
+- **Snapshots aren't backups,** because they are on the same disk.
+- **Cleanup:** only `unused_folders` can be set aside. Explain `why_not_offered` for the rest and
+  don't suggest deleting those another way. Setting aside frees no space. Deleting takes a day's
+  wait and its own yes.
+- **Mover:** it won't fix `stuck_files`. If `disks_to_empty` has any, the user starts it on the web
+  page.
+- **SMART:** the short test takes about two minutes, the long one hours. Read the result with
+  `smart_report`. A test that passes doesn't promise a healthy disk.
+- **User scripts:** run only the one the user asked for. Only the owner can allow one, and an exit
+  code isn't known, so read `script_log` and say what it shows.
+
+There is no action to create or edit containers or VMs, change or delete a share, go back to a
+snapshot, delete one notification, read files other than logs, or run a command. Say so and point
+to the Unraid web page instead of trying a near match: `delete_archived_notifications`, for one,
+deletes the whole archive.
 
 ## Common jobs
 
@@ -237,6 +261,9 @@ run a command. Say so and point to the Unraid web page instead of trying a near 
 | --- | --- |
 | Quick health check | `health_check` |
 | What's exposed? | `security_check` |
+| Back up an app | `app_backup(dry_run=true)`, then `app_backup`, `task_status`, and `app_backup_check` with the backup's name |
+| What can I clean up? | `cleanup_find`, then `task_status` |
+| Test a disk | `smart_test(disk=...)`, and after two minutes `smart_report` |
 | Can I upgrade Unraid? | `upgrade_check` |
 | What changed since yesterday? | `config_changes` with `days=2` |
 | When will a disk be full? | `metric_history` with `metric=free_bytes:` and `hours=720` |

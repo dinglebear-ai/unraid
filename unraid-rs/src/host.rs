@@ -43,6 +43,8 @@ pub mod helper;
 #[cfg(target_os = "linux")]
 mod maintenance;
 #[cfg(target_os = "linux")]
+mod new_share;
+#[cfg(target_os = "linux")]
 mod program;
 #[cfg(target_os = "linux")]
 pub mod relay;
@@ -58,5 +60,7 @@ mod switches;
 mod tasks;
 #[cfg(target_os = "linux")]
 mod upgrade_facts;
+#[cfg(target_os = "linux")]
+mod user_scripts;
 #[cfg(target_os = "linux")]
 mod walk;

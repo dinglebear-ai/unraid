@@ -57,7 +57,7 @@ fn stand_in_on(here: &'static str, socket: &Path, on: bool) -> Seen {
                 read_message(&mut stream, MAX_REQUEST_BYTES).await.unwrap();
             let reply = if envelope.request == (HostRequest::Hello {}) {
                 Reply::Ok(json!({"helper_version": "9.9.9", "features": {
-                    "disk_usage": on, "security_check": on, "mover": on, "smart": on, "snapshots": on, "cleanup": on, "backups": on,
+                    "disk_usage": on, "security_check": on, "mover": on, "smart": on, "snapshots": on, "create_shares": on, "user_scripts": on, "cleanup": on, "backups": on,
                 }}))
             } else if envelope.boxes.iter().any(|guid| guid == here) {
                 record
@@ -187,6 +187,8 @@ fn example(action: &str) -> Value {
         "app_backup_check" | "app_restore" => &["backup"],
         "cleanup_set_aside" => &["folder"],
         "cleanup_put_back" | "cleanup_delete" => &["set_aside"],
+        "script_run" | "script_log" => &["script_name"],
+        "share_create" => &["new_share"],
         _ => &[],
     };
     let mut arguments = json!({ "action": action });
@@ -205,6 +207,8 @@ const ASK_FIRST: &[&str] = &[
     "app_restore",
     "cleanup_set_aside",
     "cleanup_delete",
+    "script_run",
+    "share_create",
 ];
 /// The rest of those that change something.
 const CHANGE: &[&str] = &[
