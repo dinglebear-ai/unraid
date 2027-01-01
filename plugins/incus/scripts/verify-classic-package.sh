@@ -195,6 +195,13 @@ while IFS= read -r path; do
   cmp -s "$path" "$archive_tree/$member" || { echo "archive/source drift: $member content differs" >&2; exit 1; }
 done < <(git ls-files source)
 
+# An overlay build must not ship obsolete frontend dependency chunks.
+web_prefix=usr/local/emhttp/plugins/incus/web
+while IFS= read -r member; do
+  [ -f "source/$member" ] || { echo "stale frontend asset: $member" >&2; exit 1; }
+done < <(grep -E "^$web_prefix/incus-settings-[^/]+\.js$" "$archive_list")
+
+
 bad_owner="$(tar --numeric-owner -tvJf "$archive" | awk '$2 != "0/0" && bad == "" { bad=$2 } END { print bad }')"
 [ -z "$bad_owner" ] || { echo "archive contains non-root ownership: $bad_owner" >&2; exit 1; }
 
