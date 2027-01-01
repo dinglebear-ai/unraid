@@ -1,0 +1,7 @@
+lockfile_version: '1'
+apm_version: 0.39.4
+manifest_targets:
+- claude
+- codex
+dependencies: []
+deployments: []

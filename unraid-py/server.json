@@ -7,13 +7,13 @@
     "url": "https://github.com/dinglebear-ai/unraid",
     "source": "github"
   },
-  "version": "2.10.4",
+  "version": "2.11.0",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "unraid-mcp",
-      "version": "2.10.4",
+      "version": "2.11.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

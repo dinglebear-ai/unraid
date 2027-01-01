@@ -8,7 +8,7 @@
 | [ARCH.md](ARCH.md) | Shared dispatch, projections, typed GraphQL, and trust boundaries |
 | [TECH.md](TECH.md) | Workspace/toolchain and dependency choices |
 
-The three-member workspace uses Rust edition 2024 and MSRV 1.97.1. Root mise,
+The three-member workspace uses Rust edition 2024 and MSRV 1.99.1. Root mise,
 root/nested toolchain files, workspace policy manifests, and principal CI pins
 need coordinated updates. The frozen local `crates/lab-auth` has its own
 compatibility test floor; do not blanket-update that test.

@@ -5,8 +5,8 @@
 The build root is `unraid-rs/`, not the policy-only Cargo workspace above it.
 Its members are the server/CLI package `unraid-rmcp`, frozen compatibility crate
 `crates/lab-auth`, and automation crate `xtask`. The server binary is `runraid`.
-The workspace uses edition 2024 and MSRV 1.97.1; the selected build toolchain
-is also 1.97.1. See [Cargo.toml](../../Cargo.toml),
+The workspace uses edition 2024 and MSRV 1.99.1; the selected build toolchain
+is also 1.99.1. See [Cargo.toml](../../Cargo.toml),
 [Cargo.lock](../../Cargo.lock), and [root mise](../../../.mise.toml).
 
 ## Runtime and protocol

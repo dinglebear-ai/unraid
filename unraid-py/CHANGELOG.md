@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.11.0](https://github.com/dinglebear-ai/unraid/compare/v2.10.4...v2.11.0) (2027-01-01)
+
+
+### Features
+
+* document native Apple Silicon and refreshed MCP runtime ([f7050a7](https://github.com/dinglebear-ai/unraid/commit/f7050a72a241d8a243379c32bb08d6d30502e982))
+
 ## [2.10.4](https://github.com/dinglebear-ai/unraid/compare/v2.10.3...v2.10.4) (2026-12-29)
 
 

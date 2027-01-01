@@ -14,7 +14,7 @@ description: >
 
 # Unraid
 
-One MCP tool, `unraid`, takes an `action` and flat arguments:
+The installed Runraid MCP server supports legacy, atomic and both projections. Prefer a discovered `unraid_<action>` tool when available; the legacy `unraid` tool takes an `action` and flat arguments:
 
 ```
 unraid(action="docker_logs", id="<container id>", tail=200)
@@ -24,11 +24,19 @@ If you see tools named `unraid_<action>` instead, the server runs its atomic
 projection: call `unraid_docker_logs(id=..., tail=200)`, with no `action`. Everything
 below applies to both.
 
-The tool's schema lists the enabled actions but says nothing about what they do or
-what goes inside object arguments. [references/actions.md](references/actions.md) does:
+The discovered schema lists enabled actions and their parameter metadata. The legacy schema provides a shared parameter surface; atomic tools expose their own parameter schemas. [references/actions.md](references/actions.md) does:
 open it before you use an action that isn't covered here. `help` only repeats the
 action names, so there's no need to call it. An action that is missing from the
 schema is either switched off by the server's owner or doesn't exist.
+
+## Client setup
+
+The Claude plugin uses the same installed `runraid mcp` binary as the Codex
+and portable APM packages. Keep the binary on PATH. Claude reads configured
+plugin settings; Codex/APM can inherit supported `UNRAID_*` environment
+variables or use the server configuration documented in the Rust README.
+Keep secrets out of plugin files. A missing or denied action is not a reason
+to change the server's profile, enabled tools or authentication.
 
 ## When to act and when to ask
 

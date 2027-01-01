@@ -232,6 +232,7 @@ impl HostError {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn invalid(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::InvalidRequest, message)
     }

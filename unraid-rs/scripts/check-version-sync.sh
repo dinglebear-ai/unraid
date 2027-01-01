@@ -57,6 +57,19 @@ do
   files_checked+=("$manifest")
 done
 
+apm_manifest="../agents/unraid-rs/apm.yml"
+if [ ! -f "$apm_manifest" ]; then
+  echo "[version-sync] FAIL — expected manifest is missing: $apm_manifest" >&2
+  exit 1
+fi
+v=$(awk '/^version:/ { print $2; exit }' "$apm_manifest")
+if [ -z "$v" ]; then
+  echo "[version-sync] FAIL — expected APM version" >&2
+  exit 1
+fi
+versions+=("$apm_manifest=$v")
+files_checked+=("$apm_manifest")
+
 if [ -f "gemini-extension.json" ]; then
   v=$(python3 -c "import json; print(json.load(open('gemini-extension.json')).get('version',''))" 2>/dev/null)
   [ -n "$v" ] && versions+=("gemini-extension.json=$v") && files_checked+=("gemini-extension.json")

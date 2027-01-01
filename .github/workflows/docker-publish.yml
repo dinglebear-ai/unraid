@@ -28,7 +28,7 @@ jobs:
       id-token: write
       attestations: write
       security-events: write
-    uses: dinglebear-ai/workflows/.github/workflows/hosted-container-release.yml@e04c7ee5b494b376372023194cb418200761c722 # fleet-2026-07-30
+    uses: dinglebear-ai/workflows/.github/workflows/hosted-container-release.yml@c4d957531e9eb18b2ac0b9b7bd3fa470ddb4fbd7 # fleet-2027-01-01
     with:
       checkout-ref: ${{ github.event.release.tag_name }}
       image: ghcr.io/${{ github.repository_owner }}/unraid-mcp

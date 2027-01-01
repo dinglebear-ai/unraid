@@ -90,10 +90,10 @@ existing deployment config.
 |---|---|---|---|
 | CRGX | `crgx unraid-rmcp -- --help` | Local MCP clients and quick trials. | Resolves the crate from crates.io and downloads the matching GitHub Release binary. |
 | Cargo install | `cargo install unraid-rmcp --locked` | Persistent CLI installation. | Builds `runraid` from the crates.io source package. |
-| Release installer | `curl -fsSL https://raw.githubusercontent.com/dinglebear-ai/unraid/main/unraid-rs/scripts/install.sh \| bash` | Host installs without CRGX. | Installs `runraid` for linux/amd64. |
+| Release installer | `curl -fsSL https://raw.githubusercontent.com/dinglebear-ai/unraid/main/unraid-rs/scripts/install.sh \| bash` | Host installs without CRGX. | Installs `runraid` for Linux x86-64 or native Apple Silicon macOS. |
 | Docker / Compose | `docker compose up -d` | Shared HTTP MCP deployments. | Reads `.env` and exposes container port `40010`. |
 | Build from source | `cargo build --release` | Development and audits. | Produces `target/release/runraid`. |
-| Plugin | `claude plugin install agents/unraid-rs` | Claude Code local plugin setup from this checkout. | Ships the skill and local runtime metadata. No hooks — run `runraid setup plugin-hook` once to provision credentials. |
+| Plugin | `claude --plugin-dir ./agents/unraid-rs` | Claude Code local plugin setup from this checkout. Requires the installed native `runraid` on PATH. | Ships the skill and local runtime metadata. No hooks; configure the server or existing Claude plugin settings first. |
 
 ### CRGX / crates.io
 
@@ -112,6 +112,14 @@ Release. Exact crate versions can be pinned with `unraid-rmcp@<version>`.
 The npm launcher remains available only as a compatibility path for existing
 installations; new MCP configurations should use CRGX.
 
+The release workflow builds Linux x86-64 and native Apple Silicon macOS
+(aarch64-apple-darwin) archives and publishes their SHA-256 sidecars. On a Mac,
+the native artifact can be inspected with `file` and started with
+`runraid --version` before configuring the plugin. The release installer and
+npm launcher verify the corresponding archive checksum; no Rosetta is needed
+for the native arm64 target. Configure the MCP server as usual; installing a CLI
+binary does not configure or change a running Unraid system.
+
 ### Build From Source
 
 ```bash
@@ -121,7 +129,7 @@ cargo build --release
 ./target/release/runraid --help
 ```
 
-Minimum supported Rust version: 1.97.1 (edition 2024).
+Minimum supported Rust version: 1.99.1 (edition 2024).
 
 ## Quickstart
 
@@ -765,7 +773,7 @@ CLI shim      (src/cli.rs)           argv -> service -> stdout
   `.github/workflows/crates-publish.yml`; automatic publication stays disabled
   until `CRATES_IO_PUBLISHING_ENABLED=true` and the `crates-io` environment holds
   `CARGO_REGISTRY_TOKEN`.
-- GitHub Releases publish the linux/amd64 `runraid` archive consumed by CRGX and
+- GitHub Releases publish Linux x86-64 and native Apple Silicon `runraid` archives consumed by CRGX and
   cargo-binstall through the manifest metadata in `Cargo.toml`.
 - The npm package remains a compatibility surface only. Automatic npm publishing
   is enabled only when `NPM_TRUSTED_PUBLISHING_ENABLED=true`.
@@ -789,7 +797,7 @@ npm --prefix packages/unraid-rmcp run check
 
 Run from `unraid-rs/`. The shared checker lives in this repository; no personal
 checkout or external documentation script is required. The npm `check` command
-also performs a packed-install smoke test and requires the supported Linux x64
+also performs a packed-install smoke test and requires a supported Linux x64 or macOS arm64
 platform; `npm --prefix packages/unraid-rmcp test` runs the portable wrapper tests.
 
 ```bash

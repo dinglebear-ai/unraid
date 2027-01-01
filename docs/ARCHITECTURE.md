@@ -50,8 +50,7 @@ See the [Rust architecture guide](../unraid-rs/docs/stack/ARCH.md).
 ## Packaging boundaries
 
 `agents/unraid-py/` launches `uvx unraid-mcp` over stdio.
-`agents/unraid-rs/` launches the `@dinglebear/unraid` npm wrapper, which runs the
-Rust binary. These are client manifests/settings/skills, not Unraid OS plugins.
+`agents/unraid-rs/` launches the installed `runraid mcp` executable. Claude maps plugin settings while Codex/APM use the existing server configuration. These are client manifests/settings/skills, not Unraid OS plugins.
 They declare no Claude hooks; `.mcp.json` maps the supported user settings.
 
 `plugins/mcp/` installs the Rust server on Unraid and provides its settings UI.

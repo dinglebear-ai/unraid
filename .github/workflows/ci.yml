@@ -18,6 +18,7 @@ on:
       - "unraid-py/**"
       - "agents/unraid-py/**"
       - ".github/workflows/**"
+      - ".github/actions/**"
   pull_request:
     branches: ["main"]
   schedule:

@@ -13,6 +13,11 @@ The plugin lives at `agents/unraid-py/` and launches the server with
 so no local checkout is required once it's installed. You'll need
 [`uv`](https://docs.astral.sh/uv/) on your `PATH`.
 
+The Python runtime supports Python 3.12 and later; CI exercises both 3.12 and
+3.13. The tested dependency graph is recorded in `uv.lock`. For source
+checkouts use `uv sync --locked --group dev` so that the verified FastMCP 3.4.x
+compatibility range and its authentication adapters are retained.
+
 ### Claude Code (plugin + marketplace)
 
 Add this repo as a marketplace, then install the plugin:
