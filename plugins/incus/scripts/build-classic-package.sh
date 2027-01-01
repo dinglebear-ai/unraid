@@ -19,6 +19,13 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 
 tar -xJf "$previous" -C "$stage"
+# Replace the generated frontend rather than retaining stale hashed chunks from
+# earlier packages. The complete current settings and dashboard outputs are
+# tracked under source/, so no runtime binary or configuration is discarded.
+web="$stage/usr/local/emhttp/plugins/incus/web"
+if [ -d "$web" ]; then
+  find "$web" -maxdepth 1 -type f -name 'incus-settings-*.js' -delete
+fi
 cp -a "$ROOT/source/." "$stage/"
 # Pinned libraries a stock Unraid host does not provide (runtime-libraries.lock).
 "$ROOT/scripts/bundle-runtime-libraries.sh" "$stage"

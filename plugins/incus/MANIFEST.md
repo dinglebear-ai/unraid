@@ -3,11 +3,11 @@
 Release metadata is machine-readable in `release-manifest.json`. The currently
 tracked classic artifact is:
 
-- File: `packages/incus-unraid-7.0.0-60-x86_64-1.txz`
-- Size: 36,199,904 bytes
-- Entries: 329
-- MD5 (legacy Unraid downloader field only): `eaa8818aec5922ac6c84a0e94716e4cc`
-- SHA-256: `f407e5f0530c143b88c96398e53377f40d3252f52ad7b46067d309a904cdb080`
+- File: `packages/incus-unraid-7.0.0-61-x86_64-1.txz`
+- Size: 36,106,784 bytes
+- Entries: 324
+- MD5 (legacy Unraid downloader field only): `c41d7f2c0a144a213b9701f4d261134c`
+- SHA-256: `73e1a5a94c01a47f64e9d85759ff0c3d22c45037200590b8ab3cbc6d9d8212c1`
 - Target: x86_64, glibc 2.38 or newer
 
 The Incus 7.0 runtime was repackaged from Debian trixie packages and has been

@@ -1,14 +1,14 @@
-import { E, O, P as ee, R, T as i, W as a, _ as o, dt as s, f as c, ft as l, g, h, p as f, r as p, t as m, u, w as d, y as e } from "./incus-settings-graphql-client-CPeJVED5.js";
+import { D, F, K as ee, T as ne, _ as i, f as a, g as o, h as s, k as c, mt as l, p, pt as d, r as f, t as m, u, w as h, y as e, z } from "./incus-settings-graphql-client-BRuHthWO.js";
 // node_modules/ghostty-web/dist/ghostty-web.js
 var v = /* @__PURE__ */ ((e) => (e[e.CURSOR_KEY_APPLICATION = 0] = "CURSOR_KEY_APPLICATION", e[e.KEYPAD_KEY_APPLICATION = 1] = "KEYPAD_KEY_APPLICATION", e[e.IGNORE_KEYPAD_WITH_NUMLOCK = 2] = "IGNORE_KEYPAD_WITH_NUMLOCK", e[e.ALT_ESC_PREFIX = 3] = "ALT_ESC_PREFIX", e[e.MODIFY_OTHER_KEYS_STATE_2 = 4] = "MODIFY_OTHER_KEYS_STATE_2", e[e.KITTY_KEYBOARD_FLAGS = 5] = "KITTY_KEYBOARD_FLAGS", e))(v || {}), y = /* @__PURE__ */ ((e) => (e[e.RELEASE = 0] = "RELEASE", e[e.PRESS = 1] = "PRESS", e[e.REPEAT = 2] = "REPEAT", e))(y || {}), b = /* @__PURE__ */ ((e) => (e[e.UNIDENTIFIED = 0] = "UNIDENTIFIED", e[e.GRAVE = 1] = "GRAVE", e[e.BACKSLASH = 2] = "BACKSLASH", e[e.BRACKET_LEFT = 3] = "BRACKET_LEFT", e[e.BRACKET_RIGHT = 4] = "BRACKET_RIGHT", e[e.COMMA = 5] = "COMMA", e[e.ZERO = 6] = "ZERO", e[e.ONE = 7] = "ONE", e[e.TWO = 8] = "TWO", e[e.THREE = 9] = "THREE", e[e.FOUR = 10] = "FOUR", e[e.FIVE = 11] = "FIVE", e[e.SIX = 12] = "SIX", e[e.SEVEN = 13] = "SEVEN", e[e.EIGHT = 14] = "EIGHT", e[e.NINE = 15] = "NINE", e[e.EQUAL = 16] = "EQUAL", e[e.INTL_BACKSLASH = 17] = "INTL_BACKSLASH", e[e.INTL_RO = 18] = "INTL_RO", e[e.INTL_YEN = 19] = "INTL_YEN", e[e.A = 20] = "A", e[e.B = 21] = "B", e[e.C = 22] = "C", e[e.D = 23] = "D", e[e.E = 24] = "E", e[e.F = 25] = "F", e[e.G = 26] = "G", e[e.H = 27] = "H", e[e.I = 28] = "I", e[e.J = 29] = "J", e[e.K = 30] = "K", e[e.L = 31] = "L", e[e.M = 32] = "M", e[e.N = 33] = "N", e[e.O = 34] = "O", e[e.P = 35] = "P", e[e.Q = 36] = "Q", e[e.R = 37] = "R", e[e.S = 38] = "S", e[e.T = 39] = "T", e[e.U = 40] = "U", e[e.V = 41] = "V", e[e.W = 42] = "W", e[e.X = 43] = "X", e[e.Y = 44] = "Y", e[e.Z = 45] = "Z", e[e.MINUS = 46] = "MINUS", e[e.PERIOD = 47] = "PERIOD", e[e.QUOTE = 48] = "QUOTE", e[e.SEMICOLON = 49] = "SEMICOLON", e[e.SLASH = 50] = "SLASH", e[e.ALT_LEFT = 51] = "ALT_LEFT", e[e.ALT_RIGHT = 52] = "ALT_RIGHT", e[e.BACKSPACE = 53] = "BACKSPACE", e[e.CAPS_LOCK = 54] = "CAPS_LOCK", e[e.CONTEXT_MENU = 55] = "CONTEXT_MENU", e[e.CONTROL_LEFT = 56] = "CONTROL_LEFT", e[e.CONTROL_RIGHT = 57] = "CONTROL_RIGHT", e[e.ENTER = 58] = "ENTER", e[e.META_LEFT = 59] = "META_LEFT", e[e.META_RIGHT = 60] = "META_RIGHT", e[e.SHIFT_LEFT = 61] = "SHIFT_LEFT", e[e.SHIFT_RIGHT = 62] = "SHIFT_RIGHT", e[e.SPACE = 63] = "SPACE", e[e.TAB = 64] = "TAB", e[e.CONVERT = 65] = "CONVERT", e[e.KANA_MODE = 66] = "KANA_MODE", e[e.NON_CONVERT = 67] = "NON_CONVERT", e[e.DELETE = 68] = "DELETE", e[e.END = 69] = "END", e[e.HELP = 70] = "HELP", e[e.HOME = 71] = "HOME", e[e.INSERT = 72] = "INSERT", e[e.PAGE_DOWN = 73] = "PAGE_DOWN", e[e.PAGE_UP = 74] = "PAGE_UP", e[e.DOWN = 75] = "DOWN", e[e.LEFT = 76] = "LEFT", e[e.RIGHT = 77] = "RIGHT", e[e.UP = 78] = "UP", e[e.NUM_LOCK = 79] = "NUM_LOCK", e[e.KP_0 = 80] = "KP_0", e[e.KP_1 = 81] = "KP_1", e[e.KP_2 = 82] = "KP_2", e[e.KP_3 = 83] = "KP_3", e[e.KP_4 = 84] = "KP_4", e[e.KP_5 = 85] = "KP_5", e[e.KP_6 = 86] = "KP_6", e[e.KP_7 = 87] = "KP_7", e[e.KP_8 = 88] = "KP_8", e[e.KP_9 = 89] = "KP_9", e[e.KP_PLUS = 90] = "KP_PLUS", e[e.KP_BACKSPACE = 91] = "KP_BACKSPACE", e[e.KP_CLEAR = 92] = "KP_CLEAR", e[e.KP_CLEAR_ENTRY = 93] = "KP_CLEAR_ENTRY", e[e.KP_COMMA = 94] = "KP_COMMA", e[e.KP_PERIOD = 95] = "KP_PERIOD", e[e.KP_DIVIDE = 96] = "KP_DIVIDE", e[e.KP_ENTER = 97] = "KP_ENTER", e[e.KP_EQUAL = 98] = "KP_EQUAL", e[e.KP_MEMORY_ADD = 99] = "KP_MEMORY_ADD", e[e.KP_MEMORY_CLEAR = 100] = "KP_MEMORY_CLEAR", e[e.KP_MEMORY_RECALL = 101] = "KP_MEMORY_RECALL", e[e.KP_MEMORY_STORE = 102] = "KP_MEMORY_STORE", e[e.KP_MEMORY_SUBTRACT = 103] = "KP_MEMORY_SUBTRACT", e[e.KP_MULTIPLY = 104] = "KP_MULTIPLY", e[e.KP_PAREN_LEFT = 105] = "KP_PAREN_LEFT", e[e.KP_PAREN_RIGHT = 106] = "KP_PAREN_RIGHT", e[e.KP_MINUS = 107] = "KP_MINUS", e[e.KP_SEPARATOR = 108] = "KP_SEPARATOR", e[e.NUMPAD_UP = 109] = "NUMPAD_UP", e[e.NUMPAD_DOWN = 110] = "NUMPAD_DOWN", e[e.NUMPAD_RIGHT = 111] = "NUMPAD_RIGHT", e[e.NUMPAD_LEFT = 112] = "NUMPAD_LEFT", e[e.NUMPAD_BEGIN = 113] = "NUMPAD_BEGIN", e[e.NUMPAD_HOME = 114] = "NUMPAD_HOME", e[e.NUMPAD_END = 115] = "NUMPAD_END", e[e.NUMPAD_INSERT = 116] = "NUMPAD_INSERT", e[e.NUMPAD_DELETE = 117] = "NUMPAD_DELETE", e[e.NUMPAD_PAGE_UP = 118] = "NUMPAD_PAGE_UP", e[e.NUMPAD_PAGE_DOWN = 119] = "NUMPAD_PAGE_DOWN", e[e.ESCAPE = 120] = "ESCAPE", e[e.F1 = 121] = "F1", e[e.F2 = 122] = "F2", e[e.F3 = 123] = "F3", e[e.F4 = 124] = "F4", e[e.F5 = 125] = "F5", e[e.F6 = 126] = "F6", e[e.F7 = 127] = "F7", e[e.F8 = 128] = "F8", e[e.F9 = 129] = "F9", e[e.F10 = 130] = "F10", e[e.F11 = 131] = "F11", e[e.F12 = 132] = "F12", e[e.F13 = 133] = "F13", e[e.F14 = 134] = "F14", e[e.F15 = 135] = "F15", e[e.F16 = 136] = "F16", e[e.F17 = 137] = "F17", e[e.F18 = 138] = "F18", e[e.F19 = 139] = "F19", e[e.F20 = 140] = "F20", e[e.F21 = 141] = "F21", e[e.F22 = 142] = "F22", e[e.F23 = 143] = "F23", e[e.F24 = 144] = "F24", e[e.F25 = 145] = "F25", e[e.FN_LOCK = 146] = "FN_LOCK", e[e.PRINT_SCREEN = 147] = "PRINT_SCREEN", e[e.SCROLL_LOCK = 148] = "SCROLL_LOCK", e[e.PAUSE = 149] = "PAUSE", e[e.BROWSER_BACK = 150] = "BROWSER_BACK", e[e.BROWSER_FAVORITES = 151] = "BROWSER_FAVORITES", e[e.BROWSER_FORWARD = 152] = "BROWSER_FORWARD", e[e.BROWSER_HOME = 153] = "BROWSER_HOME", e[e.BROWSER_REFRESH = 154] = "BROWSER_REFRESH", e[e.BROWSER_SEARCH = 155] = "BROWSER_SEARCH", e[e.BROWSER_STOP = 156] = "BROWSER_STOP", e[e.EJECT = 157] = "EJECT", e[e.LAUNCH_APP_1 = 158] = "LAUNCH_APP_1", e[e.LAUNCH_APP_2 = 159] = "LAUNCH_APP_2", e[e.LAUNCH_MAIL = 160] = "LAUNCH_MAIL", e[e.MEDIA_PLAY_PAUSE = 161] = "MEDIA_PLAY_PAUSE", e[e.MEDIA_SELECT = 162] = "MEDIA_SELECT", e[e.MEDIA_STOP = 163] = "MEDIA_STOP", e[e.MEDIA_TRACK_NEXT = 164] = "MEDIA_TRACK_NEXT", e[e.MEDIA_TRACK_PREVIOUS = 165] = "MEDIA_TRACK_PREVIOUS", e[e.POWER = 166] = "POWER", e[e.SLEEP = 167] = "SLEEP", e[e.AUDIO_VOLUME_DOWN = 168] = "AUDIO_VOLUME_DOWN", e[e.AUDIO_VOLUME_MUTE = 169] = "AUDIO_VOLUME_MUTE", e[e.AUDIO_VOLUME_UP = 170] = "AUDIO_VOLUME_UP", e[e.WAKE_UP = 171] = "WAKE_UP", e[e.COPY = 172] = "COPY", e[e.CUT = 173] = "CUT", e[e.PASTE = 174] = "PASTE", e))(b || {}), x = /* @__PURE__ */ ((e) => (e[e.NONE = 0] = "NONE", e[e.SHIFT = 1] = "SHIFT", e[e.CTRL = 2] = "CTRL", e[e.ALT = 4] = "ALT", e[e.SUPER = 8] = "SUPER", e[e.CAPSLOCK = 16] = "CAPSLOCK", e[e.NUMLOCK = 32] = "NUMLOCK", e))(x || {}), S = /* @__PURE__ */ ((e) => (e[e.NONE = 0] = "NONE", e[e.PARTIAL = 1] = "PARTIAL", e[e.FULL = 2] = "FULL", e))(S || {}), C = 80, w = /* @__PURE__ */ ((e) => (e[e.BOLD = 1] = "BOLD", e[e.ITALIC = 2] = "ITALIC", e[e.UNDERLINE = 4] = "UNDERLINE", e[e.STRIKETHROUGH = 8] = "STRIKETHROUGH", e[e.INVERSE = 16] = "INVERSE", e[e.INVISIBLE = 32] = "INVISIBLE", e[e.BLINK = 64] = "BLINK", e[e.FAINT = 128] = "FAINT", e))(w || {}), T = class e {
 	constructor(e) {
 		this.exports = e.exports, this.memory = this.exports.memory;
 	}
 	createKeyEncoder() {
-		return new _(this.exports);
+		return new E(this.exports);
 	}
 	createTerminal(e = 80, t = 24, n) {
-		return new D(this.exports, this.memory, e, t, n);
+		return new O(this.exports, this.memory, e, t, n);
 	}
 	static async load(t) {
 		if (t) return e.loadFromPath(t);
@@ -48,7 +48,7 @@ var v = /* @__PURE__ */ ((e) => (e[e.CURSOR_KEY_APPLICATION = 0] = "CURSOR_KEY_A
 		} } });
 		return new e(i);
 	}
-}, _ = class {
+}, E = class {
 	constructor(e) {
 		this.encoder = 0, this.exports = e;
 		let t = this.exports.ghostty_wasm_alloc_opaque(), n = this.exports.ghostty_key_encoder_new(0, t);
@@ -286,7 +286,7 @@ var v = /* @__PURE__ */ ((e) => (e[e.CURSOR_KEY_APPLICATION = 0] = "CURSOR_KEY_A
 	}
 };
 t.CELL_SIZE = 16;
-var D = t, k = class {
+var O = t, k = class {
 	constructor() {
 		this.listeners = [], this.event = (e) => (this.listeners.push(e), { dispose: () => {
 			let t = this.listeners.indexOf(e);
@@ -575,7 +575,7 @@ var D = t, k = class {
 	F22: b.F22,
 	F23: b.F23,
 	F24: b.F24
-}, F = class {
+}, g = class {
 	constructor(e, t, n, r, i, a, o) {
 		this.keydownListener = null, this.keypressListener = null, this.pasteListener = null, this.compositionStartListener = null, this.compositionUpdateListener = null, this.compositionEndListener = null, this.isComposing = !1, this.isDisposed = !1, this.encoder = e.createKeyEncoder(), this.container = t, this.onDataCallback = n, this.onBellCallback = r, this.onKeyCallback = i, this.customKeyEventHandler = a, this.getModeCallback = o, this.attach();
 	}
@@ -955,7 +955,7 @@ var D = t, k = class {
 	dispose() {}
 };
 n.URL_REGEX = /(?:https?:\/\/|mailto:|ftp:\/\/|ssh:\/\/|git:\/\/|tel:|magnet:|gemini:\/\/|gopher:\/\/|news:)[\w\-.~:\/?#@!$&*+,;=%]+/gi, n.TRAILING_PUNCTUATION = /[.,;!?)\]]+$/;
-var B = n, z = {
+var R = n, _ = {
 	foreground: "#d4d4d4",
 	background: "#1e1e1e",
 	cursor: "#ffffff",
@@ -987,7 +987,7 @@ var B = n, z = {
 		let n = e.getContext("2d", { alpha: !0 });
 		if (!n) throw Error("Failed to get 2D rendering context");
 		this.ctx = n, this.fontSize = t.fontSize ?? 15, this.fontFamily = t.fontFamily ?? "monospace", this.cursorStyle = t.cursorStyle ?? "block", this.cursorBlink = t.cursorBlink ?? !1, this.theme = {
-			...z,
+			..._,
 			...t.theme
 		}, this.devicePixelRatio = t.devicePixelRatio ?? window.devicePixelRatio ?? 1, this.palette = [
 			this.theme.black,
@@ -1044,20 +1044,20 @@ var B = n, z = {
 				t && this.renderLine(t, this.lastCursorPosition.y, s.cols);
 			}
 		}
-		let g = this.selectionManager && this.selectionManager.hasSelection(), h = /* @__PURE__ */ new Set();
-		if (this.currentSelectionCoords = g ? this.selectionManager.getSelectionCoords() : null, this.currentSelectionCoords) {
+		let p = this.selectionManager && this.selectionManager.hasSelection(), d = /* @__PURE__ */ new Set();
+		if (this.currentSelectionCoords = p ? this.selectionManager.getSelectionCoords() : null, this.currentSelectionCoords) {
 			let e = this.currentSelectionCoords;
-			for (let t = e.startRow; t <= e.endRow; t++) h.add(t);
+			for (let t = e.startRow; t <= e.endRow; t++) d.add(t);
 		}
 		if (this.selectionManager) {
 			let e = this.selectionManager.getDirtySelectionRows();
 			if (e.size > 0) {
-				for (let t of e) h.add(t);
+				for (let t of e) d.add(t);
 				this.selectionManager.clearDirtySelectionRows();
 			}
 		}
-		let f = /* @__PURE__ */ new Set(), p = this.hoveredHyperlinkId !== this.previousHoveredHyperlinkId, m = JSON.stringify(this.hoveredLinkRange) !== JSON.stringify(this.previousHoveredLinkRange);
-		if (p) {
+		let f = /* @__PURE__ */ new Set(), m = this.hoveredHyperlinkId !== this.previousHoveredHyperlinkId, u = JSON.stringify(this.hoveredLinkRange) !== JSON.stringify(this.previousHoveredLinkRange);
+		if (m) {
 			for (let t = 0; t < s.rows; t++) {
 				let i = null;
 				if (n > 0) {
@@ -1078,15 +1078,15 @@ var B = n, z = {
 			}
 			this.previousHoveredHyperlinkId = this.hoveredHyperlinkId;
 		}
-		if (m) {
+		if (u) {
 			if (this.previousHoveredLinkRange) for (let e = this.previousHoveredLinkRange.startY; e <= this.previousHoveredLinkRange.endY; e++) f.add(e);
 			if (this.hoveredLinkRange) for (let e = this.hoveredLinkRange.startY; e <= this.hoveredLinkRange.endY; e++) f.add(e);
 			this.previousHoveredLinkRange = this.hoveredLinkRange;
 		}
-		let u = /* @__PURE__ */ new Set();
-		for (let r = 0; r < s.rows; r++) (n > 0 || t || e.isRowDirty(r) || h.has(r) || f.has(r)) && (u.add(r), r > 0 && u.add(r - 1), r < s.rows - 1 && u.add(r + 1));
+		let h = /* @__PURE__ */ new Set();
+		for (let r = 0; r < s.rows; r++) (n > 0 || t || e.isRowDirty(r) || d.has(r) || f.has(r)) && (h.add(r), r > 0 && h.add(r - 1), r < s.rows - 1 && h.add(r + 1));
 		for (let t = 0; t < s.rows; t++) {
-			if (!u.has(t)) continue;
+			if (!h.has(t)) continue;
 			let i = null;
 			if (n > 0) {
 				if (t < n && r) {
@@ -1136,8 +1136,8 @@ var B = n, z = {
 			e.flags & w.INVERSE && (t = e.bg_r, n = e.bg_g, r = e.bg_b), this.ctx.fillStyle = this.rgbToCSS(t, n, r);
 		}
 		e.flags & w.FAINT && (this.ctx.globalAlpha = .5);
-		let l = a + this.metrics.baseline, g;
-		if (g = e.grapheme_len > 0 && (r = this.currentBuffer) != null && r.getGraphemeString ? this.currentBuffer.getGraphemeString(n, t) : String.fromCodePoint(e.codepoint || 32), this.ctx.fillText(g, i, l), e.flags & w.FAINT && (this.ctx.globalAlpha = 1), e.flags & w.UNDERLINE) {
+		let l = a + this.metrics.baseline, p;
+		if (p = e.grapheme_len > 0 && (r = this.currentBuffer) != null && r.getGraphemeString ? this.currentBuffer.getGraphemeString(n, t) : String.fromCodePoint(e.codepoint || 32), this.ctx.fillText(p, i, l), e.flags & w.FAINT && (this.ctx.globalAlpha = 1), e.flags & w.UNDERLINE) {
 			let e = a + this.metrics.baseline + 2;
 			this.ctx.strokeStyle = this.ctx.fillStyle, this.ctx.lineWidth = 1, this.ctx.beginPath(), this.ctx.moveTo(i, e), this.ctx.lineTo(i + o, e), this.ctx.stroke();
 		}
@@ -1182,7 +1182,7 @@ var B = n, z = {
 	}
 	setTheme(e) {
 		this.theme = {
-			...z,
+			..._,
 			...e
 		}, this.palette = [
 			this.theme.black,
@@ -1218,8 +1218,8 @@ var B = n, z = {
 	renderScrollbar(e, t, n, r = 1) {
 		let i = this.ctx, a = this.canvas.height / this.devicePixelRatio, o = this.canvas.width / this.devicePixelRatio - 8 - 4, s = a - 8;
 		if (i.fillStyle = this.theme.background, i.fillRect(o - 2, 0, 14, a), r <= 0 || t === 0) return;
-		let c = t + n, l = Math.max(20, n / c * s), g = e / t, h = 4 + (s - l) * (1 - g);
-		i.fillStyle = `rgba(128, 128, 128, ${.1 * r})`, i.fillRect(o, 4, 8, s), i.fillStyle = `rgba(128, 128, 128, ${(e > 0 ? .5 : .3) * r})`, i.fillRect(o, h, 8, l);
+		let c = t + n, l = Math.max(20, n / c * s), p = e / t, d = 4 + (s - l) * (1 - p);
+		i.fillStyle = `rgba(128, 128, 128, ${.1 * r})`, i.fillRect(o, 4, 8, s), i.fillStyle = `rgba(128, 128, 128, ${(e > 0 ? .5 : .3) * r})`, i.fillRect(o, d, 8, l);
 	}
 	getMetrics() {
 		return { ...this.metrics };
@@ -1283,8 +1283,8 @@ var B = n, z = {
 				s = this.wasmTerm.getLine(e);
 			}
 			if (!s) continue;
-			let c = -1, l = o === t ? e : 0, g = o === r ? n : s.length - 1, h = "";
-			for (let e = l; e <= g; e++) {
+			let c = -1, l = o === t ? e : 0, p = o === r ? n : s.length - 1, d = "";
+			for (let e = l; e <= p; e++) {
 				let t = s[e];
 				if (t && t.codepoint !== 0) {
 					let n;
@@ -1295,10 +1295,10 @@ var B = n, z = {
 							n = this.wasmTerm.getGraphemeString(t, e);
 						}
 					} else n = String.fromCodePoint(t.codepoint);
-					h += n, n.trim() && (c = h.length);
-				} else h += " ";
+					d += n, n.trim() && (c = d.length);
+				} else d += " ";
 			}
-			h = c >= 0 ? h.substring(0, c) : "", a += h, o < r && (a += "\n");
+			d = c >= 0 ? d.substring(0, c) : "", a += d, o < r && (a += "\n");
 		}
 		return a;
 	}
@@ -1558,7 +1558,7 @@ var B = n, z = {
 	requestRender() {}
 };
 r.AUTO_SCROLL_EDGE_SIZE = 30, r.AUTO_SCROLL_SPEED = 3, r.AUTO_SCROLL_INTERVAL = 50;
-var ne = r, re = class {
+var re = r, B = class {
 	constructor(e = {}) {
 		this.unicode = { get activeVersion() {
 			return "15.1";
@@ -1745,19 +1745,19 @@ var ne = r, re = class {
 				cursorStyle: this.options.cursorStyle,
 				cursorBlink: this.options.cursorBlink,
 				theme: this.options.theme
-			}), this.renderer.resize(this.cols, this.rows), this.inputHandler = new F(this.ghostty, e, (e) => {
+			}), this.renderer.resize(this.cols, this.rows), this.inputHandler = new g(this.ghostty, e, (e) => {
 				this.options.disableStdin || this.dataEmitter.fire(e);
 			}, () => {
 				this.bellEmitter.fire();
 			}, (e) => {
 				this.keyEmitter.fire(e);
-			}, this.customKeyEventHandler, (e) => this.wasmTerm?.getMode(e, !1) ?? !1), this.selectionManager = new ne(this, this.renderer, this.wasmTerm, this.textarea), this.renderer.setSelectionManager(this.selectionManager), this.selectionManager.onSelectionChange(() => {
+			}, this.customKeyEventHandler, (e) => this.wasmTerm?.getMode(e, !1) ?? !1), this.selectionManager = new re(this, this.renderer, this.wasmTerm, this.textarea), this.renderer.setSelectionManager(this.selectionManager), this.selectionManager.onSelectionChange(() => {
 				this.selectionChangeEmitter.fire();
 			}), this.textarea.addEventListener("paste", (e) => {
 				e.preventDefault(), e.stopPropagation();
 				let t = e.clipboardData?.getData("text");
 				t && this.paste(t);
-			}), this.linkDetector = new I(this), this.linkDetector.registerProvider(new L(this)), this.linkDetector.registerProvider(new B(this)), e.addEventListener("mousedown", this.handleMouseDown, { capture: !0 }), e.addEventListener("mousemove", this.handleMouseMove), e.addEventListener("mouseleave", this.handleMouseLeave), e.addEventListener("click", this.handleClick), document.addEventListener("mouseup", this.handleMouseUp), e.addEventListener("wheel", this.handleWheel, {
+			}), this.linkDetector = new I(this), this.linkDetector.registerProvider(new L(this)), this.linkDetector.registerProvider(new R(this)), e.addEventListener("mousedown", this.handleMouseDown, { capture: !0 }), e.addEventListener("mousemove", this.handleMouseMove), e.addEventListener("mouseleave", this.handleMouseLeave), e.addEventListener("click", this.handleClick), document.addEventListener("mouseup", this.handleMouseUp), e.addEventListener("wheel", this.handleWheel, {
 				passive: !1,
 				capture: !0
 			}), this.renderer.render(this.wasmTerm, !0, this.viewportY, this, this.scrollbarOpacity), this.startRenderLoop(), this.focus();
@@ -1922,8 +1922,8 @@ var ne = r, re = class {
 		a && n >= 0 && n < a.length && (i = a[n].hyperlink_id);
 		let c = this.renderer.hoveredHyperlinkId || 0;
 		i !== c && this.renderer.setHoveredHyperlinkId(i);
-		let l = this.wasmTerm.getScrollbackLength(), g, h = this.getViewportY(), f = Math.max(0, Math.floor(h));
-		g = f > 0 ? r < f ? l - f + r : l + (r - f) : l + r, this.linkDetector.getLinkAt(n, g).then((e) => {
+		let l = this.wasmTerm.getScrollbackLength(), p, d = this.getViewportY(), f = Math.max(0, Math.floor(d));
+		p = f > 0 ? r < f ? l - f + r : l + (r - f) : l + r, this.linkDetector.getLinkAt(n, p).then((e) => {
 			var t, n, r;
 			if (e !== this.currentHoveredLink && ((n = (t = this.currentHoveredLink)?.hover) == null || n.call(t, !1), this.currentHoveredLink = e, (r = e?.hover) == null || r.call(e, !0), this.element && (this.element.style.cursor = e ? "pointer" : "text"), this.renderer)) {
 				if (e) {
@@ -1944,8 +1944,8 @@ var ne = r, re = class {
 		if (!this.canvas || !this.renderer || !this.wasmTerm || this.scrollbarDragStart === null) return;
 		let t = this.wasmTerm.getScrollbackLength();
 		if (t === 0) return;
-		let n = this.canvas.getBoundingClientRect(), r = e.clientY - n.top - this.scrollbarDragStart, i = n.height - 8, a = this.rows, o = t + a, s = Math.max(20, a / o * i), c = -r / (i - s), l = Math.round(c * t), g = this.scrollbarDragStartViewportY + l;
-		this.scrollToLine(Math.max(0, Math.min(t, g)));
+		let n = this.canvas.getBoundingClientRect(), r = e.clientY - n.top - this.scrollbarDragStart, i = n.height - 8, a = this.rows, o = t + a, s = Math.max(20, a / o * i), c = -r / (i - s), l = Math.round(c * t), p = this.scrollbarDragStartViewportY + l;
+		this.scrollToLine(Math.max(0, Math.min(t, p)));
 	}
 	showScrollbar() {
 		this.scrollbarHideTimeout &&= (window.clearTimeout(this.scrollbarHideTimeout), void 0), this.scrollbarVisible ? this.scrollbarOpacity = 1 : (this.scrollbarVisible = !0, this.scrollbarOpacity = 0, this.fadeInScrollbar()), this.isDraggingScrollbar || (this.scrollbarHideTimeout = window.setTimeout(() => {
@@ -2028,11 +2028,11 @@ var ne = r, re = class {
 		if (!n || n.width === 0 || n.height === 0) return;
 		let r = this._terminal.element;
 		if (typeof r.clientWidth > "u") return;
-		let i = window.getComputedStyle(r), a = Number.parseInt(i.getPropertyValue("padding-top")) || 0, o = Number.parseInt(i.getPropertyValue("padding-bottom")) || 0, s = Number.parseInt(i.getPropertyValue("padding-left")) || 0, c = Number.parseInt(i.getPropertyValue("padding-right")) || 0, l = r.clientWidth, g = r.clientHeight;
-		if (l === 0 || g === 0) return;
-		let h = l - s - c - ie, f = g - a - o;
+		let i = window.getComputedStyle(r), a = Number.parseInt(i.getPropertyValue("padding-top")) || 0, o = Number.parseInt(i.getPropertyValue("padding-bottom")) || 0, s = Number.parseInt(i.getPropertyValue("padding-left")) || 0, c = Number.parseInt(i.getPropertyValue("padding-right")) || 0, l = r.clientWidth, p = r.clientHeight;
+		if (l === 0 || p === 0) return;
+		let d = l - s - c - ie, f = p - a - o;
 		return {
-			cols: Math.max(V, Math.floor(h / n.width)),
+			cols: Math.max(V, Math.floor(d / n.width)),
 			rows: Math.max(H, Math.floor(f / n.height))
 		};
 	}
@@ -2142,14 +2142,14 @@ ct = /*@__PURE__*/ e({
 	props: { jailName: { type: String } },
 	emits: ["close"],
 	setup(e, { emit: t }) {
-		let n = e, r = t, v = R(null), y = R(null), b = R(null), x = R("connecting"), S = !1, C = null, w = null, T = null, _ = null, D = null, k = null, A = !0, j = !1, M = null;
+		let n = e, r = t, v = z(null), y = z(null), b = z(null), x = z("connecting"), S = !1, C = null, w = null, T = null, E = null, O = null, k = null, A = !0, j = !1, M = null;
 		function N(e, t) {
 			let n = getComputedStyle(document.documentElement).getPropertyValue(e).trim();
 			return n ? /^\d+(?:\.\d+)?\s+\d+(?:\.\d+)?%\s+\d+(?:\.\d+)?%$/.test(n) ? `hsl(${n})` : n : t;
 		}
 		async function P() {
 			if (v.value && (await se(), A && v.value)) {
-				C = new re({
+				C = new B({
 					cols: 80,
 					rows: 24,
 					fontSize: 13,
@@ -2195,27 +2195,27 @@ ct = /*@__PURE__*/ e({
 					b.value = e instanceof Error ? e.message : String(e), x.value = "disconnected";
 					return;
 				}
-				x.value = "connected", _ = function(e, t, n, r) {
+				x.value = "connected", E = function(e, t, n, r) {
 					let i = (
 					// node_modules/graphql-ws/dist/client.js
 					function(e) {
-						let { url: t, connectionParams: n, lazy: r = !0, onNonLazyError: i = console.error, lazyCloseTimeout: a = 0, keepAlive: o = 0, disablePong: s, connectionAckWaitTimeout: c = 0, retryAttempts: l = 5, retryWait: g = async function(e) {
+						let { url: t, connectionParams: n, lazy: r = !0, onNonLazyError: i = console.error, lazyCloseTimeout: a = 0, keepAlive: o = 0, disablePong: s, connectionAckWaitTimeout: c = 0, retryAttempts: l = 5, retryWait: p = async function(e) {
 							let t = 2 ** e;
 							await new Promise((e) => setTimeout(e, t * 1e3 + Math.floor(Math.random() * 2700 + 300)));
-						}, shouldRetry: h = Q, on: f, webSocketImpl: p, generateID: m = function() {
+						}, shouldRetry: d = Q, on: f, webSocketImpl: m, generateID: u = function() {
 							return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (e) => {
 								let t = Math.random() * 16 | 0;
 								return (e == "x" ? t : t & 3 | 8).toString(16);
 							});
-						}, jsonMessageReplacer: u, jsonMessageReviver: d } = e, E;
-						if (p) {
+						}, jsonMessageReplacer: h, jsonMessageReviver: D } = e, z;
+						if (m) {
 							if (!function(e) {
 								return typeof e == "function" && "constructor" in e && "CLOSED" in e && "CLOSING" in e && "CONNECTING" in e && "OPEN" in e;
-							}(p)) throw Error("Invalid WebSocket implementation provided");
-							E = p;
-						} else typeof WebSocket < "u" ? E = WebSocket : typeof global < "u" ? E = global.WebSocket || global.MozWebSocket : typeof window < "u" && (E = window.WebSocket || window.MozWebSocket);
-						if (!E) throw Error("WebSocket implementation missing; on Node you can `import WebSocket from 'ws';` and pass `webSocketImpl: WebSocket` to `createClient`");
-						let v = E, y = (() => {
+							}(m)) throw Error("Invalid WebSocket implementation provided");
+							z = m;
+						} else typeof WebSocket < "u" ? z = WebSocket : typeof global < "u" ? z = global.WebSocket || global.MozWebSocket : typeof window < "u" && (z = window.WebSocket || window.MozWebSocket);
+						if (!z) throw Error("WebSocket implementation missing; on Node you can `import WebSocket from 'ws';` and pass `webSocketImpl: WebSocket` to `createClient`");
+						let v = z, y = (() => {
 							let e = /* @__PURE__ */ (() => {
 								let e = {};
 								return {
@@ -2260,12 +2260,12 @@ ct = /*@__PURE__*/ e({
 							})];
 							return () => t.forEach((e) => e());
 						}
-						let x, S = 0, C, w = !1, T = 0, _ = !1;
-						async function O() {
+						let x, S = 0, C, w = !1, T = 0, E = !1;
+						async function F() {
 							clearTimeout(C);
 							let [e, r] = await (x ??= new Promise((e, r) => (async () => {
 								if (w) {
-									if (await g(T), !S) return x = void 0, r({
+									if (await p(T), !S) return x = void 0, r({
 										code: 1e3,
 										reason: "All Subscriptions Gone"
 									});
@@ -2273,7 +2273,7 @@ ct = /*@__PURE__*/ e({
 								}
 								y.emit("connecting", w);
 								let i = new v(typeof t == "function" ? await t() : t, "graphql-transport-ws"), a, l;
-								function h() {
+								function d() {
 									isFinite(o) && o > 0 && (clearTimeout(l), l = setTimeout(() => {
 										i.readyState === v.OPEN && (i.send(X({ type: J.Ping })), y.emit("ping", !1, void 0));
 									}, o));
@@ -2288,9 +2288,9 @@ ct = /*@__PURE__*/ e({
 										i.send(X(e ? {
 											type: J.ConnectionInit,
 											payload: e
-										} : { type: J.ConnectionInit }, u)), isFinite(c) && c > 0 && (a = setTimeout(() => {
+										} : { type: J.ConnectionInit }, h)), isFinite(c) && c > 0 && (a = setTimeout(() => {
 											i.close(q.ConnectionAcknowledgementTimeout, "Connection acknowledgement timeout");
-										}, c)), h();
+										}, c)), d();
 									} catch (e) {
 										y.emit("error", e), i.close(q.InternalClientError, K(e instanceof Error ? e.message : String(e), "Internal client error"));
 									}
@@ -2298,12 +2298,12 @@ ct = /*@__PURE__*/ e({
 								let f = !1;
 								i.onmessage = ({ data: t }) => {
 									try {
-										let n = le(t, d);
+										let n = le(t, D);
 										if (y.emit("message", n), n.type === "ping" || n.type === "pong") {
-											y.emit(n.type, !0, n.payload), n.type === "pong" ? h() : s || (i.send(X(n.payload ? {
+											y.emit(n.type, !0, n.payload), n.type === "pong" ? d() : s || (i.send(X(n.payload ? {
 												type: J.Pong,
 												payload: n.payload
-											} : { type: J.Pong }, u)), y.emit("pong", !1, n.payload));
+											} : { type: J.Pong }, h)), y.emit("pong", !1, n.payload));
 											return;
 										}
 										if (f) return;
@@ -2335,7 +2335,7 @@ ct = /*@__PURE__*/ e({
 								})
 							];
 						}
-						function D(e) {
+						function O(e) {
 							var t;
 							if (Q(e) && (t = e.code, ![
 								1e3,
@@ -2355,33 +2355,33 @@ ct = /*@__PURE__*/ e({
 								q.SubscriberAlreadyExists,
 								q.TooManyInitialisationRequests
 							].includes(e.code))) throw e;
-							if (_) return !1;
+							if (E) return !1;
 							if (Q(e) && e.code === 1e3) return S > 0;
-							if (!l || T >= l || !h(e)) throw e;
+							if (!l || T >= l || !d(e)) throw e;
 							return w = !0;
 						}
 						r || (async () => {
 							for (S++;;) try {
-								let [, , e] = await O();
+								let [, , e] = await F();
 								await e;
 							} catch (e) {
 								try {
-									if (!D(e)) return;
+									if (!O(e)) return;
 								} catch (e) {
 									return i?.(e);
 								}
 							}
 						})();
 						function k(e, t) {
-							let n = m(e), r = !1, i = !1, a = () => {
+							let n = u(e), r = !1, i = !1, a = () => {
 								S--, r = !0;
 							};
 							return (async () => {
 								for (S++;;) try {
-									let [o, s, c] = await O();
+									let [o, s, c] = await F();
 									if (r) return c.catch(() => {}), s();
 									let l = y.onMessage(n, (e) => {
-										switch (e.type) {
+										if (!r) switch (e.type) {
 											case J.Next:
 												t.next(e.payload);
 												return;
@@ -2395,15 +2395,15 @@ ct = /*@__PURE__*/ e({
 										id: n,
 										type: J.Subscribe,
 										payload: e
-									}, u)), a = () => {
+									}, h)), a = () => {
 										!r && o.readyState === v.OPEN && o.send(X({
 											id: n,
 											type: J.Complete
-										}, u)), S--, r = !0, s();
+										}, h)), S--, r = !0, s();
 									}, await c.finally(l);
 									return;
 								} catch (e) {
-									if (!D(e)) return;
+									if (!O(e)) return;
 								}
 							})().then(() => {
 								i || t.complete();
@@ -2438,7 +2438,7 @@ ct = /*@__PURE__*/ e({
 										if (n.done) return;
 									}
 								}();
-								return i.throw = async (e) => (n.done || (n.done = !0, n.error = e, n.resolve()), {
+								return i.throw = async (e) => (n.done || (n.done = !0, n.error = e, n.resolve()), r(), {
 									done: !0,
 									value: void 0
 								}), i.return = async () => (r(), {
@@ -2447,7 +2447,7 @@ ct = /*@__PURE__*/ e({
 								}), i;
 							},
 							async dispose() {
-								if (_ = !0, clearTimeout(C), x) {
+								if (E = !0, clearTimeout(C), x) {
 									let [e] = await x;
 									e.close(1e3, "Normal Closure");
 								}
@@ -2474,35 +2474,35 @@ ct = /*@__PURE__*/ e({
 					};
 				}(st, { sessionId: T }, (e) => C?.write(e.jailExecOutput), (e) => {
 					b.value = e instanceof Error ? e.message : String(e), x.value = "disconnected";
-				}), D = C.onData((e) => {
+				}), O = C.onData((e) => {
 					T && m(at, {
 						sessionId: T,
 						data: e
-					}).catch(F);
+					}).catch(g);
 				}), k = C.onResize(({ cols: e, rows: t }) => {
 					T && m(ot, {
 						sessionId: T,
 						cols: e,
 						rows: t
-					}).catch(F);
+					}).catch(g);
 				});
 			}
 		}
-		function F(e) {
+		function g(e) {
 			S || (S = !0, b.value = e instanceof Error ? e.message : String(e), x.value = "disconnected");
 		}
 		async function I() {
 			if (A = !1, j) return;
 			j = !0;
 			let e = T;
-			T = null, L(), e && await m($, { sessionId: e }).catch(F);
+			T = null, L(), e && await m($, { sessionId: e }).catch(g);
 		}
 		function L() {
-			D?.dispose(), k?.dispose(), w?.dispose(), _?.(), C?.dispose(), D = null, k = null, w = null, _ = null, C = null;
+			O?.dispose(), k?.dispose(), w?.dispose(), E?.(), C?.dispose(), O = null, k = null, w = null, E = null, C = null;
 		}
-		function B(e) {
+		function R(e) {
 			if (e.key === "Escape") {
-				e.preventDefault(), z();
+				e.preventDefault(), _();
 				return;
 			}
 			if (e.key !== "Tab" || !y.value) return;
@@ -2514,22 +2514,22 @@ ct = /*@__PURE__*/ e({
 			let n = t[0], r = t.at(-1);
 			e.shiftKey && document.activeElement === n ? (e.preventDefault(), r.focus()) : !e.shiftKey && document.activeElement === r && (e.preventDefault(), n.focus());
 		}
-		E(async () => {
-			A = !0, M = document.activeElement instanceof HTMLElement ? document.activeElement : null, await d(), y.value?.focus(), P().catch(F);
-		}), i(() => {
+		D(async () => {
+			A = !0, M = document.activeElement instanceof HTMLElement ? document.activeElement : null, await h(), y.value?.focus(), P().catch(g);
+		}), ne(() => {
 			I(), M?.focus();
 		});
-		function z() {
+		function _() {
 			r("close");
 		}
-		return (t, n) => (O(), f("div", ue, [u("div", {
+		return (t, n) => (c(), p("div", ue, [u("div", {
 			ref_key: "dialogEl",
 			ref: y,
 			role: "dialog",
 			"aria-modal": "true",
 			"aria-labelledby": "terminal-dialog-title",
 			tabindex: "-1",
-			onKeydown: B,
+			onKeydown: R,
 			class: "flex w-[90vw] max-w-4xl flex-col overflow-hidden",
 			style: {
 				border: "1px solid hsl(var(--border))",
@@ -2539,7 +2539,7 @@ ct = /*@__PURE__*/ e({
 			}
 		}, [
 			u("div", de, [
-				n[1] ||= h("<svg width=\"10\" height=\"14\" viewBox=\"0 0 10 14\" fill=\"none\" aria-hidden=\"true\" class=\"shrink-0 text-primary\"><path d=\"M5 0L9 2.5L5 5L1 2.5Z\" fill=\"currentColor\" opacity=\"0.95\"></path><path d=\"M5 3L9 5.5L5 8L1 5.5Z\" fill=\"currentColor\" opacity=\"0.75\"></path><path d=\"M5 6L9 8.5L5 11L1 8.5Z\" fill=\"currentColor\" opacity=\"0.5\"></path><path d=\"M5 9L9 11.5L5 14L1 11.5Z\" fill=\"currentColor\" opacity=\"0.28\"></path></svg>", 1),
+				n[1] ||= s("<svg width=\"10\" height=\"14\" viewBox=\"0 0 10 14\" fill=\"none\" aria-hidden=\"true\" class=\"shrink-0 text-primary\"><path d=\"M5 0L9 2.5L5 5L1 2.5Z\" fill=\"currentColor\" opacity=\"0.95\"></path><path d=\"M5 3L9 5.5L5 8L1 5.5Z\" fill=\"currentColor\" opacity=\"0.75\"></path><path d=\"M5 6L9 8.5L5 11L1 8.5Z\" fill=\"currentColor\" opacity=\"0.5\"></path><path d=\"M5 9L9 11.5L5 14L1 11.5Z\" fill=\"currentColor\" opacity=\"0.28\"></path></svg>", 1),
 				u("span", et, l(e.jailName), 1),
 				n[2] ||= u("span", { style: {
 					padding: "3px 7px",
@@ -2551,21 +2551,21 @@ ct = /*@__PURE__*/ e({
 					"font-size": "10.5px",
 					"font-weight": "600"
 				} }, "ghostty-web", -1),
-				u("div", tt, [u("span", { style: s([{
+				u("div", tt, [u("span", { style: d([{
 					width: "7px",
 					height: "7px",
 					"border-radius": "999px"
 				}, { background: x.value === "connected" ? "var(--color-unraid-green, #63a659)" : x.value === "connecting" ? "var(--color-yellow-accent, #e9bf41)" : "hsl(var(--destructive))" }]) }, null, 4), u("span", null, l(x.value === "connected" ? "Connected" : x.value === "connecting" ? "Connecting…" : "Disconnected"), 1)]),
-				o(a(p), {
+				i(ee(f), {
 					size: "sm",
 					variant: "outline",
-					onClick: z
+					onClick: _
 				}, {
-					default: ee(() => [...n[0] ||= [g("Close", -1)]]),
+					default: F(() => [...n[0] ||= [o("Close", -1)]]),
 					_: 1
 				})
 			]),
-			b.value ? (O(), f("div", nt, l(b.value), 1)) : c("", !0),
+			b.value ? (c(), p("div", nt, l(b.value), 1)) : a("", !0),
 			u("div", rt, [u("div", {
 				ref_key: "containerEl",
 				ref: v,
