@@ -20,7 +20,6 @@ from fastmcp import FastMCP
 from fastmcp.server.middleware.error_handling import ErrorHandlingMiddleware
 from fastmcp.server.middleware.logging import LoggingMiddleware
 from fastmcp.server.middleware.rate_limiting import SlidingWindowRateLimitingMiddleware
-from mcp.types import Icon
 from starlette.middleware import Middleware as ASGIMiddleware
 
 from .config import settings as _settings
@@ -50,6 +49,7 @@ from .core.google_auth import (
     close_google_auth_clients,
 )
 from .core.response_limit import StructuredResponseLimitingMiddleware
+from .icons import SERVER_ICONS
 from .subscriptions.manager import subscription_manager
 from .subscriptions.resources import register_subscription_resources
 from .tools.unraid import register_unraid_tool
@@ -213,14 +213,6 @@ def register_all_modules(app: FastMCP) -> None:
     except Exception as e:
         logger.error(f"Failed to register modules: {e}", exc_info=True)
         raise
-
-
-_BRAND = "https://raw.githubusercontent.com/dinglebear-ai/unraid/main/assets/brand"
-# The logo that apps show. PNG comes first, because every app has to support it.
-SERVER_ICONS = [
-    Icon(src=f"{_BRAND}/icon-512.png", mimeType="image/png", sizes=["512x512"]),
-    Icon(src=f"{_BRAND}/icon.svg", mimeType="image/svg+xml", sizes=["any"]),
-]
 
 
 def create_app(*, auth_provider: Any | None = None) -> FastMCP:
