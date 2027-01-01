@@ -31,7 +31,7 @@ import sys
 # harmless here, but keeps the pattern greppable without self-matching.
 PIN = re.compile(r"\buses" + r":\s*([^@\s]+)@([0-9a-f]{40})(?:\s*#\s*(\S+))?")
 
-WORKFLOWS = sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/workflows/*.yaml"))
+WORKFLOWS = sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/workflows/*.yaml") + glob.glob(".github/actions/**/action.yml", recursive=True) + glob.glob(".github/actions/**/action.yaml", recursive=True))
 
 
 def main() -> int:

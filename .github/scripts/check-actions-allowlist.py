@@ -61,7 +61,7 @@ def allowed(ref: str, patterns: list[str]) -> bool:
 
 def main() -> int:
     patterns = load_patterns(ALLOWLIST)
-    workflows = sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/workflows/*.yaml"))
+    workflows = sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/workflows/*.yaml") + glob.glob(".github/actions/**/action.yml", recursive=True) + glob.glob(".github/actions/**/action.yaml", recursive=True))
 
     violations: list[tuple[str, str]] = []
     checked = 0

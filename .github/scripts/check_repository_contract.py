@@ -32,9 +32,10 @@ def load_fleet(script: Path) -> ModuleType:
     return module
 
 
-def check(repo: Path, fleet_script: Path, profile: str) -> int:
+def check(repo: Path, fleet_script: Path, profile: str, *, allow_arm64: bool = False) -> int:
     fleet = load_fleet(fleet_script)
-    findings = [finding for finding in fleet.check(repo, profile)
+    upstream = fleet.check(repo, profile, allow_arm64=True) if allow_arm64 else fleet.check(repo, profile)
+    findings = [finding for finding in upstream
                 if finding.check != REPLACED_CHECK]
     for finding in findings:
         print(finding.render())
@@ -61,9 +62,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", type=Path, required=True)
     parser.add_argument("--fleet-script", type=Path, required=True)
     parser.add_argument("--profile", choices=("rust", "python", "node", "go", "ops"), default="rust")
+    parser.add_argument("--allow-arm64", action="store_true", help="Explicitly allow Apple Silicon release assets")
     args = parser.parse_args(argv)
     try:
-        return check(args.repo.resolve(), args.fleet_script.resolve(), args.profile)
+        return check(args.repo.resolve(), args.fleet_script.resolve(), args.profile, allow_arm64=args.allow_arm64)
     except Exception as exc:
         # A failed import or changed upstream API must never become a green gate.
         print(f"Repository contract failed: {type(exc).__name__}: {exc}", file=sys.stderr)

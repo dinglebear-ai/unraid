@@ -1,8 +1,10 @@
 {
   "mcpServers": {
     "unraid": {
-      "command": "npx",
-      "args": ["-y", "@dinglebear/unraid", "mcp"],
+      "command": "runraid",
+      "args": [
+        "mcp"
+      ],
       "env": {
         "UNRAID_API_URL": "${user_config.unraid_api_url}",
         "UNRAID_API_KEY": "${user_config.unraid_api_key}",
@@ -16,7 +18,8 @@
         "UNRAID_RMCP_GOOGLE_CLIENT_ID": "${user_config.google_client_id}",
         "UNRAID_RMCP_GOOGLE_CLIENT_SECRET": "${user_config.google_client_secret}",
         "UNRAID_RMCP_AUTH_ADMIN_EMAIL": "${user_config.auth_admin_email}"
-      }
+      },
+      "type": "stdio"
     }
   }
 }

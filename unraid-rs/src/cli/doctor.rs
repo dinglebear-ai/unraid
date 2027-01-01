@@ -198,7 +198,7 @@ async fn probe(server: &ServerIdentity, api: &UnraidConfig) -> DoctorCheck {
     // report "reachable" against a cert the real client would reject.
     let mut client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
-        .danger_accept_invalid_certs(skip_tls_verify);
+        .tls_danger_accept_invalid_certs(skip_tls_verify);
     if server.name().is_some() {
         client = client.redirect(same_server_redirects());
     }

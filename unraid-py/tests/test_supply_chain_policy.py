@@ -19,12 +19,43 @@ def _workflows() -> dict[str, str]:
 
 def test_every_external_action_is_immutable() -> None:
     violations: list[str] = []
-    for name, workflow in _workflows().items():
+    local_actions = MONOREPO_ROOT / ".github" / "actions"
+    sources = _workflows() | {
+        str(path.relative_to(MONOREPO_ROOT)): path.read_text()
+        for pattern in ("action.yml", "action.yaml")
+        for path in local_actions.rglob(pattern)
+    }
+    for name, workflow in sources.items():
         for line in workflow.splitlines():
-            match = re.search(r"\buses:\s*([^\s#]+)", line)
-            if match and not re.fullmatch(r"[^@]+@[0-9a-f]{40}", match.group(1)):
-                violations.append(f"{name}: {match.group(1)}")
+            match = re.search(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)", line)
+            if not match:
+                continue
+            ref = match.group(1)
+            if ref.startswith("./"):
+                path = (MONOREPO_ROOT / ref).resolve()
+                if not path.is_relative_to(local_actions.resolve()) or not (
+                    (path / "action.yml").is_file() or (path / "action.yaml").is_file()
+                ):
+                    violations.append(f"{name}: invalid local action {ref}")
+            elif not re.fullmatch(r"[^@]+@[0-9a-f]{40}", ref):
+                violations.append(f"{name}: {ref}")
     assert not violations, f"mutable action references: {violations}"
+
+
+def test_local_action_changes_trigger_workflow_policy() -> None:
+    # On direct pushes, the immutable external-action gate must also run when
+    # the source of a reused local composite changes.
+    push_filter = _workflows()["ci.yml"].split("  push:", 1)[1].split("  pull_request:", 1)[0]
+    assert '".github/actions/**"' in push_filter
+
+
+def test_shared_kache_setup_requires_engine_in_verified_archive() -> None:
+    action = (MONOREPO_ROOT / ".github" / "actions" / "setup-rust-kache" / "action.yml").read_text()
+    assert "command -v kache-engine" in action
+    assert "kache-engine --version" in action
+    assert "for binary in kache kache-engine" in action
+    assert "sha256sum -c" in action
+    assert 'install -Dm755 "$extracted" "$RUNNER_TEMP/kache-bin/$binary"' in action
 
 
 def test_audit_targets_locked_application_graph() -> None:
@@ -45,7 +76,7 @@ def test_release_executables_and_tools_are_pinned_and_verified() -> None:
     registry = _workflows()["mcp-registry.yml"]
     assert "mcp-publisher" not in release
     assert "registry.modelcontextprotocol.io" not in release
-    assert "mcp-registry-publish.yml@e04c7ee5b494b376372023194cb418200761c722" in registry
+    assert "mcp-registry-publish.yml@c4d957531e9eb18b2ac0b9b7bd3fa470ddb4fbd7" in registry
     assert "publish-unraid-py:" in registry
     assert "manifest-path: unraid-py/server.json" in registry
     assert "MCP_PRIVATE_KEY" in registry
@@ -110,7 +141,7 @@ def test_container_release_and_runtime_policies() -> None:
     assert "runs-on: ubuntu-24.04" in workflow
     assert (
         "dinglebear-ai/workflows/.github/workflows/"
-        "hosted-container-release.yml@e04c7ee5b494b376372023194cb418200761c722" in workflow
+        "hosted-container-release.yml@c4d957531e9eb18b2ac0b9b7bd3fa470ddb4fbd7" in workflow
     )
     assert "needs: mcp-smoke" in workflow
     assert "latest" in workflow

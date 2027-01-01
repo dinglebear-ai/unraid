@@ -1,0 +1,17 @@
+name: runraid
+version: 0.7.1 # x-release-please-version
+description: Unraid Rust MCP and CLI skill.
+author: dinglebear-ai
+license: MIT
+targets:
+  - claude
+  - codex
+includes: auto
+dependencies:
+  apm: []
+  mcp:
+    - name: unraid
+      registry: false
+      transport: stdio
+      command: runraid
+      args: ["mcp"]

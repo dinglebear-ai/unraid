@@ -63,6 +63,16 @@ class RepositoryContractTests(unittest.TestCase):
                 contextlib.redirect_stderr(self.output):
             self.assertEqual(contract.main(["--repo", str(self.root), "--fleet-script", "unused.py"]), 1)
 
+    def test_apple_silicon_opt_in_is_forwarded_to_fleet(self):
+        from unittest.mock import Mock
+        fleet = SimpleNamespace(check=Mock(return_value=[]))
+        result = subprocess.CompletedProcess([], 0, "", "")
+        with patch.object(contract, "load_fleet", return_value=fleet), \
+                patch.object(contract.subprocess, "run", return_value=result):
+            code = contract.check(self.root, self.root / "fleet.py", "rust", allow_arm64=True)
+        self.assertEqual(code, 0)
+        fleet.check.assert_called_once_with(self.root, "rust", allow_arm64=True)
+
     def test_missing_or_invalid_upstream_is_a_failure(self):
         invalid = self.root / "invalid.py"
         invalid.write_text("unrelated = True\n")

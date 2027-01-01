@@ -219,7 +219,7 @@ impl UnraidClient {
         let mut builder = reqwest::ClientBuilder::new()
             // Compression is on for the app feed. The Unraid API is on the LAN.
             .no_gzip()
-            .danger_accept_invalid_certs(cfg.skip_tls_verify)
+            .tls_danger_accept_invalid_certs(cfg.skip_tls_verify)
             .connect_timeout(Duration::from_secs(5));
         if server.name().is_some() {
             // reqwest repeats the request and its `x-api-key` on every redirect, so
@@ -241,9 +241,7 @@ impl UnraidClient {
                 anyhow::bail!("{variable} at {path} contains no certificates");
             }
             let count = certs.len();
-            for cert in certs {
-                builder = builder.add_root_certificate(cert);
-            }
+            builder = builder.tls_certs_merge(certs);
             tracing::info!(path, count, "trusting extra CA certificates from bundle");
         }
         let client = builder.build().context("failed to build HTTP client")?;

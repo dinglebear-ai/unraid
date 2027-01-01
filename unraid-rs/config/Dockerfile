@@ -1,11 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
-# Builder Rust version MUST stay >= the `rust-version` (MSRV) declared in Cargo.toml
-# (currently 1.90). 1.90 matches the MSRV exactly and is intentionally chosen here. Do NOT downgrade
-# below the MSRV, and bump deliberately — CI uses floating `stable`, so this pin is
-# the one fixed Rust version in the build matrix.
-# TODO: digest-pin (rust:1.90-slim-bookworm@sha256:...) for fully reproducible builds.
-FROM rust:1.97-slim-bookworm AS builder
+# Keep the builder aligned with the fleet compiler and workspace rust-version.
+FROM rust:1.99.1-slim-bookworm AS builder
 
 WORKDIR /app
 RUN apt-get update && apt-get install -y pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*

@@ -1,0 +1,216 @@
+name: Setup Rust with shared Kache
+description: Install pinned Rust and use the pre-provisioned private runner cache on trusted main pushes only.
+
+inputs:
+  toolchain:
+    description: Rust toolchain to install.
+    required: false
+    default: "1.99.1"
+  components:
+    description: Comma-separated Rust components.
+    required: false
+    default: ""
+  targets:
+    description: Comma-separated Rust targets.
+    required: false
+    default: ""
+  enable-cache:
+    description: Enable shared Kache on eligible runners or credentialless GitHub Cargo cache.
+    required: false
+    default: "true"
+  save-cache:
+    description: Permit eligible trusted main jobs to write caches.
+    required: false
+    default: "true"
+  cache-key:
+    description: GitHub Cargo fallback shared key.
+    required: false
+    default: fleet-credentialless-fallback
+  s3-endpoint:
+    description: Existing organization variable KACHE_S3_ENDPOINT; never hardcode it.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install Linux build prerequisites
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        if command -v cc >/dev/null && command -v pkg-config >/dev/null && pkg-config --exists openssl dbus-1; then
+          exit 0
+        fi
+        command -v apt-get >/dev/null || { echo "::error::Runner lacks Rust system prerequisites"; exit 1; }
+        prefix=()
+        if [ "$(id -u)" != 0 ]; then prefix=(sudo); fi
+        "${prefix[@]}" apt-get -o Acquire::http::Timeout=15 update
+        "${prefix[@]}" apt-get install -y build-essential pkg-config libssl-dev libdbus-1-dev
+
+    - name: Select writable Rust homes
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        set -euo pipefail
+        rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
+        cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+        if ! mkdir -p "$rustup_home" 2>/dev/null || [ ! -w "$rustup_home" ]; then
+          rustup_home="$RUNNER_TEMP/rustup"; mkdir -p "$rustup_home"
+        fi
+        if ! mkdir -p "$cargo_home" 2>/dev/null || [ ! -w "$cargo_home" ]; then
+          cargo_home="$RUNNER_TEMP/cargo"; mkdir -p "$cargo_home"
+        fi
+        printf 'RUSTUP_HOME=%s\nCARGO_HOME=%s\n' "$rustup_home" "$cargo_home" >> "$GITHUB_ENV"
+        echo "$cargo_home/bin" >> "$GITHUB_PATH"
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      with:
+        toolchain: ${{ inputs.toolchain }}
+        components: ${{ inputs.components }}
+        targets: ${{ inputs.targets }}
+
+    - name: Check trusted runner cache profile
+      id: profile
+      if: >-
+        inputs.enable-cache == 'true' &&
+        github.event_name == 'push' &&
+        github.ref == 'refs/heads/main' &&
+        runner.os == 'Linux' &&
+        runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        CACHE_ENDPOINT: ${{ inputs.s3-endpoint }}
+      run: |
+        set -euo pipefail
+        # Check solely for the named profile header. Kache itself resolves
+        # the pre-provisioned profile; no key values are read or exported.
+        credentials_file="${AWS_SHARED_CREDENTIALS_FILE:-$HOME/.aws/credentials}"
+        if [ ! -r "$credentials_file" ] ||
+           ! grep -qE '^\s*\[kache\]\s*$' "$credentials_file"; then
+          echo 'usable=false' >> "$GITHUB_OUTPUT"
+          echo 'No pre-provisioned kache profile; using credentialless fallback.'
+          exit 0
+        fi
+        python3 - <<'PYCODE'
+        import os
+        from urllib.parse import urlsplit
+        u=urlsplit(os.environ["CACHE_ENDPOINT"])
+        if u.scheme not in ("http","https") or not u.hostname or u.username or u.password or u.query or u.fragment:
+            raise SystemExit("Configured cache endpoint is invalid; refusing silent fallback.")
+        PYCODE
+        echo 'usable=true' >> "$GITHUB_OUTPUT"
+
+    - name: Install pinned Kache
+      if: steps.profile.outputs.usable == 'true'
+      shell: bash
+      env:
+        KACHE_VERSION: "2.6.1"
+      run: |
+        set -euo pipefail
+        if command -v kache >/dev/null 2>&1 &&
+           command -v kache-engine >/dev/null 2>&1 &&
+           [ "$(dirname "$(command -v kache)")" = "$(dirname "$(command -v kache-engine)")" ] &&
+           kache --version | grep -qE " ${KACHE_VERSION//./\\.}$" &&
+           kache-engine --version | grep -qE " ${KACHE_VERSION//./\\.}$"; then
+          exit 0
+        fi
+        case "$(uname -m)" in
+          x86_64|aarch64) target="$(uname -m)-unknown-linux-musl" ;;
+          *) echo "::error::Unsupported Linux architecture"; exit 1 ;;
+        esac
+        temp="$(mktemp -d)"
+        trap 'rm -rf "$temp"' EXIT
+        artifact="kache-$target.tar.gz"
+        url="https://github.com/kunobi-ninja/kache/releases/download/v$KACHE_VERSION/$artifact"
+        curl -fsSL --retry 3 -o "$temp/$artifact" "$url"
+        curl -fsSL --retry 3 -o "$temp/$artifact.sha256" "$url.sha256"
+        (cd "$temp" && sha256sum -c --status "$artifact.sha256")
+        tar -xzf "$temp/$artifact" -C "$temp"
+        for binary in kache kache-engine; do
+          extracted="$(find "$temp" -type f -name "$binary" -print -quit)"
+          test -n "$extracted" || { echo "::error::Kache release lacks $binary"; exit 1; }
+          install -Dm755 "$extracted" "$RUNNER_TEMP/kache-bin/$binary"
+          "$RUNNER_TEMP/kache-bin/$binary" --version | grep -qE " ${KACHE_VERSION//./\\.}$"
+        done
+        echo "$RUNNER_TEMP/kache-bin" >> "$GITHUB_PATH"
+
+    - name: Configure job-private Kache with native AWS profile
+      if: steps.profile.outputs.usable == 'true'
+      shell: bash
+      env:
+        CACHE_ENDPOINT: ${{ inputs.s3-endpoint }}
+        CACHE_SAVE: ${{ inputs.save-cache }}
+      run: |
+        set -euo pipefail
+        # Do not touch existing host config, runtime, daemon or shared L1.
+        # A fresh local store isolates jobs; stable remote prefix allows reuse.
+        umask 077
+        cache_dir="$(mktemp -d "$RUNNER_TEMP/kache-cache-XXXXXX")"
+        runtime_dir="$(mktemp -d /tmp/kache-job-XXXXXX)"
+        config="$runtime_dir/config.toml"
+        export CACHE_DIR="$cache_dir" CACHE_CONFIG="$config" CACHE_RUNTIME="$runtime_dir"
+        python3 - <<'PYCODE'
+        import json, os
+        from pathlib import Path
+        def q(s): return json.dumps(s)
+        d=os.environ
+        readonly=str(d["CACHE_SAVE"] != "true").lower()
+        Path(d["CACHE_CONFIG"]).write_text(
+            "[cache]\n"
+            + "local_store = " + q(d["CACHE_DIR"]) + "\n"
+            + "runtime_dir = " + q(d["CACHE_RUNTIME"]) + "\n"
+            + "daemon_idle_timeout_secs = 300\n"
+            + "remote_readonly = " + readonly + "\n"
+            + "[cache.remote]\n"
+            + 'type = "s3"\nbucket = "kache"\nregion = "us-east-1"\nprefix = "rust"\nprofile = "kache"\n'
+            + "endpoint = " + q(d["CACHE_ENDPOINT"]) + "\n"
+        )
+        PYCODE
+        {
+          echo "KACHE_CONFIG=$config"
+          echo "KACHE_RUNTIME_DIR=$runtime_dir"
+          echo "KACHE_CACHE_DIR=$cache_dir"
+          echo "RUSTC_WRAPPER=kache"
+          echo "CARGO_BUILD_RUSTC_WRAPPER=kache"
+          echo "CARGO_INCREMENTAL=0"
+          echo "KACHE_REMOTE_READONLY=$([ "$CACHE_SAVE" = true ] && echo 0 || echo 1)"
+        } >> "$GITHUB_ENV"
+
+    - name: Verify job-private Kache daemon
+      if: steps.profile.outputs.usable == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Never restart or replace a host-managed daemon. These commands
+        # operate on the job-private runtime above.
+        kache daemon start
+        kache --json daemon status | python3 -c 'import json,os,sys; d=json.load(sys.stdin); assert d["daemon_running"] and d["daemon_version"] == "2.6.1"; assert d["daemon_config_path"] == os.environ["KACHE_CONFIG"]'
+        kache --json stats | python3 -c 'import json,os,sys; d=json.load(sys.stdin); assert d["daemon_connected"]; assert d["daemon_remote_readonly"] == (os.environ["KACHE_REMOTE_READONLY"] == "1"); print("Kache 2.6.1 daemon confirmed")'
+
+    - name: Restore credentialless GitHub Actions Cargo cache
+      if: >-
+        inputs.enable-cache == 'true' &&
+        runner.os == 'Linux' &&
+        steps.profile.outputs.usable != 'true'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: unraid-rs
+        shared-key: ${{ inputs.cache-key }}
+        save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.save-cache == 'true' }}
+        cache-on-failure: true
+
+    - name: Use bare Cargo without shared cache
+      if: steps.profile.outputs.usable != 'true'
+      shell: bash
+      run: |
+        printf 'RUSTC_WRAPPER=\nCARGO_BUILD_RUSTC_WRAPPER=\n' >> "$GITHUB_ENV"
+
+    - name: Print cache evidence
+      if: steps.profile.outputs.usable == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        kache --version | grep -E ' 2\.6\.1$'
+        kache stats

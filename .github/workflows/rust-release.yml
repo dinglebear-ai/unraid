@@ -71,26 +71,12 @@ jobs:
         with:
           ref: ${{ env.SOURCE_REF }}
 
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: "1.97.1"
+          toolchain: "1.99.1"
           targets: x86_64-unknown-linux-gnu
-
-      - name: Connect shared MinIO Kache
-        uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
-        with:
-          version: '0.28.1'
-          s3-bucket: ${{ vars.KACHE_S3_BUCKET }}
-          s3-region: us-east-1
-          s3-prefix: ${{ vars.KACHE_S3_PREFIX }}
           s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
-          s3-access-key-id: ${{ secrets.KACHE_S3_ACCESS_KEY }}
-          s3-secret-access-key: ${{ secrets.KACHE_S3_SECRET_KEY }}
-          manifest-key: unraid-rmcp-release
-          namespace: unraid-rmcp-release
-          warm: "true"
-          sync: "false"
-          pr-comment: "false"
+
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -199,15 +185,66 @@ jobs:
           echo "bridging legacy pluginURL: uploading unraid-mcp.plg to primary release ${PRIMARY_TAG}"
           gh release upload "$PRIMARY_TAG" ../plugins/mcp/packages/unraid-mcp.plg --clobber
 
+  build-macos:
+    if: >-
+      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'unraid-rs-v')) ||
+      (github.event_name == 'workflow_dispatch' && startsWith(inputs.tag, 'unraid-rs-v'))
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+      SOURCE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.source_ref || github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust-kache
+        with:
+          toolchain: "1.99.1"
+          targets: aarch64-apple-darwin
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
+      - name: Build and verify Apple Silicon CLI
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          version="$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "unraid-rmcp") | .version')"
+          test "$TAG" = "unraid-rs-v${version}"
+          cargo build --release --locked --target aarch64-apple-darwin --bin runraid
+          cp target/aarch64-apple-darwin/release/runraid runraid-macos-arm64
+          file runraid-macos-arm64 | grep -E 'Mach-O.*arm64'
+          ./runraid-macos-arm64 --version
+          shasum -a 256 runraid-macos-arm64 > runraid-macos-arm64.sha256
+          tar -czf runraid-macos-arm64.tar.gz runraid-macos-arm64
+          shasum -a 256 runraid-macos-arm64.tar.gz > runraid-macos-arm64.tar.gz.sha256
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: |
+            unraid-rs/runraid-macos-arm64
+            unraid-rs/runraid-macos-arm64.sha256
+            unraid-rs/runraid-macos-arm64.tar.gz
+            unraid-rs/runraid-macos-arm64.tar.gz.sha256
+      - name: Attach Apple Silicon binary and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$TAG" runraid-macos-arm64 runraid-macos-arm64.sha256 \
+            runraid-macos-arm64.tar.gz runraid-macos-arm64.tar.gz.sha256 --clobber
+
   npm:
-    needs: build
+    needs: [build, build-macos]
     if: >-
       always() &&
       (
-        (github.event_name == 'release' && needs.build.result == 'success' &&
+        (github.event_name == 'release' && needs.build.result == 'success' && needs.build-macos.result == 'success' &&
           vars.NPM_TRUSTED_PUBLISHING_ENABLED == 'true' &&
           startsWith(github.event.release.tag_name, 'unraid-rs-v')) ||
-        (github.event_name == 'workflow_dispatch' && inputs.publish_npm &&
+        (github.event_name == 'workflow_dispatch' && inputs.publish_npm && needs.build.result == 'success' && needs.build-macos.result == 'success' &&
           startsWith(inputs.tag, 'unraid-rs-v'))
       )
     # npm trusted publishing supports GitHub-hosted runners only.
@@ -272,7 +309,7 @@ jobs:
   mcp-registry:
     needs: npm
     if: always() && needs.npm.result == 'success'
-    uses: dinglebear-ai/workflows/.github/workflows/mcp-registry-publish.yml@befa67c7b7f976235bf3fbced6ede93293a7f405 # fleet-2026-08-04
+    uses: dinglebear-ai/workflows/.github/workflows/mcp-registry-publish.yml@c4d957531e9eb18b2ac0b9b7bd3fa470ddb4fbd7 # fleet-2027-01-01
     with:
       checkout-ref: ${{ github.event_name == 'workflow_dispatch' && inputs.source_ref || github.event.release.tag_name }}
       expected-version: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
