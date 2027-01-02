@@ -108,7 +108,7 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 toml = "1.1"
 
 # OAuth + JWT
-lab-auth = { version = "0.9.0", path = "crates/lab-auth" }
+lab-auth = { version = "=0.15.0", path = "crates/lab-auth" }
 url = "2"
 # Unguessable handles for pending destructive-action confirmations
 getrandom = "0.4"
