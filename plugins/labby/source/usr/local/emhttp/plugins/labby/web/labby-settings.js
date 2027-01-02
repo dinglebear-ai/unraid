@@ -9,6 +9,8 @@
   let loaded = null;
   let current = null;
   let busy = false;
+  let polling = false;
+  let revision = 0;
   let stale = true;
   let conflict = false;
   let timer;
@@ -28,7 +30,7 @@
     $("lg-refresh").disabled = busy;
     $("lg-save").disabled = busy || stale || conflict || !dirty() || !valid;
     $("lg-reset").disabled = busy || !dirty();
-    $("lg-dirty").textContent = dirty() ? "Unsaved changes" : "";
+    $("lg-dirty").textContent = dirty() ? "Unsaved changes" : "Saving doesn’t restart Labby.";
     const ready = !busy && !stale && current && !dirty();
     $("lg-start").disabled = !ready || current.service !== "enabled" || !["stopped", "error"].includes(current.health);
     $("lg-stop").disabled = !ready || !["ready", "starting", "degraded"].includes(current.health);
@@ -46,22 +48,33 @@
     conflict = !replace && changed && Object.keys(fields).some((key) => String(loaded[key]) !== String(config[key]));
     if (replace || !loaded || !changed) {
       loaded = { ...config };
-      Object.entries(fields).forEach(([key, field]) => { field.value = String(config[key]); });
+      Object.entries(fields).forEach(([key, field]) => { if (field.value !== String(config[key])) field.value = String(config[key]); });
     }
     current = data;
     stale = false;
     const badge = $("lg-health");
     badge.dataset.health = data.health;
     badge.textContent = health[data.health];
-    value($("lg-service-value"), data.service);
-    value($("lg-runtime-value"), data.runtime);
-    value($("lg-version-value"), data.version);
+    $("lg-start").hidden = !["stopped", "error"].includes(data.health);
+    $("lg-stop").hidden = $("lg-restart").hidden = !$("lg-start").hidden;
+    $("lg-version-value").textContent = data.version ? "v" + String(data.version).replace(/^v/, "") : "";
+    root.dataset.health = data.health;
     value($("lg-configured-bind"), `${config.HTTP_HOST}:${config.HTTP_PORT}`);
     const activeHost = data.active?.HTTP_HOST ?? data.active?.host;
     const activePort = data.active?.HTTP_PORT ?? data.active?.port;
     value($("lg-active-bind"), activeHost && activePort ? `${activeHost}:${activePort}` : null);
     value($("lg-endpoint"), data.endpoint);
-    notify(conflict ? "Configuration changed elsewhere. Discard changes before editing the latest settings." : data.message || "", conflict || data.health === "error");
+    const mismatch = activePort && String(activePort) !== String(config.HTTP_PORT);
+    const verified = data.health === "ready" && !!data.endpoint;
+    $("lg-endpoint-label").hidden = $("lg-endpoint").hidden = !verified;
+    $("lg-saved-label").hidden = $("lg-configured-bind").hidden = verified && !mismatch;
+    $("lg-live-label").hidden = $("lg-active-bind").hidden = verified || !mismatch;
+    const port = activePort || config.HTTP_PORT;
+    value($("lg-tunnel"), "ssh -N -L " + port + ":127.0.0.1:" + port + " user@server");
+    let message = data.message || "";
+    if (data.health === "ready") message = mismatch ? "Restart Labby to use the saved port." : "";
+    if (data.health === "stopped") message = config.SERVICE === "enabled" ? "Select Start to run Labby now." : "Enable startup, save your changes, then select Start.";
+    notify(conflict ? "Configuration changed elsewhere. Discard changes before editing the latest settings." : message, conflict || data.health === "error");
     buttons();
   }
 
@@ -79,26 +92,31 @@
   }
 
   async function refresh() {
-    if (busy || document.hidden) return;
-    busy = true;
-    buttons();
-    try { renderStatus(await request()); }
+    if (busy || polling || document.hidden) return;
+    const snapshot = revision;
+    polling = true;
+    try {
+      const response = await request();
+      if (snapshot === revision) renderStatus(response);
+    }
     catch (error) {
+      if (snapshot !== revision) return;
       stale = true;
-      $("lg-health").dataset.health = "unknown";
+      root.dataset.health = $("lg-health").dataset.health = "unknown";
       value($("lg-health"), "Status unavailable");
       notify(error instanceof Error ? error.message : String(error), true);
-    } finally { busy = false; buttons(); }
+    } finally { polling = false; buttons(); }
   }
 
   async function mutate(payload) {
     if (busy || stale) return;
+    revision++;
     busy = true;
     buttons();
     try { renderStatus(await request(payload), payload.action === "save"); }
     catch (error) {
       stale = true;
-      $("lg-health").dataset.health = "unknown";
+      root.dataset.health = $("lg-health").dataset.health = "unknown";
       value($("lg-health"), "Status unavailable");
       notify(error instanceof Error ? error.message : String(error), true);
     } finally { busy = false; buttons(); }
@@ -118,7 +136,7 @@
     if (!loaded) return;
     if (current?.configured) loaded = { ...current.configured };
     conflict = false;
-    notify(current?.message || "");
+    if (current && !stale) renderStatus(current, true);
     Object.entries(fields).forEach(([key, field]) => { field.value = String(loaded[key]); });
     buttons();
   });
