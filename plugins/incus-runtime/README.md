@@ -12,7 +12,14 @@ Do not mount the Incus admin socket in a guest.
   acquire, release, status and uninstall checks with /var/run/incus-runtime.lock.
   Leases survive reboots in /boot/config/plugins/incus-runtime/leases.
 - Existing Incus plugin removal holds the same lock for its entire uninstall
-  and refuses a dependent Labby lease. A stopped preserved Labby instance still
+  and refuses a dependent Labby lease. The classic installer can reload after
+  RAM boot under an external Labby lease only if the verified installed
+  package identity, exact cached archive SHA-256, and embedded build ID were
+  recorded at external acquire, and all runtime destinations/package records
+  are absent. It never permits a different package or an in-place update
+  under that lease. If API activation fails on the allowed boot reinstall, it
+  preserves the exact leased runtime rather than rolling back to an older
+  package. A stopped preserved Labby instance still
   needs Incus, so lease release refuses while that exact instance exists or its
   absence cannot be verified. External mode never calls stop or removepkg.
 - The managed package contract verifies a release manifest, exact artifact
@@ -37,7 +44,10 @@ Do not mount the Incus admin socket in a guest.
 | lease restore | On RAM reboot, reload a verified cached managed package for retained leases only when all runtime destinations are absent. Do not start the daemon. External/no managed state is a no-op. |
 
 Acquire/status emit JSON containing owner, mode, version, client, incus_dir,
-socket, storage_pool, network. Return codes: 0 success, 1 unavailable/unsafe/
+socket, storage_pool, network. External classic leases additionally contain
+classic_package, classic_sha256 and classic_build_id when verified classic
+package identity is available. Repeated acquires retain this original identity.
+Return codes: 0 success, 1 unavailable/unsafe/
 busy/runtime failure, 2 invalid invocation. Use the returned client with a
 private client configuration and local Unix remote. The Labby backend must
 create its own unprivileged project/profile and must not modify the default
@@ -115,6 +125,10 @@ restore failure. No release manifest is shipped by the candidate builder.
 
 ## Tests
 
-Run bash tests/lease-fixtures.sh on Linux as an unprivileged user. These tests
+Run bash tests/lease-fixtures.sh on Linux as an unprivileged user. It verifies
+external classic package provenance and repeated acquire consistency, managed
+RAM boot restore, two consumers and inherited registry FD closure. Run
+python3 tests/test-classic-reboot-guard.py to exercise the actual XML install
+guard against isolated filesystem fixtures. These tests
 use temporary paths with fake Incus, package installation/removal and service
 commands. No real daemon, host package manager or guest is touched.
