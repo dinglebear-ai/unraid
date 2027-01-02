@@ -320,3 +320,21 @@ async def test_credentials_not_configured_surfaces_as_tool_error_with_path():
         await tool_fn(action="user", subaction="me")
 
     assert str(CREDENTIALS_ENV_PATH) in str(exc_info.value)
+
+
+def test_python_dash_m_runs_the_program(tmp_path):
+    """`just dev` runs `python -m unraid_mcp`, so the package needs a `__main__`."""
+    import os
+    import subprocess
+    import sys
+
+    result = subprocess.run(
+        [sys.executable, "-m", "unraid_mcp", "--version"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=tmp_path,
+        env={**os.environ, "HOME": str(tmp_path)},
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip()

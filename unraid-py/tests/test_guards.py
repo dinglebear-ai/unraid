@@ -4,6 +4,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastmcp.exceptions import ToolError
+from mcp.shared.exceptions import McpError
+from mcp.types import ErrorData
 
 from unraid_mcp.core.guards import gate_destructive_action
 
@@ -102,3 +104,23 @@ class TestGateDestructiveAction:
             await gate_destructive_action(
                 None, "delete", DESTRUCTIVE, confirm=False, description="desc"
             )
+
+
+class TestAppsWithoutElicitation:
+    """An app that can't show a question must not run the action, and says what to do."""
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            NotImplementedError(),
+            McpError(ErrorData(code=-32601, message="Method not found")),
+            McpError(ErrorData(code=-32600, message="Elicitation not supported")),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_protocol_error_counts_as_no(self, error: Exception) -> None:
+        ctx = AsyncMock()
+        ctx.elicit.side_effect = error
+        with pytest.raises(ToolError, match="confirm=True"):
+            await gate_destructive_action(ctx, "delete", {"delete"}, False, "Deletes it.")
+        ctx.elicit.assert_awaited_once()

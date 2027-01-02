@@ -6,6 +6,7 @@ tool action with interactive user confirmation or confirm=True bypass.
 
 from typing import TYPE_CHECKING
 
+from mcp.shared.exceptions import McpError
 from pydantic import BaseModel, Field
 
 
@@ -50,11 +51,14 @@ async def elicit_destructive_confirmation(
             ),
             response_type=_ConfirmAction,
         )
-    except NotImplementedError:
+    except (NotImplementedError, McpError) as e:
+        # An app without elicitation answers with a protocol error, such as
+        # "Method not found" or "Elicitation not supported". No answer is a no.
         logger.warning(
-            "MCP client does not support elicitation for action '%s'. "
+            "MCP client could not ask for confirmation of action '%s' (%s). "
             "Re-run with confirm=True to bypass.",
             action,
+            e,
         )
         return False
 

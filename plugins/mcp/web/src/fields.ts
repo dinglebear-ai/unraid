@@ -154,7 +154,7 @@ export const SECTIONS: Section[] = [
         help: "Optional comma-separated denylist. Deny selectors win when an action appears in both lists.",
         kind: "text",
         mono: true,
-        placeholder: "vm_reset,array_stop",
+        placeholder: "vm_reset,array_set_state",
       },
       {
         key: "UNRAID_RMCP_HISTORY",

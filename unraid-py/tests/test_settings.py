@@ -426,6 +426,8 @@ def _reload_settings(
         os.environ.pop("UNRAID_ALLOW_INSECURE_TLS", None)
         monkeypatch.delenv("UNRAID_VERIFY_SSL", raising=False)
         monkeypatch.delenv("UNRAID_ALLOW_INSECURE_TLS", raising=False)
+        monkeypatch.delenv("UNRAID_PLUGIN_VERIFY_SSL", raising=False)
+        monkeypatch.delenv("UNRAID_PLUGIN_ALLOW_INSECURE_TLS", raising=False)
         # Reload with the empty creds .env still active, then drop the override.
         importlib.reload(settings_module)
         monkeypatch.delenv("UNRAID_CREDENTIALS_DIR", raising=False)
@@ -483,6 +485,84 @@ class TestVerifySslGuard:
         monkeypatch.setenv("UNRAID_VERIFY_SSL", ca_path)
         importlib.reload(settings_module)
         assert ca_path == settings_module.UNRAID_VERIFY_SSL
+
+    def test_ca_bundle_path_keeps_its_capitals(
+        self, _reload_settings: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ca_path = "/Users/Jo/Certs/Tower-CA.pem"
+        monkeypatch.setenv("UNRAID_VERIFY_SSL", f" {ca_path} ")
+        importlib.reload(settings_module)
+        assert ca_path == settings_module.UNRAID_VERIFY_SSL
+
+    @pytest.mark.parametrize(
+        ("word", "expected"), [("TRUE", True), ("Yes", True), ("False", False)]
+    )
+    def test_on_off_words_ignore_case(
+        self,
+        _reload_settings: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        word: str,
+        expected: bool,
+    ) -> None:
+        monkeypatch.setenv("UNRAID_VERIFY_SSL", word)
+        monkeypatch.setenv("UNRAID_ALLOW_INSECURE_TLS", "true")
+        importlib.reload(settings_module)
+        assert settings_module.UNRAID_VERIFY_SSL is expected
+
+
+class TestPluginTlsFields:
+    """The Claude Code plugin form's TLS fields, passed by .mcp.json as UNRAID_PLUGIN_*."""
+
+    @pytest.fixture(autouse=True)
+    def _form(self, _reload_settings: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        # What the app sends while nobody has touched the two fields.
+        monkeypatch.setenv("UNRAID_PLUGIN_VERIFY_SSL", "")
+        monkeypatch.setenv("UNRAID_PLUGIN_ALLOW_INSECURE_TLS", "false")
+        return _reload_settings
+
+    def test_untouched_fields_leave_the_env_file_in_charge(self, _form: Path) -> None:
+        (_form / ".env").write_text(
+            "UNRAID_VERIFY_SSL=/certs/Tower.pem\nUNRAID_ALLOW_INSECURE_TLS=true\n"
+        )
+        importlib.reload(settings_module)
+        assert settings_module.UNRAID_VERIFY_SSL == "/certs/Tower.pem"
+        assert settings_module.UNRAID_ALLOW_INSECURE_TLS is True
+
+    def test_untouched_fields_keep_verification_on(self) -> None:
+        importlib.reload(settings_module)
+        assert settings_module.UNRAID_VERIFY_SSL is True
+        assert settings_module.UNRAID_ALLOW_INSECURE_TLS is False
+
+    def test_certificate_path_from_the_form_wins_over_the_env_file(
+        self, _form: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (_form / ".env").write_text("UNRAID_VERIFY_SSL=/certs/old.pem\n")
+        monkeypatch.setenv("UNRAID_PLUGIN_VERIFY_SSL", "/Users/Jo/Tower.pem")
+        importlib.reload(settings_module)
+        assert settings_module.UNRAID_VERIFY_SSL == "/Users/Jo/Tower.pem"
+
+    def test_turning_verification_off_still_needs_both_fields(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("UNRAID_PLUGIN_VERIFY_SSL", "false")
+        with pytest.raises(SystemExit) as excinfo:
+            importlib.reload(settings_module)
+        assert excinfo.value.code == 1
+
+        monkeypatch.setenv("UNRAID_PLUGIN_ALLOW_INSECURE_TLS", "true")
+        importlib.reload(settings_module)
+        assert settings_module.UNRAID_VERIFY_SSL is False
+
+    def test_a_placeholder_the_app_left_alone_is_ignored(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("UNRAID_PLUGIN_VERIFY_SSL", "${user_config.unraid_verify_ssl}")
+        monkeypatch.setenv(
+            "UNRAID_PLUGIN_ALLOW_INSECURE_TLS", "${user_config.unraid_allow_insecure_tls}"
+        )
+        importlib.reload(settings_module)
+        assert settings_module.UNRAID_VERIFY_SSL is True
+        assert settings_module.UNRAID_ALLOW_INSECURE_TLS is False
 
 
 @pytest.fixture

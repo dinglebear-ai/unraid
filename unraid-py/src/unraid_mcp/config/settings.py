@@ -58,10 +58,34 @@ CREDENTIALS_ENV_PATH = CREDENTIALS_DIR / ".env"
 # credentials silently never load. See GitHub issue #28.
 _EMPTY_AS_UNSET_KEYS = ("UNRAID_API_URL", "UNRAID_API_KEY")
 
+# TLS fields of the Claude Code plugin form. `.mcp.json` passes them under names of
+# their own, because the form always sends a value: passing its "" or "false" as
+# UNRAID_VERIFY_SSL / UNRAID_ALLOW_INSECURE_TLS would shadow ~/.unraid-mcp/.env
+# (issue #137). Only a field that was filled in is copied to the real setting.
+_PLUGIN_VERIFY_SSL_KEY = "UNRAID_PLUGIN_VERIFY_SSL"
+_PLUGIN_ALLOW_INSECURE_TLS_KEY = "UNRAID_PLUGIN_ALLOW_INSECURE_TLS"
+
 # Truthy tokens used for boolean env coercion. This intentionally matches the
 # historical hand-rolled ``raw in ("true", "1", "yes")`` behaviour rather than
 # pydantic's broader default bool parsing (which also accepts "on"/"off"/"f"…).
 _BOOL_TRUE_TOKENS = ("true", "1", "yes")
+_BOOL_FALSE_TOKENS = ("false", "0", "no")
+_VERIFY_SSL_TOKENS = _BOOL_TRUE_TOKENS + _BOOL_FALSE_TOKENS
+
+
+def _apply_plugin_tls_fields() -> None:
+    """Copy the plugin form's TLS fields to the settings they stand for.
+
+    Like the URL and key from the same form, a filled-in field wins over the
+    ``.env`` file. A blank field, an unticked box and a placeholder that the app
+    left as it was (``${user_config...}``) change nothing.
+    """
+    verify = os.environ.get(_PLUGIN_VERIFY_SSL_KEY, "").strip()
+    if verify and not verify.startswith("${"):
+        os.environ["UNRAID_VERIFY_SSL"] = verify
+    allow_insecure = os.environ.get(_PLUGIN_ALLOW_INSECURE_TLS_KEY, "").strip().lower()
+    if allow_insecure in _BOOL_TRUE_TOKENS:
+        os.environ["UNRAID_ALLOW_INSECURE_TLS"] = "true"
 
 
 def _load_env_files() -> None:
@@ -77,6 +101,8 @@ def _load_env_files() -> None:
     for key in _EMPTY_AS_UNSET_KEYS:
         if os.environ.get(key, "").strip() == "":
             os.environ.pop(key, None)
+
+    _apply_plugin_tls_fields()
 
     dotenv_paths = [
         CREDENTIALS_ENV_PATH,  # primary — ~/.unraid-mcp/.env (all runtimes)
@@ -368,7 +394,10 @@ class Settings(BaseSettings):
         text = str(value).strip()
         if text == "":
             return "true"
-        return text.lower()
+        # Only the on/off words ignore case. Anything else is the path to a CA
+        # bundle, and lowercasing that would point at a file that doesn't exist.
+        lowered = text.lower()
+        return lowered if lowered in _VERIFY_SSL_TOKENS else text
 
     @field_validator("log_level_str", mode="before")
     @classmethod
@@ -445,7 +474,7 @@ UNRAID_MCP_GOOGLE_STORAGE_DIR: str | None = _settings.unraid_mcp_google_storage_
 UNRAID_ALLOW_INSECURE_TLS: bool = _settings.unraid_allow_insecure_tls
 
 raw_verify_ssl = _settings.raw_verify_ssl
-if raw_verify_ssl in ["false", "0", "no"]:
+if raw_verify_ssl in _BOOL_FALSE_TOKENS:
     if not UNRAID_ALLOW_INSECURE_TLS:
         print(
             "FATAL: UNRAID_VERIFY_SSL is disabled but UNRAID_ALLOW_INSECURE_TLS is not set. "
@@ -453,12 +482,12 @@ if raw_verify_ssl in ["false", "0", "no"]:
             "HTTP and WebSocket connections, exposing it to man-in-the-middle interception. "
             "Prefer pointing UNRAID_VERIFY_SSL at a CA-bundle path to trust a self-signed cert "
             "without disabling verification. To proceed anyway, set "
-            "UNRAID_ALLOW_INSECURE_TLS=true.",
+            "UNRAID_ALLOW_INSECURE_TLS=true (in the Claude Code plugin: tick 'Allow insecure TLS').",
             file=sys.stderr,
         )
         sys.exit(1)
     UNRAID_VERIFY_SSL: bool | str = False
-elif raw_verify_ssl in ["true", "1", "yes"]:
+elif raw_verify_ssl in _BOOL_TRUE_TOKENS:
     UNRAID_VERIFY_SSL = True
 else:  # Path to CA bundle
     UNRAID_VERIFY_SSL = raw_verify_ssl

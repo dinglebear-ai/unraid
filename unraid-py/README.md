@@ -222,7 +222,7 @@ looks for them and its built-in limits.
 If Unraid uses a certificate it made itself, the server doesn't trust it and refuses to connect.
 
 The safe fix is to tell it which certificate to trust. Save the certificate as a `.pem` file and add its full
-path to `~/.unraid-mcp/.env`. Use only lowercase letters in the path, because the server reads it that way:
+path to `~/.unraid-mcp/.env`:
 
 ```bash
 UNRAID_VERIFY_SSL=/home/you/.unraid-mcp/unraid.pem
@@ -239,7 +239,10 @@ UNRAID_ALLOW_INSECURE_TLS=true
 > your Unraid server and read your API key. That is why it takes two settings: with only the first one, the
 > server refuses to start.
 
-The two certificate fields in the Claude Code plugin's form have no effect. Use the file.
+The Claude Code plugin's form has a field for each of these two settings. What you fill in there wins over the
+file. If you leave them alone, the file counts.
+
+Version 2.11.0 and older read the path in lowercase and ignored the two fields.
 
 ## Run it on your network
 
@@ -292,7 +295,7 @@ See [Run it in Docker](docs/mcp/DEPLOY.md#docker-compose).
 | Your app starts the server, but sees no tools | Set `UNRAID_MCP_TRANSPORT=stdio` |
 | A live reading says `connecting` | Ask again a moment later. If it stays that way, run `unraid(action="subscriptions", subaction="diagnose")` |
 | `response_truncated` | The answer was too long. Ask for less, for example with `limit` |
-| A risky action stops with `Elicitation not supported` or `Method not found` | Your app can't show the question. Nothing was changed. Run it again with `confirm=True` if you are sure |
+| A risky action stops with `was not confirmed`, and you saw no question | Your app can't show the question. Nothing was changed. Run it again with `confirm=True` if you are sure. Version 2.11.0 and older said `Elicitation not supported` or `Method not found` |
 
 [Setup](docs/SETUP.md) has more.
 

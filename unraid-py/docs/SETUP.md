@@ -32,8 +32,9 @@ Fill in the form:
 - **Unraid GraphQL API URL**: your API address, with `/graphql`
 - **Unraid API Key**: your key
 
-The plugin passes both to the server each time it starts. It doesn't save them to a file, and the two certificate
-fields in the form have no effect. If you need those, see [A certificate error](#a-certificate-error).
+Leave the two certificate fields alone unless you get [a certificate error](#a-certificate-error).
+
+The plugin passes the form to the server each time it starts. It doesn't save it to a file.
 
 For Codex, see the [README](../README.md#codex).
 
@@ -129,15 +130,16 @@ exactly as you give it.
 ### A certificate error
 
 Unraid may use a certificate it made itself. Save it as a `.pem` file and tell the server to trust it, in
-`~/.unraid-mcp/.env`:
+`~/.unraid-mcp/.env`, or put the path in the Claude Code plugin's **Verify TLS certificate** field:
 
 ```bash
 UNRAID_VERIFY_SSL=/home/you/.unraid-mcp/unraid.pem
 ```
 
-Use only lowercase letters in the path. The server reads the whole setting as lowercase.
+Up to version 2.11.0 this only worked with a path in lowercase letters.
 
-You can also turn the check off, with `UNRAID_VERIFY_SSL=false` and `UNRAID_ALLOW_INSECURE_TLS=true`. It takes both,
+You can also turn the check off, with `UNRAID_VERIFY_SSL=false` and `UNRAID_ALLOW_INSECURE_TLS=true`. In the
+plugin's form, those are `false` in the first field and a tick at **Allow insecure TLS**. It takes both,
 because this is a real risk: your API key then goes to a server nobody has checked, both for normal requests and
 for live readings, and someone on your network could capture it. Only do this on a network you fully trust.
 

@@ -11,7 +11,7 @@ the server looks and which ones matter most. Restart it after a change.
 |---|---|---|
 | `UNRAID_API_URL` | You must set it | Your Unraid API address, with `/graphql` at the end and nothing after it, such as `https://tower.local/graphql` |
 | `UNRAID_API_KEY` | You must set it | Your Unraid API key. **Secret** |
-| `UNRAID_VERIFY_SSL` | `true` | Whether to check Unraid's certificate. To trust one that Unraid made itself, give the path of the certificate file, in lowercase letters. `false` turns the check off, which is risky |
+| `UNRAID_VERIFY_SSL` | `true` | Whether to check Unraid's certificate. To trust one that Unraid made itself, give the path of the certificate file. `false` turns the check off, which is risky |
 | `UNRAID_ALLOW_INSECURE_TLS` | `false` | Must be `true` as well before the server starts with the check off. Your API key can then be captured by someone on your network. Trust the certificate instead if you can |
 
 ## How apps connect

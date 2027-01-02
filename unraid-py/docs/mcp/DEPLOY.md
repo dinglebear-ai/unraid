@@ -109,7 +109,7 @@ the same under `volumes` in Compose:
 -v /path/to/unraid.pem:/certs/unraid.pem:ro
 ```
 
-Then set `UNRAID_VERIFY_SSL=/certs/unraid.pem`. Use only lowercase letters.
+Then set `UNRAID_VERIFY_SSL=/certs/unraid.pem`.
 
 ## Is it healthy?
 
