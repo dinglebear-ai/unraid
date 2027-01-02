@@ -1,146 +1,157 @@
-# Setup Guide -- unraid-mcp
+# Set up the Python server
 
-Step-by-step instructions to get unraid-mcp running locally, in Docker, or as a Claude Code plugin.
+Pick one way, then [check that it works](#check-that-it-works).
 
-## Prerequisites
+| If you want | Use |
+|---|---|
+| Claude Code or Codex on your computer | [The plugin](#the-plugin). This is the easiest |
+| Another app on your computer, or a quick try | [`uvx`](#start-it-with-uvx) |
+| One server that stays on, for several apps | [Docker](#run-it-in-docker) |
+| To change the code | [From source](#from-source) |
 
-- Python 3.12+
-- [uv](https://docs.astral.sh/uv/) package manager
-- An Unraid server with the API enabled (Settings > Management Access > API Keys)
-- Docker and Docker Compose (for container deployment)
+## Before you start
 
-## Option 1: Claude Code plugin (recommended)
+- **Your server's API address.** It is the address of your Unraid web page with `/graphql` at the end, such as
+  `https://tower.local/graphql`. Keep the port if there is one, such as
+  `https://10-1-0-2.xxx.myunraid.net:31337/graphql`.
+- **An API key.** Create one in the Unraid web page under **Settings > Management Access > API Keys**.
+- **[`uv`](https://docs.astral.sh/uv/)**, unless you use Docker. The server needs Python 3.12 or newer, and `uv`
+  gets that for you.
 
-Configuration is collected by the plugin's config form — no interactive wizard.
+## The plugin
 
-1. Install as a Claude Code plugin:
-   ```bash
-   /plugin marketplace add dinglebear-ai/unraid
-   /plugin install unraid-mcp@unraid-mcp
-   ```
+In Claude Code:
 
-2. In the plugin's configuration form, set:
-   - **Unraid GraphQL API URL**: Your Unraid GraphQL endpoint (e.g. `https://10-1-0-2.xxx.myunraid.net:31337`)
-   - **Unraid API Key**: Found in Unraid > Settings > Management Access > API Keys
+```bash
+/plugin marketplace add dinglebear-ai/unraid
+/plugin install unraid-mcp@unraid-mcp
+```
 
-3. On the next session start (and whenever you change these fields), a setup hook
-   persists them to `~/.unraid-mcp/.env` with mode 600 — so the server, CLI, and
-   Docker all share one source of truth. No manual file editing required.
+Fill in the form:
 
-4. Check status / get help any time:
-   ```python
-   unraid(action="health", subaction="setup")
-   ```
+- **Unraid GraphQL API URL**: your API address, with `/graphql`
+- **Unraid API Key**: your key
 
-5. Verify the connection:
-   ```python
-   unraid(action="health", subaction="test_connection")
-   ```
+The plugin passes both to the server each time it starts. It doesn't save them to a file, and the two certificate
+fields in the form have no effect. If you need those, see [A certificate error](#a-certificate-error).
 
-## Option 2: Manual .env setup
+For Codex, see the [README](../README.md#codex).
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/dinglebear-ai/unraid.git
-   cd unraid-mcp
-   ```
+## Start it with `uvx`
 
-2. Create the credentials directory and file:
-   ```bash
-   mkdir -p ~/.unraid-mcp
-   cp .env.example ~/.unraid-mcp/.env
-   chmod 700 ~/.unraid-mcp
-   chmod 600 ~/.unraid-mcp/.env
-   ```
-
-3. Edit `~/.unraid-mcp/.env` with your credentials:
-   ```bash
-   UNRAID_API_URL=https://your-unraid-server
-   UNRAID_API_KEY=your_api_key
-   ```
-
-4. Install dependencies and start:
-   ```bash
-   uv sync
-   uv run unraid-mcp-server
-   ```
-
-## Option 3: Docker deployment
-
-1. Clone and configure:
-   ```bash
-   git clone https://github.com/dinglebear-ai/unraid.git
-   cd unraid-mcp
-   ```
-
-2. Set up credentials (the Docker container reads from `~/.unraid-mcp/.env` via `env_file`):
-   ```bash
-   mkdir -p ~/.unraid-mcp
-   cp .env.example ~/.unraid-mcp/.env
-   chmod 700 ~/.unraid-mcp
-   chmod 600 ~/.unraid-mcp/.env
-   # Edit ~/.unraid-mcp/.env with UNRAID_API_URL and UNRAID_API_KEY.
-   ```
-
-3. Start the container:
-   ```bash
-   docker compose up -d
-   ```
-
-4. Verify:
-   ```bash
-   curl http://localhost:6970/health
-   ```
-
-## Option 4: PyPI install
+Save your address and key [in a file](../README.md#keep-your-settings-in-a-file), then:
 
 ```bash
 uvx unraid-mcp
-# or
-pip install unraid-mcp
-unraid-mcp-server
 ```
 
-## Post-setup verification
+This starts it on `http://127.0.0.1:6970/mcp` for apps that connect over the network. Most apps on your computer
+start the server themselves instead. [Connect your app](mcp/CONNECT.md) shows both.
 
-After any installation method, verify the setup:
+You can also install it with `pip install unraid-mcp` and start it with `unraid-mcp-server`.
+
+## From source
+
+```bash
+git clone https://github.com/dinglebear-ai/unraid.git
+cd unraid/unraid-py
+mkdir -p ~/.unraid-mcp
+cp .env.example ~/.unraid-mcp/.env
+chmod 700 ~/.unraid-mcp
+chmod 600 ~/.unraid-mcp/.env
+```
+
+Edit `~/.unraid-mcp/.env`:
+
+- Set `UNRAID_API_URL`, with `/graphql` at the end, and `UNRAID_API_KEY`.
+- Replace `your_bearer_token` with a token of your own, from `openssl rand -hex 32`. Everyone who reads this repo
+  knows the example.
+- `UNRAID_MCP_HOST=0.0.0.0` in that file lets other computers on your network connect. Change it to `127.0.0.1` if
+  only this computer should.
+
+Then install and start it:
+
+```bash
+uv sync
+uv run unraid-mcp-server
+```
+
+## Run it in Docker
+
+See [Run it in Docker](mcp/DEPLOY.md).
+
+## Check that it works
+
+Ask your app to run these:
 
 ```python
-# Test connection
+# Can it reach Unraid with your key?
 unraid(action="health", subaction="test_connection")
 
-# Run full health check
+# Is everything fine?
 unraid(action="health", subaction="check")
 
-# Get system overview
+# What is this server?
 unraid(action="system", subaction="overview")
 ```
 
-## Troubleshooting
+If the server runs on its own, this shows that it is up:
 
-**"Credentials not configured"**
-- Set the plugin's *Unraid GraphQL API URL* / *Unraid API Key* fields (the setup
-  hook persists them to `~/.unraid-mcp/.env`), then restart the server
-- Or create `~/.unraid-mcp/.env` manually from `.env.example`
-- Run `unraid(action="health", subaction="setup")` to see current status + the exact path
+```bash
+curl http://localhost:6970/health
+```
 
-**"Connection refused"**
-- Verify `UNRAID_API_URL` is correct and accessible from the server host
-- Check if Unraid's API is enabled in Settings > Management Access
+It answers `{"status":"ok"}`. That only means the server itself runs. `curl http://localhost:6970/ready`, from the
+same computer, also checks that Unraid answers.
 
-**"SSL verification failed"**
-- **Recommended:** point `UNRAID_VERIFY_SSL` at a CA-bundle path
-  (`UNRAID_VERIFY_SSL=/path/to/ca.pem`) to trust a self-signed cert *without* turning off
-  verification.
-- Disabling verification entirely (`UNRAID_VERIFY_SSL=false`) is discouraged: it sends
-  your `UNRAID_API_KEY` to an unverified peer over **both** the GraphQL HTTP client and the
-  WebSocket subscription connection, so a man-in-the-middle can capture the key. If you
-  must, the server requires a second explicit opt-in (`UNRAID_ALLOW_INSECURE_TLS=true`) and
-  it should only ever be used on a fully trusted network.
+## When it doesn't work
 
-**"Bearer token required"**
-- The server auto-generates a token on first HTTP startup
-- Check `~/.unraid-mcp/.env` for the generated `UNRAID_MCP_BEARER_TOKEN`
-- Configure your MCP client to send it as `Authorization: Bearer <token>`
+### The address or key is missing
 
-See [CONFIG](CONFIG.md) for all environment variables and [mcp/AUTH](mcp/AUTH.md) for authentication details.
+Run `unraid(action="health", subaction="setup")`. It says what is set and names the file it reads.
+
+- With the Claude Code plugin, fill in the two fields in the plugin's form.
+- Otherwise, put `UNRAID_API_URL` and `UNRAID_API_KEY` in `~/.unraid-mcp/.env`.
+
+Then restart the server.
+
+### It can't connect to Unraid
+
+- Open the address from `UNRAID_API_URL` in a browser on the computer that runs the server. If that fails, the
+  address is wrong or the network blocks it.
+- Check that Unraid's API is turned on under **Settings > Management Access**.
+
+### `Unraid API returned HTTP 405`
+
+Or another HTTP error, right away. Check that `UNRAID_API_URL` ends in `/graphql`. The server uses the address
+exactly as you give it.
+
+### A certificate error
+
+Unraid may use a certificate it made itself. Save it as a `.pem` file and tell the server to trust it, in
+`~/.unraid-mcp/.env`:
+
+```bash
+UNRAID_VERIFY_SSL=/home/you/.unraid-mcp/unraid.pem
+```
+
+Use only lowercase letters in the path. The server reads the whole setting as lowercase.
+
+You can also turn the check off, with `UNRAID_VERIFY_SSL=false` and `UNRAID_ALLOW_INSECURE_TLS=true`. It takes both,
+because this is a real risk: your API key then goes to a server nobody has checked, both for normal requests and
+for live readings, and someone on your network could capture it. Only do this on a network you fully trust.
+
+### `401 Unauthorized`
+
+The app sent no token, or the wrong one. The server makes a token the first time it starts on the network and
+saves it as `UNRAID_MCP_BEARER_TOKEN` in `~/.unraid-mcp/.env`. Put that in your app as
+`Authorization: Bearer your-token`.
+
+### The app starts the server but shows no tools
+
+Set `UNRAID_MCP_TRANSPORT=stdio` in the app's settings for this server.
+
+## More
+
+- [All settings](mcp/ENV.md)
+- [Who can use it](AUTHENTICATION.md)

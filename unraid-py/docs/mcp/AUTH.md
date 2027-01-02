@@ -1,113 +1,57 @@
-# Authentication Reference
+# Sign-in in detail
 
-## Overview
+The exact headers, answers and limits, for people who write a client or look for a problem.
+[Who can use it](../AUTHENTICATION.md) explains how to set it up.
 
-unraid-mcp has two authentication boundaries:
+There are two separate checks:
 
-1. **Inbound (client to MCP server)**: Bearer token authentication by default on HTTP transports, or optional Google OAuth when configured
-2. **Outbound (MCP server to Unraid)**: API key authentication via `x-api-key` header
+1. **Your app to this server.** A token, or Google sign-in. Only over the network: with `stdio` there is no check.
+2. **This server to Unraid.** Your Unraid API key.
 
-## Inbound: Bearer token (RFC 6750)
+## Your app to this server, with a token
 
-### How it works
+Every request needs this header, as in RFC 6750:
 
-The `BearerAuthMiddleware` (ASGI-level) wraps the entire HTTP stack. It fires before any MCP protocol processing.
-
-1. Client sends `Authorization: Bearer <token>` header
-2. Server validates with constant-time comparison (`hmac.compare_digest`)
-3. Valid token: request forwarded to MCP server
-4. Invalid/missing token: 401 with `WWW-Authenticate` header
-
-### Token management
-
-**Auto-generation**: On first HTTP startup, if no token is configured:
-1. Server generates a `secrets.token_urlsafe(32)` token
-2. Writes it to `~/.unraid-mcp/.env` using `dotenv.set_key` (in-place, preserves comments)
-3. Sets file permissions to 600
-4. Removes the token from `os.environ` (prevents subprocess inheritance)
-5. Prints the token location to stderr
-
-**Manual generation**:
-```bash
-openssl rand -hex 32
+```text
+Authorization: Bearer <token>
 ```
 
-Set in `~/.unraid-mcp/.env`:
-```bash
-UNRAID_MCP_BEARER_TOKEN=<your-token>
-```
-
-### Client configuration
-
-#### Claude Code plugin
-The bundled plugin runs the server over **stdio**, so no inbound bearer token is needed — the `userConfig` collects only `unraid_api_url` / `unraid_api_key` (the outbound Unraid GraphQL credentials), which `.mcp.json` wires into the server's environment. A bearer token applies only to direct HTTP deployments below.
-
-#### Direct HTTP
-```bash
-curl -H "Authorization: Bearer <token>" http://localhost:6970/mcp
-```
-
-### Disabling auth
-
-For deployments behind a trusted reverse proxy (e.g., SWAG with its own auth):
+The check comes before anything else happens with the request. It compares the token in constant time
+(`hmac.compare_digest`).
 
 ```bash
-UNRAID_MCP_DISABLE_HTTP_AUTH=true
-# Required to bind a public (non-loopback) interface with auth off:
-UNRAID_MCP_TRUST_PROXY=true
+curl -i -X POST http://localhost:6970/mcp -H "Authorization: Bearer your-token"
 ```
 
-When disabled, all HTTP requests are forwarded without token validation. The server logs a
-warning. This is only safe behind a fronting gateway that terminates auth itself — binding
-a public interface with auth disabled additionally requires `UNRAID_MCP_TRUST_PROXY=true`
-(without it, the server refuses to bind publicly). Keep the container's published port
-unexposed or loopback-scoped; see [DEPLOY.md](DEPLOY.md).
+To make a full request with `curl`, see [Try it without an app](CONNECT.md#try-it-without-an-app).
 
-## Inbound: Google OAuth
+### The token the server makes
 
-Setting both `UNRAID_MCP_GOOGLE_CLIENT_ID` and
-`UNRAID_MCP_GOOGLE_CLIENT_SECRET` replaces the Bearer-token middleware with
-FastMCP's Google OAuth provider for HTTP transports. OAuth mode is mutually exclusive
-with `UNRAID_MCP_DISABLE_HTTP_AUTH=true`.
+If there is no token when it starts on the network, the server:
 
-Required when OAuth is enabled:
+1. makes one with `secrets.token_urlsafe(32)`
+2. creates `~/.unraid-mcp/` and `.env` in it if needed, readable only by you
+3. adds `UNRAID_MCP_BEARER_TOKEN` to that file and leaves the rest of it alone
+4. prints where it saved it, but not the token itself
+5. removes it from its own environment, so programs it starts can't read it there
 
-- `UNRAID_MCP_GOOGLE_BASE_URL`, the public base URL of this MCP server. It must be
-  HTTPS outside localhost/loopback development.
-- At least one authorization allowlist entry: `UNRAID_MCP_GOOGLE_ALLOWED_EMAILS` or
-  `UNRAID_MCP_GOOGLE_ALLOWED_DOMAINS`, unless
-  `UNRAID_MCP_GOOGLE_ALLOW_ANY_USER=true` is intentionally set.
+It doesn't do this with Google sign-in on or the check turned off. In Docker the container stops first if the token is
+missing.
 
-Optional persistence:
+### What it answers
 
-- Set both `UNRAID_MCP_GOOGLE_JWT_SIGNING_KEY` and
-  `UNRAID_MCP_GOOGLE_ENCRYPTION_KEY` to persist OAuth tokens encrypted at rest under
-  `UNRAID_MCP_GOOGLE_STORAGE_DIR` (default `~/.unraid-mcp/oauth-tokens`).
-- Set neither to keep tokens in memory. Setting only one is a startup error.
+| Status | When | Header |
+|---|---|---|
+| 401 | There is no `Authorization` header, or it doesn't start with `Bearer` | `WWW-Authenticate: Bearer realm="unraid-mcp"` |
+| 401 | The token is wrong | `WWW-Authenticate: Bearer realm="unraid-mcp", error="invalid_token"` |
+| 429 | 60 failures from one address in 60 seconds | `Retry-After: 60` |
 
-See [../AUTHENTICATION.md](../AUTHENTICATION.md#google-oauth-optional) for setup
-steps and the full env-var table.
+It keeps track of up to 10,000 addresses and forgets the oldest when there are more. It logs at most one warning about an
+address every 30 seconds.
 
-### Error responses
+### How clients find out what to send
 
-| Status | Condition | WWW-Authenticate |
-|--------|-----------|-----------------|
-| 401 | Missing Authorization header | `Bearer realm="unraid-mcp"` |
-| 401 | Non-bearer auth scheme | `Bearer realm="unraid-mcp"` |
-| 401 | Invalid token | `Bearer realm="unraid-mcp", error="invalid_token"` |
-| 429 | Rate limit exceeded (60 failures/60s per IP) | -- (includes `Retry-After: 60`) |
-
-### Rate limiting
-
-Per-IP failure tracking:
-- Window: 60 seconds
-- Max failures: 60 per IP before 429
-- Max IPs tracked: 10,000 (oldest evicted on overflow)
-- Log throttle: one warning per IP per 30 seconds
-
-### Well-known endpoint (RFC 9728)
-
-`GET /.well-known/oauth-protected-resource` returns:
+`GET /.well-known/oauth-protected-resource`, as in RFC 9728, answers without a token:
 
 ```json
 {
@@ -116,53 +60,61 @@ Per-IP failure tracking:
 }
 ```
 
-Empty `authorization_servers` tells MCP clients there is no OAuth flow -- use a pre-shared token. This endpoint is unauthenticated.
+There is no `authorization_servers` in it. That tells a client there is nowhere to sign in, so it must already have a token.
+`/.well-known/oauth-protected-resource/mcp` gives the same kind of answer.
 
-## Outbound: Unraid API key
+## Your app to this server, with Google
 
-### How it works
+With `UNRAID_MCP_GOOGLE_CLIENT_ID` and `UNRAID_MCP_GOOGLE_CLIENT_SECRET` set, FastMCP's Google provider takes over. It serves
+its own sign-in and discovery addresses, including `/.well-known/oauth-authorization-server`, and clients can register
+themselves.
 
-The GraphQL client in `core/client.py` sends requests to the Unraid API with:
+After someone signs in, the server checks that Google has verified their email address and that the address or its domain is on
+your list.
 
-```
+If you also set `UNRAID_MCP_BEARER_TOKEN`, that token keeps working beside Google sign-in.
+
+The server doesn't start when:
+
+- only the client ID or only the secret is set
+- `UNRAID_MCP_GOOGLE_BASE_URL` is missing, or isn't HTTPS. `http://` is fine for `localhost`
+- there is no list of people or domains, and `UNRAID_MCP_GOOGLE_ALLOW_ANY_USER` isn't `true`
+- only one of `UNRAID_MCP_GOOGLE_JWT_SIGNING_KEY` and `UNRAID_MCP_GOOGLE_ENCRYPTION_KEY` is set
+- `UNRAID_MCP_DISABLE_HTTP_AUTH=true` is set as well
+
+## With the check turned off
+
+`UNRAID_MCP_DISABLE_HTTP_AUTH=true` lets every request through, and the log has a warning. If the server listens on more than
+this computer, it refuses to start unless `UNRAID_MCP_TRUST_PROXY=true` is set too.
+
+Only do this behind a proxy that checks everyone. See [Behind a reverse proxy](DEPLOY.md#behind-a-reverse-proxy).
+
+## This server to Unraid
+
+Every request to Unraid carries your API key:
+
+```text
 x-api-key: <UNRAID_API_KEY>
 ```
 
-### Credential sources
+It comes from the Claude Code plugin's form, which passes it along when it starts the server, or from your
+[settings](../CONFIG.md#where-settings-come-from).
 
-1. **Plugin userConfig**: The plugin config form supplies `CLAUDE_PLUGIN_OPTION_*` env vars; the `setup plugin-hook` (run on SessionStart / ConfigChange) persists them to `~/.unraid-mcp/.env`
-2. **Environment file**: Loaded from the `.env` priority chain at startup
-3. **Hand-edited `.env`**: Create `~/.unraid-mcp/.env` directly (mode 600); the server reads it at startup
+The server checks Unraid's certificate unless you turn that off with both `UNRAID_VERIFY_SSL=false` and
+`UNRAID_ALLOW_INSECURE_TLS=true`. Then the key can be captured on the way, in normal requests and in live readings. To trust
+Unraid's own certificate instead, set `UNRAID_VERIFY_SSL` to its path. See
+[A certificate error](../SETUP.md#a-certificate-error).
 
-### SSL/TLS
+## What answers without a check
 
-The `UNRAID_VERIFY_SSL` setting controls SSL verification for outbound requests:
-- `true` (default): Full SSL verification
-- **Path string: custom CA bundle — the recommended way to trust a self-signed cert**
-  without weakening verification (`UNRAID_VERIFY_SSL=/path/to/ca.pem`)
-- `false`: disables verification entirely (discouraged)
+| Address | What for |
+|---|---|
+| `GET /health` | Whether the server runs |
+| `GET /ready` | Whether it can reach Unraid. Without a token only from the same computer |
+| `GET /.well-known/oauth-protected-resource` | How to sign in |
+| `GET /.well-known/oauth-protected-resource/mcp` | The same |
 
-**Why the CA-bundle path is preferred:** with verification off, the `UNRAID_API_KEY`
-travels to an unverified peer over **both** the GraphQL HTTP client and the WebSocket
-subscription connection, so a man-in-the-middle can capture it. Because of this, disabling
-verification is gated behind a second explicit opt-in: the server refuses to start with
-`UNRAID_VERIFY_SSL=false` unless `UNRAID_ALLOW_INSECURE_TLS=true` is also set. A warning is
-logged when verification is disabled.
+## More
 
-## Unauthenticated endpoints
-
-| Endpoint | Middleware | Purpose |
-|----------|-----------|---------|
-| `GET /health` | `HealthMiddleware` | Docker/container healthchecks |
-| `GET /.well-known/oauth-protected-resource` | `WellKnownMiddleware` | MCP client OAuth discovery |
-| `GET /.well-known/oauth-protected-resource/mcp` | `WellKnownMiddleware` | MCP-specific OAuth discovery |
-
-These endpoints are handled before `BearerAuthMiddleware` in the ASGI middleware stack.
-
-## See Also
-
-- [ENV.md](ENV.md) -- Environment variables for auth configuration
-- [TRANSPORT.md](TRANSPORT.md) -- Transport-specific auth requirements
-- [../SETUP.md](../SETUP.md) -- Credential setup (plugin userConfig + `.env`)
-- [ELICITATION.md](ELICITATION.md) -- Destructive action confirmation flow
-- [../GUARDRAILS.md](../GUARDRAILS.md) -- Security patterns
+- [All settings](ENV.md#who-can-use-it)
+- [Web addresses](WEBMCP.md)
