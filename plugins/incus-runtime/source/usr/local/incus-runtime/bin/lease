@@ -244,6 +244,25 @@ mark_managed() {
   mv -f -- "$tmp" "$managed"
 }
 
+# Clean managed installs choose a direct, mounted physical filesystem. Prefer
+# the conventional cache pool, then a mounted array data disk. Named/custom
+# pools can be selected by a pre-existing explicit managed configuration.
+# No arbitrary parent ownership, permissions or exports are modified.
+choose_default_mount() {
+  local mount mode filesystem
+  for mount in "$root/mnt/cache" "$root"/mnt/disk[0-9]*; do
+    [[ -d "$mount" && ! -L "$mount" ]] || continue
+    mountpoint -q "$mount" || continue
+    filesystem="$(findmnt -n -o FSTYPE --mountpoint "$mount")" || continue
+    case "$filesystem" in xfs|btrfs|zfs) ;; *) continue ;; esac
+    mode="$(stat -c %a "$mount")"
+    [[ "$mode" =~ ^[0-7]{3,4}$ && $(( 8#$mode & 1 )) == 1 ]] || continue
+    printf '%s' "$mount"
+    return 0
+  done
+  die "No mounted searchable cache or array data disk; start array or explicitly configure a dedicated physical runtime path"
+}
+
 perform_managed_install() {
   local status="$1"
   verify_artifact
@@ -251,8 +270,12 @@ perform_managed_install() {
   mark_managed "$status"
   "$root/sbin/installpkg" "$artifact" 9>&- >&2 || die "Runtime package install failed; pending ownership retained"
   if [[ ! -f "$config" && -f "$provider/defaults/incus.cfg" ]]; then
-    cp -- "$provider/defaults/incus.cfg" "$config"
-    chmod 600 "$config"
+    local default_mount temp_config
+    default_mount="$(choose_default_mount)" || die "Cannot select private managed storage root"
+    temp_config="$(mktemp "$state/.config.XXXXXX")"
+    sed "s|/mnt/disk1/.incus-runtime|$default_mount/.incus-runtime|g" "$provider/defaults/incus.cfg" >"$temp_config"
+    chmod 600 "$temp_config"
+    mv -- "$temp_config" "$config"
   fi
   runtime_complete ||
     die "Qualified runtime payload is incomplete; pending ownership retained"
@@ -297,6 +320,9 @@ install_managed() {
     runtime_destinations_absent ||
       die "Existing runtime paths are not owned by this provider; no automatic migration or adoption"
     [[ ! -e "$legacy_config" ]] || die "Existing Incus configuration prevents implicit managed adoption"
+    if [[ ! -e "$config" && -z "$root" ]]; then
+      choose_default_mount >/dev/null || die "Cannot select private managed storage root"
+    fi
     perform_managed_install pending
   fi
   "$service" start 9>&- >&2 || die "Managed Incus runtime could not start"

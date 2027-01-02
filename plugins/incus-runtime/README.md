@@ -54,6 +54,22 @@ create its own unprivileged project/profile and must not modify the default
 profile or unrelated guests. The provider validates the configured pool/bridge
 and attached ACL, not the correctness of operator-authored firewall rules.
 
+## Dedicated managed storage
+
+A clean managed install prefers a mounted physical cache pool at /mnt/cache,
+then a mounted array data disk /mnt/diskN. A named physical pool may be selected
+explicitly in the managed configuration. State, dir pool and unused workspace
+directories live beneath a hidden top-level .incus-runtime directory on that
+physical mount, not /mnt/user/appdata or any other shared directory.
+
+The provider refuses user-share mounts, symbolic links, unowned existing
+directories, mismatched ownership markers and physical mount parents that are
+not already searchable by the container's mapped root. Only the newly created
+provider-owned hidden directory and its state/pool ancestors get search-only
+0711 mode; workspace and ownership metadata remain private. It never changes
+the mount parent or another share's permissions or ACLs. Existing state is
+not silently relocated or adopted. The standalone candidate uses dir storage.
+
 ## Pinned clean-runtime path (investigated, not yet complete)
 
 The [official 7.0.0 release](https://github.com/lxc/incus/releases/tag/v7.0.0)
@@ -125,7 +141,10 @@ restore failure. No release manifest is shipped by the candidate builder.
 
 ## Tests
 
-Run bash tests/lease-fixtures.sh on Linux as an unprivileged user. It verifies
+Run bash tests/storage-fixtures.sh and bash tests/lease-fixtures.sh on Linux as
+an unprivileged user. Storage fixtures exercise actual provider path preparation,
+rejecting user shares, symbolic links, non-searchable mounts, unowned directories
+and missing owned children while checking parent permissions stay unchanged. It verifies
 external classic package provenance and repeated acquire consistency, managed
 RAM boot restore, two consumers and inherited registry FD closure. Run
 python3 tests/test-classic-reboot-guard.py to exercise the actual XML install

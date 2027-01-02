@@ -32,6 +32,7 @@ done <"$cfg"
 SERVICE="${config_keys[SERVICE]:-disabled}"
 INCUS_DIR="${config_keys[INCUS_DIR]:-}"
 JAIL_BRIDGE="${config_keys[JAIL_BRIDGE]:-}"
+JAIL_WORKSPACE_ROOT="${config_keys[JAIL_WORKSPACE_ROOT]:-}"
 STORAGE_POOL_NAME="${config_keys[STORAGE_POOL_NAME]:-}"
 [[ "${config_keys[STORAGE_DRIVER]:-dir}" == dir && "$STORAGE_POOL_NAME" =~ ^[a-zA-Z0-9_-]+$ ]] ||
   { echo "Standalone candidate supports a dedicated dir storage pool only"; exit 1; }
@@ -86,7 +87,7 @@ wait_for_exit() {
 
 stop() {
   if owned_pid "$pidfile" "$daemon"; then
-    timeout 90 "$client" admin shutdown local: </dev/null >>"$log" 2>&1 || {
+    timeout 90 "$client" --force-local admin shutdown --timeout 80 </dev/null >>"$log" 2>&1 || {
       echo "Managed Incus shutdown failed; retain runtime ownership"; return 1;
     }
     wait_for_exit "$pidfile" "$daemon" || { echo "Managed Incus still running"; return 1; }
@@ -116,28 +117,8 @@ start() {
   [[ ! -S "$INCUS_DIR/unix.socket" ]] || {
     echo "Existing daemon socket without verified ownership; operator recovery required"; return 1;
   }
-  # Never adopt another daemon database or preexisting storage source.
-  local pool_dir owned_dir marker
-  pool_dir="$(dirname "$INCUS_DIR")/incus-storage-${STORAGE_POOL_NAME}"
-  for owned_dir in "$INCUS_DIR" "$pool_dir"; do
-    marker="$owned_dir.incus-runtime-owner"
-    [[ ! -L "$marker" ]] || return 1
-    [[ ! -L "$owned_dir" ]] || { echo "Runtime state path is a symlink"; return 1; }
-    if [[ -e "$owned_dir" ]]; then
-      [[ -d "$owned_dir" ]] || return 1
-      if [[ ! -f "$marker" ]]; then
-        [[ -z "$(find "$owned_dir" -mindepth 1 -maxdepth 1 -print -quit)" ]] ||
-          { echo "Existing unowned runtime storage: $owned_dir"; return 1; }
-      fi
-    fi
-    mkdir -p "$owned_dir"
-    if [[ -f "$marker" ]]; then
-      grep -Fx "incus-runtime:$owned_dir" "$marker" >/dev/null ||
-        { echo "Runtime storage ownership mismatch"; return 1; }
-    else
-      printf 'incus-runtime:%s\n' "$owned_dir" >"$marker"
-    fi
-  done
+  # Only provider-owned storage on a direct physical mount is prepared.
+  "$provider/defaults/prepare-storage" "$INCUS_DIR" "$STORAGE_POOL_NAME" "$JAIL_WORKSPACE_ROOT" || return 1
   # Refuse any existing unmanaged bridge before the first setup. The shared
   # initialization code is only run for this provider-owned daemon/config.
   if ip link show "$JAIL_BRIDGE" >/dev/null 2>&1 && [[ ! -d "$INCUS_DIR/database" ]]; then

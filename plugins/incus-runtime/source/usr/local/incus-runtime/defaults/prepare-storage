@@ -1,0 +1,82 @@
+#!/bin/bash
+# Prepare only a provider-owned, hidden root directly on a mounted physical
+# Unraid disk/pool. LXC's id-mapped root needs search permission on ancestors,
+# but never make a shared appdata directory or mount parent more permissive.
+set -euo pipefail
+umask 077
+fixture=""
+uid=0
+if [[ -n "${INCUS_RUNTIME_TEST_ROOT:-}" ]]; then
+  [[ $EUID != 0 && "$INCUS_RUNTIME_TEST_ROOT" == /tmp/* ]] || exit 2
+  fixture="$INCUS_RUNTIME_TEST_ROOT"
+  uid="$EUID"
+elif [[ $EUID != 0 ]]; then
+  echo "Managed storage preparation requires root" >&2
+  exit 1
+fi
+fail() { echo "$*" >&2; exit 1; }
+[[ $# == 3 ]] || fail "Expected state directory, pool name and workspace directory"
+state="$1"; pool="$2"; workspace="$3"
+[[ "$pool" =~ ^[a-zA-Z0-9_-]+$ ]] || fail "Invalid managed pool name"
+runtime_root="$(dirname "$state")"
+mount_parent="$(dirname "$runtime_root")"
+mount_name="${mount_parent##*/}"
+[[ "$mount_parent" == "$fixture/mnt/$mount_name" && "$mount_name" =~ ^[a-zA-Z0-9_-]+$ &&
+   "$mount_name" != user && "$mount_name" != user0 && "$mount_name" != disks &&
+   "$mount_name" != remotes && "$mount_name" != rootshare &&
+   "$runtime_root" == "$mount_parent/.incus-runtime" && "$state" == "$runtime_root/state" &&
+   "$workspace" == "$runtime_root/workspaces" ]] ||
+  fail "Managed runtime requires /mnt/<physical-mount>/.incus-runtime/{state,workspaces}; no migration is performed"
+[[ ! -L "$mount_parent" ]] || fail "Physical mount parent is a symlink"
+if [[ -z "$fixture" ]]; then
+  mountpoint -q "$mount_parent" || fail "Managed physical mount is not mounted"
+  case "$(findmnt -n -o FSTYPE --mountpoint "$mount_parent")" in
+    xfs|btrfs|zfs) ;;
+    *) fail "Managed runtime requires a supported physical filesystem, not a user-share mount" ;;
+  esac
+fi
+# Container root is id-mapped; the underlying mount must already be searchable
+# by others. Do not change the mount's ownership, permissions, ACL or exports.
+parent_mode="$(stat -c %a "$mount_parent")"
+[[ "$parent_mode" =~ ^[0-7]{3,4}$ && $(( 8#$parent_mode & 1 )) == 1 ]] ||
+  fail "Physical mount is not searchable by mapped container root; choose a compatible mount"
+marker="$runtime_root/.provider-owner"
+[[ ! -L "$runtime_root" && ! -L "$marker" ]] || fail "Managed root or ownership marker is a symlink"
+if [[ -e "$runtime_root" ]]; then
+  [[ -d "$runtime_root" && -f "$marker" && "$(stat -c %u "$runtime_root")" == "$uid" &&
+     "$(stat -c %a "$runtime_root")" == 711 && "$(stat -c %u "$marker")" == "$uid" &&
+     "$(stat -c %a "$marker")" == 600 ]] ||
+    fail "Existing hidden runtime root is not verified as provider-owned; refusing adoption"
+  grep -Fx "incus-runtime:$runtime_root" "$marker" >/dev/null ||
+    fail "Managed root ownership marker differs"
+else
+  mkdir -m 0711 -- "$runtime_root"
+  printf 'incus-runtime:%s\n' "$runtime_root" >"$marker"
+fi
+# Search-only state/pool ancestors allow mapped root to enter its own rootfs.
+# The daemon controls its database, sockets and instance subdirectories.
+# Workspaces are not mounted into the guest and remain private.
+for entry in "state:711" "incus-storage-$pool:711" "workspaces:700"; do
+  name="${entry%:*}"; mode="${entry##*:}"
+  child="$runtime_root/$name"
+  child_marker="$runtime_root/.$name.provider-owner"
+  [[ ! -L "$child" && ! -L "$child_marker" ]] || fail "Managed child is a symlink"
+  if [[ -e "$child" ]]; then
+    [[ -d "$child" && -f "$child_marker" && "$(stat -c %u "$child")" == "$uid" &&
+       "$(stat -c %a "$child_marker")" == 600 &&
+       "$(stat -c %u "$child_marker")" == "$uid" ]] ||
+      fail "Existing managed child lacks ownership evidence: $child"
+    grep -Fx "incus-runtime:$child" "$child_marker" >/dev/null ||
+      fail "Managed child ownership marker differs: $child"
+    # Never change the daemon's own persistent data permissions on restart.
+    if [[ "$mode" == 711 ]]; then
+      actual="$(stat -c %a "$child")"
+      [[ "$actual" =~ ^[0-7]{3,4}$ && $(( 8#$actual & 1 )) == 1 ]] ||
+        fail "Managed state or pool is not searchable: $child"
+    fi
+  else
+    [[ ! -e "$child_marker" ]] || fail "Managed child was removed; recover explicitly: $child"
+    mkdir -m "0$mode" -- "$child"
+    printf 'incus-runtime:%s\n' "$child" >"$child_marker"
+  fi
+done
