@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1](https://github.com/dinglebear-ai/unraid/compare/unraid-rs-v0.10.0...unraid-rs-v0.10.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* seven leftover review findings in health check, app search, disk use and plugin ([#616](https://github.com/dinglebear-ai/unraid/issues/616)) ([4924e2f](https://github.com/dinglebear-ai/unraid/commit/4924e2f5d5ace277275d18765d86453aca3a28c6))
+
 ## [0.10.0](https://github.com/dinglebear-ai/unraid/compare/unraid-rs-v0.9.0...unraid-rs-v0.10.0) (2027-01-02)
 
 
