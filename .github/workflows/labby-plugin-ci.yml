@@ -19,7 +19,9 @@ jobs:
       - name: Check offline lifecycle and packaging
         run: |
           php plugins/labby/tests/config-contract.php
-          bash plugins/incus-runtime/tests/lease-fixtures.sh
+          for check in plugins/incus-runtime/tests/*-fixtures.sh plugins/labby/tests/guest-network-fixtures.sh; do
+            bash "$check"
+          done
           python3 plugins/incus-runtime/tests/test-classic-reboot-guard.py
           bash plugins/labby/tests/backend-contract.sh
           python3 plugins/labby/tests/package.py
