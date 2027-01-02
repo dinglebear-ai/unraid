@@ -107,6 +107,13 @@ async function main() {
   await waitFor(async () => (await mount.getAttribute("class")).includes(" light"), "Aurora preference did not stay light on dark host")
   await page.evaluate(() => { delete document.documentElement.dataset.theme })
 
+  const modelHelp = host.locator('[aria-label="About Model"]')
+  await modelHelp.click()
+  assert.equal(await modelHelp.evaluate(el => el.parentElement.open), true)
+  assert.match(await modelHelp.evaluate(el => el.parentElement.textContent), /model for the active thread/)
+  await modelHelp.click()
+  assert.equal(await modelHelp.evaluate(el => el.parentElement.open), false)
+
   const shortcutSelect = host.locator('[aria-label="Codex launcher shortcut"]')
   await shortcutSelect.waitFor()
   await shortcutSelect.click()

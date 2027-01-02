@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import PluginIcon from "./components/PluginIcon.vue";
+const settingHelp = reactive<Record<string, boolean>>({});
+const visibleSettingHelp = new Set<string>();
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { Button, Switch, Badge, Input, Select, Label, HelpText } from "./components/ui";
 import TabNavigation from "./components/TabNavigation.vue";
@@ -2453,139 +2455,140 @@ onBeforeUnmount(() => {
 
       <!-- Config tab -->
       <section v-else-if="activeTab === 'config'" id="incus-panel-config" role="tabpanel" aria-labelledby="incus-tab-config" tabindex="0">
-        <!-- Three cards, one per group (Runtime / Network & Access / Container Defaults) — each
-             group's related settings live in one card as sub-sections (h4 + divider), rather than
-             splitting across multiple cards that each repeat the same eyebrow label. Cards flow
-             through a 2-column masonry, balanced by actual content height. -->
-        <div class="columns-1 gap-4 xl:columns-2">
+        <div class="incus-config-toolbar mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2">
+          <div><p class="text-sm font-semibold">Configuration</p><p class="text-xs text-muted-foreground">Apply saves the runtime, networking and container defaults.</p></div>
+          <Button :disabled="saving || !!configCpuError || !!configMemoryError" @click="applySettings">{{ saving ? "Applying…" : "Apply" }}</Button>
+        </div>
+        <div class="incus-config-grid columns-1 gap-4 xl:columns-2">
         <section class="mb-4 break-inside-avoid rounded-lg border border-border bg-card p-4">
-          <p class="mb-1 text-[10px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">Runtime</p>
           <h3 class="flex items-center gap-2 mb-4 text-base font-semibold"><PluginIcon name="activity" class="text-muted-foreground" />Service</h3>
-          <div class="grid max-w-xl grid-cols-[1fr_auto] items-center gap-y-4">
-            <Label for="config-enabled">Enable Incus</Label>
+          <div class="incus-config-fields grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] items-center gap-3">
+            <div class="incus-setting-label"><Label for="config-enabled">Enable Incus</Label><button type="button" class="incus-info" aria-label="About Enable Incus" :aria-expanded="settingHelp['config-enabled'] ?? visibleSettingHelp.has('config-enabled')" aria-controls="setting-help-config-enabled" @click="settingHelp['config-enabled'] = !(settingHelp['config-enabled'] ?? visibleSettingHelp.has('config-enabled'))"><PluginIcon name="info" /></button></div>
             <Switch id="config-enabled" v-model="config.enabled" />
-            <HelpText class="col-span-2">
+            <div id="setting-help-config-enabled" class="incus-setting-help col-span-2" v-show="settingHelp['config-enabled'] ?? visibleSettingHelp.has('config-enabled')"><HelpText class="col-span-2">
               Starts incusd on array start. Leaving this off keeps the daemon — and its private-prefixed
               binaries under <span class="font-mono">/usr/local/incus/</span> — installed but never running.
-            </HelpText>
+            </HelpText></div>
 
-            <Label for="config-dashboard-widget">Show Dashboard widget</Label>
+            <div class="incus-setting-label"><Label for="config-dashboard-widget">Show Dashboard widget</Label><button type="button" class="incus-info" aria-label="About Show Dashboard widget" :aria-expanded="settingHelp['config-dashboard-widget'] ?? visibleSettingHelp.has('config-dashboard-widget')" aria-controls="setting-help-config-dashboard-widget" @click="settingHelp['config-dashboard-widget'] = !(settingHelp['config-dashboard-widget'] ?? visibleSettingHelp.has('config-dashboard-widget'))"><PluginIcon name="info" /></button></div>
             <Switch id="config-dashboard-widget" v-model="config.dashboardWidgetEnable" />
-            <HelpText class="col-span-2">
+            <div id="setting-help-config-dashboard-widget" class="incus-setting-help col-span-2" v-show="settingHelp['config-dashboard-widget'] ?? visibleSettingHelp.has('config-dashboard-widget')"><HelpText class="col-span-2">
               Shows a jail-status box (running/stopped/other counts) on Unraid's Main/Dashboard tab.
-            </HelpText>
+            </HelpText></div>
 
-            <Label for="config-state-dir">Incus state directory</Label>
-            <Input id="config-state-dir" v-model="config.stateDir" class="w-96 justify-self-end font-mono" />
-            <HelpText class="col-span-2">
+            <div class="incus-setting-label"><Label for="config-state-dir">Incus state directory</Label><button type="button" class="incus-info" aria-label="About Incus state directory" :aria-expanded="settingHelp['config-state-dir'] ?? visibleSettingHelp.has('config-state-dir')" aria-controls="setting-help-config-state-dir" @click="settingHelp['config-state-dir'] = !(settingHelp['config-state-dir'] ?? visibleSettingHelp.has('config-state-dir'))"><PluginIcon name="info" /></button></div>
+            <Input id="config-state-dir" v-model="config.stateDir" class="w-full justify-self-stretch font-mono" />
+            <p class="incus-setting-note col-span-2">Use persistent storage, never tmpfs.</p>
+            <div id="setting-help-config-state-dir" class="incus-setting-help col-span-2" v-show="settingHelp['config-state-dir'] ?? visibleSettingHelp.has('config-state-dir')"><HelpText class="col-span-2">
               Where incusd keeps its database, storage pool, and container state. Must be real persistent
               storage on the array, not tmpfs — this is the one thing that survives a reboot or plugin update.
-            </HelpText>
+            </HelpText></div>
           </div>
 
           <div class="mt-4 border-t border-border pt-4">
             <h4 class="mb-3 text-sm font-semibold">Storage pool</h4>
-            <div class="grid max-w-xl grid-cols-[1fr_auto] items-center gap-y-4">
-              <Label for="config-storage-driver">Storage driver</Label>
-              <Select id="config-storage-driver" v-model="config.storageDriver" class="w-56 justify-self-end">
-                <option value="dir">dir (simple, no pool required)</option>
-                <option value="zfs">zfs (snapshots/speed, needs existing pool)</option>
+            <div class="incus-config-fields grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] items-center gap-3">
+              <div class="incus-setting-label"><Label for="config-storage-driver">Storage driver</Label><button type="button" class="incus-info" aria-label="About Storage driver" :aria-expanded="settingHelp['config-storage-driver'] ?? visibleSettingHelp.has('config-storage-driver')" aria-controls="setting-help-config-storage-driver" @click="settingHelp['config-storage-driver'] = !(settingHelp['config-storage-driver'] ?? visibleSettingHelp.has('config-storage-driver'))"><PluginIcon name="info" /></button></div>
+              <Select id="config-storage-driver" v-model="config.storageDriver" class="w-full justify-self-stretch">
+                <option value="dir">dir — no pool required</option>
+                <option value="zfs">zfs — existing pool required</option>
               </Select>
-              <HelpText class="col-span-2">
+              <div id="setting-help-config-storage-driver" class="incus-setting-help col-span-2" v-show="settingHelp['config-storage-driver'] ?? visibleSettingHelp.has('config-storage-driver')"><HelpText class="col-span-2">
                 <span class="font-mono">dir</span> needs no existing pool and always works — it's the default for
                 exactly that reason. <span class="font-mono">zfs</span> gets snapshots and speed, but the pool or
                 dataset must already exist on your system; there's no safe way to auto-create one on your array.
-              </HelpText>
+              </HelpText></div>
 
               <template v-if="isZfs">
-                <Label for="config-storage-source">ZFS pool/dataset</Label>
-                <Input id="config-storage-source" v-model="config.storageSource" class="w-96 justify-self-end font-mono" />
-                <HelpText class="col-span-2">
+                <div class="incus-setting-label"><Label for="config-storage-source">ZFS pool/dataset</Label><button type="button" class="incus-info" aria-label="About ZFS pool/dataset" :aria-expanded="settingHelp['config-storage-source'] ?? visibleSettingHelp.has('config-storage-source')" aria-controls="setting-help-config-storage-source" @click="settingHelp['config-storage-source'] = !(settingHelp['config-storage-source'] ?? visibleSettingHelp.has('config-storage-source'))"><PluginIcon name="info" /></button></div>
+                <Input id="config-storage-source" v-model="config.storageSource" class="w-full justify-self-stretch font-mono" />
+                <div id="setting-help-config-storage-source" class="incus-setting-help col-span-2" v-show="settingHelp['config-storage-source'] ?? visibleSettingHelp.has('config-storage-source')"><HelpText class="col-span-2">
                   An existing pool or dataset path, e.g. <span class="font-mono">nvme/incus</span>. A dataset
                   under this path is created if missing, but the pool itself must already exist.
-                </HelpText>
+                </HelpText></div>
               </template>
 
-              <Label for="config-storage-pool">Incus storage pool name</Label>
-              <Input id="config-storage-pool" v-model="config.storagePoolName" class="w-48 justify-self-end font-mono" />
-              <HelpText class="col-span-2">
+              <div class="incus-setting-label"><Label for="config-storage-pool">Incus storage pool name</Label><button type="button" class="incus-info" aria-label="About Incus storage pool name" :aria-expanded="settingHelp['config-storage-pool'] ?? visibleSettingHelp.has('config-storage-pool')" aria-controls="setting-help-config-storage-pool" @click="settingHelp['config-storage-pool'] = !(settingHelp['config-storage-pool'] ?? visibleSettingHelp.has('config-storage-pool'))"><PluginIcon name="info" /></button></div>
+              <Input id="config-storage-pool" v-model="config.storagePoolName" class="w-full justify-self-stretch font-mono" />
+              <div id="setting-help-config-storage-pool" class="incus-setting-help col-span-2" v-show="settingHelp['config-storage-pool'] ?? visibleSettingHelp.has('config-storage-pool')"><HelpText class="col-span-2">
                 The name Incus itself uses for this storage pool internally — cosmetic, doesn't need to match
                 anything else on the host.
-              </HelpText>
+              </HelpText></div>
             </div>
           </div>
         </section>
 
         <section class="mb-4 break-inside-avoid rounded-lg border border-border bg-card p-4">
-          <p class="mb-1 text-[10px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">Network &amp; Access</p>
           <h3 class="flex items-center gap-2 mb-4 text-base font-semibold"><PluginIcon name="shield" class="text-muted-foreground" />Network &amp; ACL (LAN-ban)</h3>
           <p class="mb-4 text-xs text-muted-foreground">
             Controls the bridge/subnet containers attach to and the firewall rules governing what they can reach.
           </p>
-          <div class="grid max-w-xl grid-cols-[1fr_auto] items-center gap-y-4">
-            <Label for="config-bridge">Container bridge</Label>
-            <Input id="config-bridge" v-model="config.jailBridge" class="w-48 justify-self-end font-mono" />
-            <HelpText class="col-span-2">
+          <div class="incus-config-fields grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] items-center gap-3">
+            <div class="incus-setting-label"><Label for="config-bridge">Container bridge</Label><button type="button" class="incus-info" aria-label="About Container bridge" :aria-expanded="settingHelp['config-bridge'] ?? visibleSettingHelp.has('config-bridge')" aria-controls="setting-help-config-bridge" @click="settingHelp['config-bridge'] = !(settingHelp['config-bridge'] ?? visibleSettingHelp.has('config-bridge'))"><PluginIcon name="info" /></button></div>
+            <Input id="config-bridge" v-model="config.jailBridge" class="w-full justify-self-stretch font-mono" />
+            <div id="setting-help-config-bridge" class="incus-setting-help col-span-2" v-show="settingHelp['config-bridge'] ?? visibleSettingHelp.has('config-bridge')"><HelpText class="col-span-2">
               A dedicated NAT bridge name for containers, kept separate from Unraid's own br0 so container
               traffic never touches host networking directly.
-            </HelpText>
+            </HelpText></div>
 
-            <Label for="config-subnet">Container subnet</Label>
-            <Input id="config-subnet" v-model="config.jailSubnet" class="w-48 justify-self-end font-mono" />
-            <HelpText class="col-span-2">
+            <div class="incus-setting-label"><Label for="config-subnet">Container subnet</Label><button type="button" class="incus-info" aria-label="About Container subnet" :aria-expanded="settingHelp['config-subnet'] ?? visibleSettingHelp.has('config-subnet')" aria-controls="setting-help-config-subnet" @click="settingHelp['config-subnet'] = !(settingHelp['config-subnet'] ?? visibleSettingHelp.has('config-subnet'))"><PluginIcon name="info" /></button></div>
+            <Input id="config-subnet" v-model="config.jailSubnet" class="w-full justify-self-stretch font-mono" />
+            <div id="setting-help-config-subnet" class="incus-setting-help col-span-2" v-show="settingHelp['config-subnet'] ?? visibleSettingHelp.has('config-subnet')"><HelpText class="col-span-2">
               CIDR for the bridge. Defaults to an RFC 2544 benchmark range specifically because it won't
               collide with a typical home or office LAN.
-            </HelpText>
+            </HelpText></div>
 
-            <Label for="config-nat">NAT</Label>
+            <div class="incus-setting-label"><Label for="config-nat">NAT</Label><button type="button" class="incus-info" aria-label="About NAT" :aria-expanded="settingHelp['config-nat'] ?? visibleSettingHelp.has('config-nat')" aria-controls="setting-help-config-nat" @click="settingHelp['config-nat'] = !(settingHelp['config-nat'] ?? visibleSettingHelp.has('config-nat'))"><PluginIcon name="info" /></button></div>
             <Switch id="config-nat" v-model="config.jailNat" />
-            <HelpText class="col-span-2">
+            <div id="setting-help-config-nat" class="incus-setting-help col-span-2" v-show="settingHelp['config-nat'] ?? visibleSettingHelp.has('config-nat')"><HelpText class="col-span-2">
               Routes container traffic to the Internet through the host. Turning this off isolates containers
               with no outbound access at all — no Internet, no LAN.
-            </HelpText>
+            </HelpText></div>
 
-            <Label for="config-ipv6">IPv6</Label>
+            <div class="incus-setting-label"><Label for="config-ipv6">IPv6</Label><button type="button" class="incus-info" aria-label="About IPv6" :aria-expanded="settingHelp['config-ipv6'] ?? visibleSettingHelp.has('config-ipv6')" aria-controls="setting-help-config-ipv6" @click="settingHelp['config-ipv6'] = !(settingHelp['config-ipv6'] ?? visibleSettingHelp.has('config-ipv6'))"><PluginIcon name="info" /></button></div>
             <Input
               id="config-ipv6"
               model-value="none"
               disabled
               readonly
               aria-describedby="config-ipv6-policy"
-              class="w-48 justify-self-end font-mono"
+              class="w-full justify-self-stretch font-mono"
             />
-            <HelpText id="config-ipv6-policy" class="col-span-2">
+            <p class="incus-setting-note col-span-2">Fixed to none until equivalent IPv6 isolation is supported.</p>
+            <div id="setting-help-config-ipv6" class="incus-setting-help col-span-2" v-show="settingHelp['config-ipv6'] ?? visibleSettingHelp.has('config-ipv6')"><HelpText id="config-ipv6-policy" class="col-span-2">
               Fixed to <span class="font-mono">none</span>: IPv6 is deliberately fail-closed until the plugin can
               enforce isolation equivalent to the IPv4 ACL policy. Containers cannot enable it from this page.
-            </HelpText>
+            </HelpText></div>
 
-            <Label for="config-acl-name">ACL name</Label>
-            <Input id="config-acl-name" v-model="config.aclName" class="w-48 justify-self-end font-mono" />
-            <HelpText class="col-span-2">
+            <div class="incus-setting-label"><Label for="config-acl-name">ACL name</Label><button type="button" class="incus-info" aria-label="About ACL name" :aria-expanded="settingHelp['config-acl-name'] ?? visibleSettingHelp.has('config-acl-name')" aria-controls="setting-help-config-acl-name" @click="settingHelp['config-acl-name'] = !(settingHelp['config-acl-name'] ?? visibleSettingHelp.has('config-acl-name'))"><PluginIcon name="info" /></button></div>
+            <Input id="config-acl-name" v-model="config.aclName" class="w-full justify-self-stretch font-mono" />
+            <div id="setting-help-config-acl-name" class="incus-setting-help col-span-2" v-show="settingHelp['config-acl-name'] ?? visibleSettingHelp.has('config-acl-name')"><HelpText class="col-span-2">
               The name of the Incus network ACL that enforces the LAN ban — created and applied to the bridge
               by the array-start init script.
-            </HelpText>
+            </HelpText></div>
 
-            <Label for="config-egress">Default egress action</Label>
-            <Select id="config-egress" v-model="config.aclDefaultEgress" class="w-32 justify-self-end">
+            <div class="incus-setting-label"><Label for="config-egress">Default egress action</Label><button type="button" class="incus-info" aria-label="About Default egress action" :aria-expanded="settingHelp['config-egress'] ?? visibleSettingHelp.has('config-egress')" aria-controls="setting-help-config-egress" @click="settingHelp['config-egress'] = !(settingHelp['config-egress'] ?? visibleSettingHelp.has('config-egress'))"><PluginIcon name="info" /></button></div>
+            <Select id="config-egress" v-model="config.aclDefaultEgress" class="w-full justify-self-stretch">
               <option value="allow">allow</option>
               <option value="drop">drop</option>
             </Select>
 
-            <Label for="config-ingress">Default ingress action</Label>
-            <Select id="config-ingress" v-model="config.aclDefaultIngress" class="w-32 justify-self-end">
+            <div class="incus-setting-label"><Label for="config-ingress">Default ingress action</Label><button type="button" class="incus-info" aria-label="About Default ingress action" :aria-expanded="settingHelp['config-egress'] ?? visibleSettingHelp.has('config-egress')" aria-controls="setting-help-config-egress" @click="settingHelp['config-egress'] = !(settingHelp['config-egress'] ?? visibleSettingHelp.has('config-egress'))"><PluginIcon name="info" /></button></div>
+            <Select id="config-ingress" v-model="config.aclDefaultIngress" class="w-full justify-self-stretch">
               <option value="allow">allow</option>
               <option value="drop">drop</option>
             </Select>
-            <HelpText class="col-span-2">
+            <p class="incus-setting-note col-span-2">Ingress defaults to drop. Add only the narrow allow-holes a container genuinely needs.</p>
+            <div id="setting-help-config-egress" class="incus-setting-help col-span-2" v-show="settingHelp['config-egress'] ?? visibleSettingHelp.has('config-egress')"><HelpText class="col-span-2">
               What happens to traffic not covered by a rule above. Egress defaults to allow (deny-list model —
               Internet stays reachable unless explicitly blocked); ingress defaults to drop (nothing reaches
               a container unsolicited). Tailscale's CGNAT range (100.64.0.0/10) is blocked by default; add only
               the narrow allow-hole a container genuinely needs rather than exposing the whole tailnet.
-            </HelpText>
+            </HelpText></div>
           </div>
 
           <div class="mt-4 border-t border-border pt-4">
-            <Label for="new-blocked-cidr" class="mb-1.5 block">Blocked CIDRs (deny-list)</Label>
+            <div class="incus-setting-label"><Label for="new-blocked-cidr">Blocked CIDRs (deny-list)</Label><button type="button" class="incus-info" aria-label="About Blocked CIDRs (deny-list)" :aria-expanded="settingHelp['new-blocked-cidr'] ?? visibleSettingHelp.has('new-blocked-cidr')" aria-controls="setting-help-new-blocked-cidr" @click="settingHelp['new-blocked-cidr'] = !(settingHelp['new-blocked-cidr'] ?? visibleSettingHelp.has('new-blocked-cidr'))"><PluginIcon name="info" /></button></div>
             <div v-if="blockedCidrList.length > 0" class="mb-2 flex flex-wrap gap-1.5">
               <span
                 v-for="cidr in blockedCidrList"
@@ -2607,14 +2610,14 @@ onBeforeUnmount(() => {
               <Button size="sm" variant="outline" :disabled="!newBlockedCidr.trim()" @click="addBlockedCidr">Add</Button>
             </div>
             <p v-if="blockedCidrError" class="mt-1.5 text-xs text-destructive">{{ blockedCidrError }}</p>
-            <HelpText>
+            <div id="setting-help-new-blocked-cidr" class="incus-setting-help col-span-2" v-show="settingHelp['new-blocked-cidr'] ?? visibleSettingHelp.has('new-blocked-cidr')"><HelpText>
               Ranges containers may not reach — this is the actual LAN ban. Add one CIDR at a time; defaults to
               the private IPv4 ranges (RFC 1918) plus link-local addresses.
-            </HelpText>
+            </HelpText></div>
           </div>
 
           <div class="mt-4">
-            <Label for="new-allow-cidr" class="mb-1.5 block">Allow-holes (punched before block rules)</Label>
+            <div class="incus-setting-label"><Label for="new-allow-cidr">Allow-holes (punched before block rules)</Label><button type="button" class="incus-info" aria-label="About Allow-holes (punched before block rules)" :aria-expanded="settingHelp['new-allow-cidr'] ?? visibleSettingHelp.has('new-allow-cidr')" aria-controls="setting-help-new-allow-cidr" @click="settingHelp['new-allow-cidr'] = !(settingHelp['new-allow-cidr'] ?? visibleSettingHelp.has('new-allow-cidr'))"><PluginIcon name="info" /></button></div>
             <div v-if="allowCidrList.length > 0" class="mb-2 flex flex-wrap gap-1.5">
               <span
                 v-for="cidr in allowCidrList"
@@ -2636,10 +2639,10 @@ onBeforeUnmount(() => {
               <Button size="sm" variant="outline" :disabled="!newAllowCidr.trim()" @click="addAllowCidr">Add</Button>
             </div>
             <p v-if="allowCidrError" class="mt-1.5 text-xs text-destructive">{{ allowCidrError }}</p>
-            <HelpText>
+            <div id="setting-help-new-allow-cidr" class="incus-setting-help col-span-2" v-show="settingHelp['new-allow-cidr'] ?? visibleSettingHelp.has('new-allow-cidr')"><HelpText>
               Exceptions punched through the block list before it's evaluated — e.g. one specific internal
               service (a local LLM, a search index) a container legitimately needs to reach.
-            </HelpText>
+            </HelpText></div>
           </div>
 
           <div class="mt-4 border-t border-border pt-4">
@@ -2647,8 +2650,8 @@ onBeforeUnmount(() => {
             <p class="mb-4 text-xs text-muted-foreground">
               Optional — when set, new containers automatically join your tailnet using this key.
             </p>
-            <div class="grid max-w-xl grid-cols-[1fr_auto] items-center gap-y-4">
-              <Label for="tailscale-auth-key">Tailscale auth key</Label>
+            <div class="incus-config-fields grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] items-center gap-3">
+              <div class="incus-setting-label"><Label for="tailscale-auth-key">Tailscale auth key</Label><button type="button" class="incus-info" aria-label="About Tailscale auth key" :aria-expanded="settingHelp['tailscale-auth-key'] ?? visibleSettingHelp.has('tailscale-auth-key')" aria-controls="setting-help-tailscale-auth-key" @click="settingHelp['tailscale-auth-key'] = !(settingHelp['tailscale-auth-key'] ?? visibleSettingHelp.has('tailscale-auth-key'))"><PluginIcon name="info" /></button></div>
               <div class="flex justify-self-end gap-2">
                 <Input
                   id="tailscale-auth-key"
@@ -2667,95 +2670,94 @@ onBeforeUnmount(() => {
                   @click="clearTsAuthKeyOnSave = !clearTsAuthKeyOnSave"
                 >{{ clearTsAuthKeyOnSave ? "Keep key" : "Clear on save" }}</Button>
               </div>
-              <HelpText class="col-span-2">
+              <div id="setting-help-tailscale-auth-key" class="incus-setting-help col-span-2" v-show="settingHelp['tailscale-auth-key'] ?? visibleSettingHelp.has('tailscale-auth-key')"><HelpText class="col-span-2">
                 The stored key is write-only and is never returned to this page. A reusable or ephemeral key
                 from your Tailscale admin console. Best-effort: if a container's
                 image doesn't have Tailscale installed, joining is silently skipped rather than failing the
                 launch — it never blocks a container from starting.
-              </HelpText>
+              </HelpText></div>
             </div>
           </div>
         </section>
 
         <section class="mb-4 break-inside-avoid rounded-lg border border-border bg-card p-4">
-          <p class="mb-1 text-[10px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">Container Defaults</p>
-          <h3 class="flex items-center gap-2 mb-4 text-base font-semibold"><PluginIcon name="settings" class="text-muted-foreground" />Defaults</h3>
-          <div class="grid max-w-xl grid-cols-[1fr_auto] items-center gap-y-4">
-            <Label for="config-profile">Container profile</Label>
-            <Input id="config-profile" v-model="config.jailProfile" class="w-48 justify-self-end font-mono" />
-            <HelpText class="col-span-2">
+          <h3 class="flex items-center gap-2 mb-4 text-base font-semibold"><PluginIcon name="settings" class="text-muted-foreground" />Container defaults</h3>
+          <div class="incus-config-fields grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] items-center gap-3">
+            <div class="incus-setting-label"><Label for="config-profile">Container profile</Label><button type="button" class="incus-info" aria-label="About Container profile" :aria-expanded="settingHelp['config-profile'] ?? visibleSettingHelp.has('config-profile')" aria-controls="setting-help-config-profile" @click="settingHelp['config-profile'] = !(settingHelp['config-profile'] ?? visibleSettingHelp.has('config-profile'))"><PluginIcon name="info" /></button></div>
+            <Input id="config-profile" v-model="config.jailProfile" class="w-full justify-self-stretch font-mono" />
+            <div id="setting-help-config-profile" class="incus-setting-help col-span-2" v-show="settingHelp['config-profile'] ?? visibleSettingHelp.has('config-profile')"><HelpText class="col-span-2">
               The Incus profile new containers launch with — sets resource limits, network, and mounts, defined
               in the array-start init script's profile template.
-            </HelpText>
+            </HelpText></div>
 
-            <Label for="config-image">Default image</Label>
-            <Input id="config-image" v-model="config.jailImage" class="w-96 justify-self-end font-mono" />
-            <HelpText class="col-span-2">
+            <div class="incus-setting-label"><Label for="config-image">Default image</Label><button type="button" class="incus-info" aria-label="About Default image" :aria-expanded="settingHelp['config-image'] ?? visibleSettingHelp.has('config-image')" aria-controls="setting-help-config-image" @click="settingHelp['config-image'] = !(settingHelp['config-image'] ?? visibleSettingHelp.has('config-image'))"><PluginIcon name="info" /></button></div>
+            <Input id="config-image" v-model="config.jailImage" class="w-full justify-self-stretch font-mono" />
+            <div id="setting-help-config-image" class="incus-setting-help col-span-2" v-show="settingHelp['config-image'] ?? visibleSettingHelp.has('config-image')"><HelpText class="col-span-2">
               Used when launching a container without picking a specific image — either a remote reference like
               <span class="font-mono">images:debian/trixie/cloud</span>, or a locally-built image's alias.
               Marking an image as the golden master in the Builder tab sets this automatically.
-            </HelpText>
+            </HelpText></div>
 
-            <Label for="config-nesting">Allow nesting</Label>
+            <div class="incus-setting-label"><Label for="config-nesting">Allow nesting</Label><button type="button" class="incus-info" aria-label="About Allow nesting" :aria-expanded="settingHelp['config-nesting'] ?? visibleSettingHelp.has('config-nesting')" aria-controls="setting-help-config-nesting" @click="settingHelp['config-nesting'] = !(settingHelp['config-nesting'] ?? visibleSettingHelp.has('config-nesting'))"><PluginIcon name="info" /></button></div>
             <Switch id="config-nesting" v-model="config.jailNesting" />
-            <HelpText class="col-span-2">
+            <p class="incus-setting-note col-span-2">Nesting expands what a compromised container could reach.</p>
+            <div id="setting-help-config-nesting" class="incus-setting-help col-span-2" v-show="settingHelp['config-nesting'] ?? visibleSettingHelp.has('config-nesting')"><HelpText class="col-span-2">
               Lets a container run Docker or Incus inside itself — needed for agents that spin up their own
               sandboxes, but widens what a compromised container could reach.
-            </HelpText>
+            </HelpText></div>
 
-            <Label for="config-cpu">CPU limit</Label>
-            <Input id="config-cpu" v-model="config.jailCpu" class="w-24 justify-self-end font-mono" placeholder="empty = no cap" />
+            <div class="incus-setting-label"><Label for="config-cpu">CPU limit</Label><button type="button" class="incus-info" aria-label="About CPU limit" :aria-expanded="settingHelp['config-cpu'] ?? visibleSettingHelp.has('config-cpu')" aria-controls="setting-help-config-cpu" @click="settingHelp['config-cpu'] = !(settingHelp['config-cpu'] ?? visibleSettingHelp.has('config-cpu'))"><PluginIcon name="info" /></button></div>
+            <Input id="config-cpu" v-model="config.jailCpu" class="w-full justify-self-stretch font-mono" placeholder="empty = no cap" />
             <p v-if="configCpuError" class="col-span-2 -mt-2 text-xs text-destructive">{{ configCpuError }}</p>
 
-            <Label for="config-memory">Memory limit</Label>
-            <Input id="config-memory" v-model="config.jailMemory" class="w-24 justify-self-end font-mono" placeholder="empty = no cap" />
+            <div class="incus-setting-label"><Label for="config-memory">Memory limit</Label><button type="button" class="incus-info" aria-label="About Memory limit" :aria-expanded="settingHelp['config-cpu'] ?? visibleSettingHelp.has('config-cpu')" aria-controls="setting-help-config-cpu" @click="settingHelp['config-cpu'] = !(settingHelp['config-cpu'] ?? visibleSettingHelp.has('config-cpu'))"><PluginIcon name="info" /></button></div>
+            <Input id="config-memory" v-model="config.jailMemory" class="w-full justify-self-stretch font-mono" placeholder="empty = no cap" />
             <p v-if="configMemoryError" class="col-span-2 -mt-2 text-xs text-destructive">{{ configMemoryError }}</p>
-            <HelpText class="col-span-2">
+            <div id="setting-help-config-cpu" class="incus-setting-help col-span-2" v-show="settingHelp['config-cpu'] ?? visibleSettingHelp.has('config-cpu')"><HelpText class="col-span-2">
               Hard resource ceiling applied via the container profile at launch — CPU as a core count (e.g.
               <span class="font-mono">2</span>), memory with a unit (e.g. <span class="font-mono">4GiB</span>). Leave either empty for no cap.
-            </HelpText>
+            </HelpText></div>
 
-            <Label for="config-workspace">Workspace root</Label>
-            <Input id="config-workspace" v-model="config.jailWorkspaceRoot" class="w-96 justify-self-end font-mono" />
-            <HelpText class="col-span-2">
+            <div class="incus-setting-label"><Label for="config-workspace">Workspace root</Label><button type="button" class="incus-info" aria-label="About Workspace root" :aria-expanded="settingHelp['config-workspace'] ?? visibleSettingHelp.has('config-workspace')" aria-controls="setting-help-config-workspace" @click="settingHelp['config-workspace'] = !(settingHelp['config-workspace'] ?? visibleSettingHelp.has('config-workspace'))"><PluginIcon name="info" /></button></div>
+            <Input id="config-workspace" v-model="config.jailWorkspaceRoot" class="w-full justify-self-stretch font-mono" />
+            <p class="incus-setting-note col-span-2">Use a persistent device mount; tmpfs is refused.</p>
+            <div id="setting-help-config-workspace" class="incus-setting-help col-span-2" v-show="settingHelp['config-workspace'] ?? visibleSettingHelp.has('config-workspace')"><HelpText class="col-span-2">
               Host directory holding per-container workspaces, bind-mounted in with idmap shifting. Must be
               real persistent storage — the init script refuses to start if it's tmpfs, since that would
               silently lose "persistent" data on every reboot. Prefer a real device mount (e.g.
               <span class="font-mono">/mnt/cache/appdata/...</span>) over a <span class="font-mono">/mnt/user/...</span> path —
               Unraid's shfs FUSE union view generally doesn't support the idmapped-mount feature the shift needs.
-            </HelpText>
+            </HelpText></div>
 
-            <Label for="config-agent-uid">Agent UID</Label>
-            <Input id="config-agent-uid" v-model="config.jailAgentUid" class="w-24 justify-self-end font-mono" />
+            <div class="incus-setting-label"><Label for="config-agent-uid">Agent UID</Label><button type="button" class="incus-info" aria-label="About Agent UID" :aria-expanded="settingHelp['config-agent-uid'] ?? visibleSettingHelp.has('config-agent-uid')" aria-controls="setting-help-config-agent-uid" @click="settingHelp['config-agent-uid'] = !(settingHelp['config-agent-uid'] ?? visibleSettingHelp.has('config-agent-uid'))"><PluginIcon name="info" /></button></div>
+            <Input id="config-agent-uid" v-model="config.jailAgentUid" class="w-full justify-self-stretch font-mono" />
 
-            <Label for="config-agent-gid">Agent GID</Label>
-            <Input id="config-agent-gid" v-model="config.jailAgentGid" class="w-24 justify-self-end font-mono" />
-            <HelpText class="col-span-2">
+            <div class="incus-setting-label"><Label for="config-agent-gid">Agent GID</Label><button type="button" class="incus-info" aria-label="About Agent GID" :aria-expanded="settingHelp['config-agent-uid'] ?? visibleSettingHelp.has('config-agent-uid')" aria-controls="setting-help-config-agent-uid" @click="settingHelp['config-agent-uid'] = !(settingHelp['config-agent-uid'] ?? visibleSettingHelp.has('config-agent-uid'))"><PluginIcon name="info" /></button></div>
+            <Input id="config-agent-gid" v-model="config.jailAgentGid" class="w-full justify-self-stretch font-mono" />
+            <div id="setting-help-config-agent-uid" class="incus-setting-help col-span-2" v-show="settingHelp['config-agent-uid'] ?? visibleSettingHelp.has('config-agent-uid')"><HelpText class="col-span-2">
               The uid/gid inside each container mapped to your host user — match your own host user if you
               want files under the bind-mounted workspace to show correct ownership from outside the container.
-            </HelpText>
+            </HelpText></div>
           </div>
 
           <div class="mt-4 border-t border-border pt-4">
             <h4 class="mb-3 text-sm font-semibold">Bind mounts</h4>
-            <Label for="config-bind-mounts" class="mb-2 block">Host config bind-mounts</Label>
+            <div class="incus-setting-label"><Label for="config-bind-mounts">Host config bind-mounts</Label><button type="button" class="incus-info" aria-label="About Host config bind-mounts" :aria-expanded="settingHelp['config-bind-mounts'] ?? visibleSettingHelp.has('config-bind-mounts')" aria-controls="setting-help-config-bind-mounts" @click="settingHelp['config-bind-mounts'] = !(settingHelp['config-bind-mounts'] ?? visibleSettingHelp.has('config-bind-mounts'))"><PluginIcon name="info" /></button></div>
             <Input id="config-bind-mounts" v-model="config.jailBindMounts" class="w-full font-mono" placeholder="/boot/config/plugins/incus/bind-mounts/claude:/home/agent/.claude:ro" />
             <p class="mt-2 text-xs text-muted-foreground">
               Comma-separated host:container[:ro|rw] triples from approved roots. Mounts default to read-only;
               only sources beneath the workspace root may be writable.
             </p>
-            <HelpText>
+            <div id="setting-help-config-bind-mounts" class="incus-setting-help col-span-2" v-show="settingHelp['config-bind-mounts'] ?? visibleSettingHelp.has('config-bind-mounts')"><HelpText>
               Copy curated agent config under <span class="font-mono">/boot/config/plugins/incus/bind-mounts</span>
               rather than exposing host home or system paths. Sources must resolve beneath that directory or the
               configured workspace root; config-root mounts are always read-only.
-            </HelpText>
+            </HelpText></div>
           </div>
         </section>
         </div>
 
-        <div class="mb-8 flex justify-end">
-          <Button :disabled="saving || !!configCpuError || !!configMemoryError" @click="applySettings">{{ saving ? "Applying…" : "Apply" }}</Button>
-        </div>
+
       </section>
     </template>
 

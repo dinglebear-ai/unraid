@@ -160,7 +160,7 @@ export const SECTIONS: Section[] = [
   },
   {
     title: "Host helper",
-    col: "a",
+    col: "b",
     fields: [
       {
         key: "HOST_HELPER",

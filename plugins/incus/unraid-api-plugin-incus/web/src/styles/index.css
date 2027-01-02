@@ -22,3 +22,28 @@
 @media (prefers-reduced-motion: reduce) {
   .incus-workspace *, .incus-workspace *::before, .incus-workspace *::after { transition: none !important; }
 }
+
+/* Keep configuration rows compact without dropping any explanatory content. */
+.incus-workspace .incus-setting-label { display:flex; align-items:center; gap:4px; min-width:0; }
+.incus-workspace .incus-info { display:inline-flex; align-items:center; justify-content:center; width:26px; height:28px; flex:none; padding:0; color:var(--color-muted-foreground); border:1px solid transparent; border-radius:4px; cursor:pointer; background:none; }
+.incus-workspace .incus-info:hover, .incus-workspace .incus-info[aria-expanded="true"] { color:var(--color-foreground); background:var(--color-muted); border-color:var(--color-border); }
+.incus-workspace .incus-setting-help { padding:7px 9px; border:1px solid var(--color-border); background:var(--color-muted); border-radius:4px; overflow-wrap:anywhere; }
+.incus-workspace .incus-setting-help p { color:var(--color-foreground); }
+.incus-workspace .incus-config-fields > * { min-width:0; max-width:100%; }
+.incus-workspace .incus-config-fields > :is(input,select,div:has(>select)) { width:100% !important; min-width:0; }
+.incus-workspace .incus-config-toolbar { position:sticky; top:0; z-index:5; }
+@container (max-width:480px) {
+  .incus-workspace .incus-config-fields { grid-template-columns:minmax(0,1fr) !important; }
+  .incus-workspace .incus-config-fields > .col-span-2 { grid-column:1 !important; }
+  .incus-workspace .incus-config-fields > button[role="switch"] { justify-self:start; }
+}
+
+.incus-workspace .incus-setting-note { font-size:12px; color:var(--color-muted-foreground); line-height:1.35; margin:0 0 2px; overflow-wrap:anywhere; }
+.incus-workspace .incus-config-fields > div:has(>input) { min-width:0; max-width:100%; }
+.incus-workspace .incus-config-fields > div:has(>input) input { min-width:0 !important; width:100% !important; flex:1 1 0; }
+@media (max-width:600px) {
+  .incus-workspace .incus-config-fields { grid-template-columns:minmax(0,1fr) !important; gap:6px !important; }
+  .incus-workspace .incus-config-fields > .col-span-2 { grid-column:1 !important; }
+  .incus-workspace .incus-config-fields > button[role="switch"] { justify-self:start; }
+  .incus-workspace .incus-config-fields > .incus-setting-label { margin-top:7px; }
+}

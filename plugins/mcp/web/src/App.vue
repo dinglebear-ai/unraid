@@ -4,6 +4,8 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { Badge, Button, HelpText, Input, Label, Select, Switch } from "./components/ui";
 import { SECTIONS, type FieldDef, type Section } from "./fields";
 import LogView from "./LogView.vue";
+const helpOpen = reactive<Record<string, boolean>>({});
+const prominentHelp = new Set(["UNRAID_API_SKIP_TLS_VERIFY", "UNRAID_RMCP_DISABLE_HTTP_AUTH", "UNRAID_NOAUTH"]);
 import {
   buildEndpoint,
   buildMcpClientConfig,
@@ -502,9 +504,9 @@ onBeforeUnmount(() => {
                 :title="!service.running && runtimeStartError ? runtimeStartError : undefined"
                 @click="svc(service.running ? 'stop' : 'start')"
               >
-                {{ service.running ? "Stop" : "Start" }}
+                <PluginIcon :name="service.running ? 'stop' : 'play'" /> {{ service.running ? "Stop" : "Start" }}
               </Button>
-              <Button size="sm" variant="outline" :disabled="busy || !service.running" @click="svc('restart')">Restart</Button>
+              <Button size="sm" variant="outline" :disabled="busy || !service.running" @click="svc('restart')"><PluginIcon name="refresh" />Restart</Button>
               <div class="ms-auto flex items-center gap-1.5" :title="service.enabled ? 'Starts with the array' : 'Does not start with the array'">
                 <Switch
                   :model-value="service.enabled"
@@ -611,7 +613,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="flex flex-wrap items-center justify-end gap-3 rounded-lg border border-border bg-card px-3 py-2">
-        <p class="mr-auto text-sm font-semibold">Configuration</p>
+        <div class="mr-auto"><p class="text-sm font-semibold">Configuration</p><p class="text-xs text-muted-foreground">Apply saves changes and restarts the server.</p></div>
         <span role="status" v-if="savedFlash" class="text-sm text-unraid-green-500">Saved — restarted</span>
         <span role="status" v-else-if="dirty" class="text-sm text-muted-foreground">Unsaved changes</span>
         <Button size="sm" :disabled="saving || !dirty || hasErrors" @click="apply">
@@ -619,23 +621,22 @@ onBeforeUnmount(() => {
         </Button>
       </div>
 
-      <!-- Three independent columns so each stacks freely (no row-alignment
-           gaps); Google OAuth lives in the third column. -->
-      <div class="grid gap-3 @min-[700px]:grid-cols-2 @min-[1100px]:grid-cols-3 items-start">
-        <div v-for="col in (['a', 'b', 'c'] as const)" :key="col" class="flex flex-col gap-3 min-w-0">
+      <!-- Two settings columns keep related sections together and use the available width. -->
+      <div class="mcp-settings-grid grid gap-3 @min-[780px]:grid-cols-2 items-start">
+        <div v-for="col in (['a', 'b'] as const)" :key="col" class="flex flex-col gap-3 min-w-0">
           <component
             :is="section.collapsed ? 'details' : 'section'"
-            v-for="section in SECTIONS.filter((s) => s.col === col)"
+            v-for="section in SECTIONS.filter((s) => s.col === col || (col === 'b' && s.col === 'c'))"
             :key="section.title"
             class="rounded-lg border border-border bg-card p-3 flex flex-col gap-2 min-w-0"
           >
             <summary
               v-if="section.collapsed"
-              class="cursor-pointer select-none text-[11px] font-semibold tracking-[0.08em] uppercase text-muted-foreground marker:text-primary"
+              class="cursor-pointer select-none text-base font-semibold marker:text-primary"
             >
               <PluginIcon :name="({ 'Unraid API': 'network', 'MCP server': 'gateway', Authentication: 'shield', 'Tool exposure': 'layers', 'Host helper': 'console', 'Google OAuth': 'key' } as Record<string, string>)[section.title]" /> {{ section.title }}
             </summary>
-            <h3 v-else class="text-[11px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">
+            <h3 v-else class="flex items-center gap-2 text-base font-semibold">
               <PluginIcon :name="({ 'Unraid API': 'network', 'MCP server': 'gateway', Authentication: 'shield', 'Tool exposure': 'layers', 'Host helper': 'console', 'Google OAuth': 'key' } as Record<string, string>)[section.title]" /> {{ section.title }}
             </h3>
 
@@ -647,11 +648,16 @@ onBeforeUnmount(() => {
 
             <div
               v-if="sectionShowsFields(section)"
-              class="grid grid-cols-[9.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2"
+              class="mcp-fields grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] items-center gap-x-3 gap-y-2"
               :class="section.collapsed ? 'mt-2' : ''"
             >
               <template v-for="field in section.fields" :key="field.key">
-                <Label :for="field.key" class="text-sm self-center leading-tight">{{ field.label }}</Label>
+                <div class="mcp-field-label">
+                  <Label :for="field.key" class="text-sm self-center leading-tight">{{ field.label }}</Label>
+                  <button type="button" class="mcp-info" :aria-label="`About ${field.label}`" :aria-expanded="helpOpen[field.key] ?? prominentHelp.has(field.key)" :aria-controls="`help-${field.key}`" @click="helpOpen[field.key] = !(helpOpen[field.key] ?? prominentHelp.has(field.key))">
+                    <PluginIcon name="info" />
+                  </button>
+                </div>
 
                 <div v-if="field.kind === 'secret'" class="flex items-center gap-1.5 min-w-0">
                   <Input
@@ -700,8 +706,8 @@ onBeforeUnmount(() => {
                   :placeholder="field.placeholder ?? ''"
                 />
 
-                <div class="col-span-2">
-                  <p v-if="fieldError(field.key)" class="text-xs text-destructive mb-0.5">{{ fieldError(field.key) }}</p>
+                <div v-if="fieldError(field.key)" class="col-span-2 text-xs text-destructive">{{ fieldError(field.key) }}</div>
+                <div v-show="helpOpen[field.key] ?? prominentHelp.has(field.key)" :id="`help-${field.key}`" class="mcp-field-help col-span-2">
                   <HelpText>{{ field.help }}</HelpText>
                 </div>
               </template>

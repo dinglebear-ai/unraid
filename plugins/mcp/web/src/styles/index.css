@@ -28,3 +28,23 @@
 @media (prefers-reduced-motion: reduce) {
   .mcp-workspace *, .mcp-workspace *::before, .mcp-workspace *::after { transition: none !important; }
 }
+
+/* Settings use a compact labelled row; the help affordance stays discoverable
+ * and expands in place, so keyboard and touch users get the same content. */
+.mcp-workspace .mcp-field-label { display:flex; align-items:center; gap:4px; min-width:0; }
+.mcp-workspace .mcp-info { display:inline-flex; align-items:center; justify-content:center; width:26px; height:28px; flex:none; padding:0; color:var(--color-muted-foreground); border:1px solid transparent; border-radius:4px; cursor:pointer; background:none; }
+.mcp-workspace .mcp-info:hover, .mcp-workspace .mcp-info[aria-expanded="true"] { color:var(--color-foreground); background:var(--color-muted); border-color:var(--color-border); }
+.mcp-workspace .mcp-field-help { padding:7px 9px; margin-bottom:4px; border:1px solid var(--color-border); background:var(--color-muted); border-radius:4px; }
+.mcp-workspace .mcp-field-help p { color:var(--color-foreground); }
+.mcp-workspace .mcp-fields > * { min-width:0; }
+@container (max-width:480px) {
+  .mcp-workspace .mcp-fields { grid-template-columns:minmax(0,1fr) !important; }
+  .mcp-workspace .mcp-fields > .mcp-field-help, .mcp-workspace .mcp-fields > .col-span-2 { grid-column:1 !important; }
+  .mcp-workspace .mcp-field-label { margin-top:4px; }
+}
+
+@media (max-width:600px) {
+  .mcp-workspace .mcp-fields { grid-template-columns:minmax(0,1fr) !important; gap:6px !important; }
+  .mcp-workspace .mcp-fields > .col-span-2 { grid-column:1 !important; }
+  .mcp-workspace .mcp-field-label { margin-top:4px; }
+}

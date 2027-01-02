@@ -1,6 +1,8 @@
 <script setup lang="ts">
 defineProps<{ name: string }>();
 const paths: Record<string, string> = {
+  "info": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6m0-10h.01",
+  "stop": "M6 6h12v12H6z",
   "gateway": "M3 3h7v7H3zM14 14h7v7h-7zM10 6.5h7.5V14M6.5 10v7.5H14",
   "box": "m12 3 9 5-9 5-9-5 9-5zm-9 5v9l9 5 9-5V8m-9 5v9",
   "activity": "M3 12h4l3-7 4 14 3-7h4",

@@ -4,6 +4,7 @@ import {
   Target,
   Server,
   Gauge,
+  Info,
   BookOpenCheck,
   Check,
   ChevronRight,
@@ -648,6 +649,16 @@ export function ExtensionsRenderer({
   )
 }
 
+function SessionSettingLabel({ label, help }: { label: string; help: string }) {
+  return <span className="uc-setting-label">
+    {label}
+    <details className="uc-setting-help">
+      <summary aria-label={`About ${label}`}><Info size={15} strokeWidth={1.7} aria-hidden /></summary>
+      <span className="uc-setting-help-text">{help}</span>
+    </details>
+  </span>
+}
+
 export function SessionContextRenderer({
   state,
   onUpdateSettings,
@@ -710,7 +721,7 @@ export function SessionContextRenderer({
     <div className="uc-session-context">
       <DescriptionList className="uc-session-summary">
         <DescriptionItem
-          label="Model"
+          label={<SessionSettingLabel label="Model" help="Selects the model for the active thread." />}
           value={
             <Select
               value={String(currentModel)}
@@ -734,7 +745,7 @@ export function SessionContextRenderer({
           active
         />
         <DescriptionItem
-          label="Reasoning Effort"
+          label={<SessionSettingLabel label="Reasoning Effort" help="Controls reasoning effort for the selected model. Available levels vary by model." />}
           value={
             <Select
               value={String(effort)}
@@ -754,11 +765,11 @@ export function SessionContextRenderer({
           }
         />
         <DescriptionItem
-          label="Permissions"
+          label={<SessionSettingLabel label="Permissions" help="Displays the active approval and sandbox policies." />}
           value={`${compactValue(approval)} · ${compactValue(sandbox)} · ${profile}`}
         />
         <DescriptionItem
-          label="Workspace"
+          label={<SessionSettingLabel label="Workspace" help="Displays the current working directory for the session." />}
           value={settings.cwd ?? state.thread?.cwd ?? "/workspace"}
         />
       </DescriptionList>
@@ -814,7 +825,7 @@ export function SessionContextRenderer({
             value={configuredTools.length ? <InventoryBadges values={configuredTools} /> : "App-server defaults"}
           />
           <DescriptionItem
-            label="Profiles"
+            label={<SessionSettingLabel label="Profiles" help="Selects an available permission profile for this session." />}
             value={
               state.permissionProfiles.length ? (
                 <Select
@@ -846,7 +857,7 @@ export function SessionContextRenderer({
             }
           />
           <DescriptionItem
-            label="Personality"
+            label={<SessionSettingLabel label="Personality" help="Selects the conversational personality for the active thread." />}
             value={
               <Select
                 value={settings.personality ?? config.personality ?? "none"}

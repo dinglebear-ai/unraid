@@ -2459,6 +2459,113 @@
     box-shadow: 0 10px 24px var(--black-opacity-20, rgba(0, 0, 0, 0.2)) !important;
   }
 
+  /* Native chat uses the same focused service chrome as other plugin settings.
+   * Keep the welcome screen as an actionable list, not a branded splash. */
+  .uc-theme-unraid .uc-empty {
+    align-content: start;
+    justify-items: stretch;
+    min-height: 0;
+    padding: 32px 16px 20px;
+    gap: 18px;
+    text-align: start;
+  }
+  .uc-theme-unraid .uc-empty-hero {
+    width: 100%;
+    grid-template-columns: 34px minmax(0, 1fr);
+    align-items: start;
+    justify-items: start;
+    gap: 4px 10px;
+  }
+  .uc-theme-unraid .uc-empty-mark {
+    grid-row: 1 / span 2;
+    width: 34px;
+    height: 34px;
+    margin: 1px 0 0;
+    border-radius: 5px;
+    color: var(--aurora-accent-deep);
+    background: var(--aurora-selected-bg);
+    border: 1px solid var(--aurora-border-default);
+    box-shadow: none;
+  }
+  .uc-theme-unraid .uc-empty-hero .aurora-text-display-2 {
+    font-size: 20px;
+    line-height: 1.25;
+  }
+  .uc-theme-unraid .uc-empty-hero .aurora-text-body {
+    grid-column: 2;
+    line-height: 1.45;
+    font-size: 13px;
+  }
+  .uc-theme-unraid .uc-quick-starts {
+    width: 100%;
+    border-radius: 5px;
+  }
+  .uc-theme-unraid .uc-quick-start {
+    min-height: 58px !important;
+    column-gap: 10px !important;
+  }
+  .uc-theme-unraid .uc-quick-start-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .uc-theme-unraid .uc-header-actions {
+    gap: 2px;
+  }
+  .uc-theme-unraid .uc-inspector {
+    gap: 10px;
+  }
+  .uc-theme-unraid .uc-session-summary, .uc-theme-unraid .uc-runtime-list {
+    border-radius: 5px;
+  }
+  .uc-theme-unraid .uc-theme-setting {
+    border-radius: 5px;
+  }
+  .uc-setting-label {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .uc-setting-help {
+    position: relative;
+    display: inline-block;
+  }
+  .uc-setting-help > summary {
+    cursor: pointer;
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 26px;
+    color: var(--aurora-text-muted);
+    border-radius: 4px;
+  }
+  .uc-setting-help > summary::-webkit-details-marker { display:none; }
+  .uc-setting-help > summary:hover, .uc-setting-help[open] > summary {
+    background: var(--aurora-hover-bg);
+    color: var(--aurora-text-primary);
+  }
+  .uc-setting-help > summary:focus-visible {
+    outline: 2px solid var(--aurora-accent-primary);
+    outline-offset: 2px;
+  }
+  .uc-setting-help-text {
+    display: block;
+    position: static;
+    padding: 6px 8px;
+    border: 1px solid var(--aurora-border-default);
+    border-radius: 4px;
+    background: var(--aurora-control-surface);
+    font-weight: 400;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--aurora-text-primary);
+  }
+  .uc-theme-unraid .uc-prompt > div > div[aria-busy]:focus-within {
+    box-shadow: none !important;
+  }
+
   /* Native dark follows the host's black/gray themes. Keep palette
    * aliases local to the chathead so the underlying WebGUI is untouched. */
   .uc-root.uc-theme-unraid.dark,
