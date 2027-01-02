@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 from ..config.logging import logger
 from ..core.exceptions import ToolError
 from ..core.utils import validate_subaction
+from ..icons import TOOL_ICONS
 
 # Re-exports: domain modules' constants and helpers needed by tests
 # Re-export array queries for schema tests
@@ -752,7 +753,7 @@ def register_unraid_tool(
 
     dispatch = {**_ACTION_DISPATCH, "health": dispatch_health}
 
-    @mcp.tool(timeout=120)
+    @mcp.tool(timeout=120, icons=TOOL_ICONS)
     async def unraid(
         action: UNRAID_ACTIONS,
         subaction: str = "",

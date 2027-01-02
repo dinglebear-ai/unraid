@@ -47,7 +47,9 @@
       "List Docker containers on Unraid.",
       "Inspect Unraid notifications and system health."
     ],
-    "brandColor": "#F59E0B"
+    "brandColor": "#29B6F6",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
   },
   "author": {
     "name": "Jacob Magar",

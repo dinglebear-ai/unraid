@@ -1,3 +1,5 @@
+![Unraid](https://raw.githubusercontent.com/dinglebear-ai/unraid/main/assets/brand/banner.png)
+
 # Unraid
 
 <!-- mcp-name: tv.nashost/unraid-mcp -->

@@ -12,12 +12,18 @@
   },
   "icons": [
     {
-      "src": "https://avatars.githubusercontent.com/u/38927646?v=4",
+      "src": "https://raw.githubusercontent.com/dinglebear-ai/unraid/main/assets/brand/icon-512.png",
       "mimeType": "image/png",
       "sizes": [
-        "460x460"
-      ],
-      "theme": "dark"
+        "512x512"
+      ]
+    },
+    {
+      "src": "https://raw.githubusercontent.com/dinglebear-ai/unraid/main/assets/brand/icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
     }
   ],
   "packages": [

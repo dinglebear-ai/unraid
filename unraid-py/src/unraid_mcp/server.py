@@ -49,6 +49,7 @@ from .core.google_auth import (
     close_google_auth_clients,
 )
 from .core.response_limit import StructuredResponseLimitingMiddleware
+from .icons import SERVER_ICONS
 from .subscriptions.manager import subscription_manager
 from .subscriptions.resources import register_subscription_resources
 from .tools.unraid import register_unraid_tool
@@ -220,6 +221,7 @@ def create_app(*, auth_provider: Any | None = None) -> FastMCP:
         name="Unraid MCP Server",
         instructions="Provides tools to interact with an Unraid server's GraphQL API.",
         version=VERSION,
+        icons=SERVER_ICONS,
         lifespan=lifespan,
         auth=auth_provider,
         middleware=[

@@ -1,3 +1,5 @@
+![Unraid](https://raw.githubusercontent.com/dinglebear-ai/unraid/main/assets/brand/banner.png)
+
 # unraid-rmcp
 
 Rust MCP server and CLI for Unraid GraphQL operations across NAS, Docker, VM, and storage workflows.
