@@ -197,7 +197,7 @@ Server/transport commands:
 | `runraid --help` | Print usage |
 | `runraid --version` | Print version |
 
-## HTTP endpoints
+## HTTP addresses
 
 | Address | Method | Sign-in | Description |
 |----------|--------|------|-------------|

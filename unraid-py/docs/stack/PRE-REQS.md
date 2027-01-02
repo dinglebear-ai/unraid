@@ -1,77 +1,79 @@
-# Prerequisites -- unraid-mcp
+# What You Need: unraid-mcp
 
-## Runtime requirements
+## To run it
 
-### Local development
+### On your computer
 
-| Requirement | Version | Purpose |
+| What | Version | Why |
 |-------------|---------|---------|
-| Python | 3.12+ | Runtime |
-| uv | latest | Package management, virtual environments, script execution |
-| An Unraid server | 6.12+ | GraphQL API endpoint |
+| Python | 3.12+ | The server is written in it. uv can install it for you |
+| uv | latest | Installs and runs the server |
+| An Unraid server | 7.2+, or an older one with the Unraid Connect plugin | Its GraphQL API. Some actions need a newer version |
 
-### Docker deployment
+### With Docker
 
-| Requirement | Version | Purpose |
+| What | Version | Why |
 |-------------|---------|---------|
-| Docker | 20.10+ | Container runtime |
-| Docker Compose | v2+ | Container orchestration |
+| Docker | 20.10+ | Runs the container |
+| Docker Compose | v2+ | Reads `docker-compose.yaml` |
 
-### CI
+### In CI
 
-| Requirement | Provided by | Purpose |
+| What | Where it comes from | Why |
 |-------------|------------|---------|
-| Python 3.12 | `uv` setup action | Build and test |
-| uv 0.9.25+ | `astral-sh/setup-uv@v5` | Dependency management |
-| Docker Buildx | `docker/setup-buildx-action` | Multi-arch builds |
+| Python 3.12 and 3.13 | uv | Build and test |
+| uv | `astral-sh/setup-uv` | Dependencies |
+| Node | `actions/setup-node` | The mock Unraid API |
 
-## Unraid server requirements
+## On your Unraid server
 
-- **API enabled**: Settings > Management Access > Allow API access
-- **API key generated**: Settings > Management Access > API Keys
-- **Network accessible**: The MCP server must be able to reach the Unraid server's GraphQL endpoint
-- **WebSocket support**: For live subscriptions, the endpoint must support WebSocket upgrades
+- **The API is on**: Settings > Management Access
+- **You have an API key**: Settings > Management Access > API Keys
+- **The server can reach it**: the computer that runs this server must be able to open Unraid's GraphQL address
+- **WebSockets work**: live readings need them, so a proxy in between must let them through
 
-## Python dependencies
+## Python packages
 
-### Runtime
+`pyproject.toml` has the allowed versions, and `uv.lock` the exact ones. uv installs them all.
 
-| Package | Version | Purpose |
-|---------|---------|---------|
-| `python-dotenv` | >=1.1.1 | Environment file loading |
-| `fastmcp` | >=3.0.0 | MCP server framework |
-| `httpx` | >=0.28.1 | Async HTTP client for GraphQL |
-| `fastapi` | >=0.115.0 | ASGI web framework (via FastMCP) |
-| `uvicorn[standard]` | >=0.35.0 | ASGI server with HTTP/2 and WebSocket |
-| `websockets` | >=15.0.1 | WebSocket connections for subscriptions |
-| `rich` | >=14.1.0 | Terminal output enhancement |
+### To run the server
 
-### Development
+| Package | What it does |
+|---------|---------|
+| `fastmcp` | The framework the MCP server is built on |
+| `mcp` | The official MCP library |
+| `httpx` | Sends requests to Unraid's API |
+| `websockets` | Keeps live connections to Unraid |
+| `uvicorn[standard]`, `starlette` | Serve MCP over HTTP |
+| `anyio` | Runs things at the same time |
+| `pydantic-core`, `pydantic-settings` | Check settings and input |
+| `python-dotenv` | Reads and writes `.env` files |
+| `graphql-core` | Checks the queries you give to `subscriptions/test_query` |
+| `rich` | Colors in the log |
+| `cryptography`, `py-key-value-aio` | Google sign-in: protect and save its tokens |
 
-| Package | Version | Purpose |
-|---------|---------|---------|
-| `pytest` | >=8.4.2 | Test runner |
-| `pytest-asyncio` | >=1.2.0 | Async test support |
-| `pytest-cov` | >=7.0.0 | Coverage reporting |
-| `respx` | >=0.22.0 | httpx mock library |
-| `ty` | >=0.0.15 | Type checker |
-| `ruff` | >=0.12.8 | Linter and formatter |
-| `build` | >=1.2.2 | Package builder |
-| `twine` | >=6.0.1 | PyPI upload tool |
-| `graphql-core` | >=3.2.0 | GraphQL schema validation in tests |
-| `hypothesis` | >=6.151.9 | Property-based testing |
+### To develop it
 
-## Optional tools
+| Package | What it does |
+|---------|---------|
+| `pytest`, `pytest-asyncio`, `pytest-cov` | Run the tests and measure coverage |
+| `respx` | Stands in for HTTP answers in tests |
+| `hypothesis` | Tries odd and random input |
+| `ty` | Checks types. It has one exact version, because a new one can find new errors in the same code |
+| `ruff` | Finds mistakes and formats the code |
+| `build`, `twine` | Build the package and check it |
 
-| Tool | Purpose |
+## Nice to have
+
+| Tool | What for |
 |------|---------|
-| `just` | Task runner (Justfile recipes) |
-| `openssl` | Bearer token generation |
-| `jq` | JSON processing for health checks |
-| `wget` | Docker health check command |
+| `just` | The short commands in the `Justfile` |
+| `openssl` | Make a bearer token |
+| `jq` | Needed by `tests/test_live.sh` and the marketplace check |
+| `lefthook` | Checks when you commit |
 
 ## See Also
 
-- [TECH.md](TECH.md) -- Technology rationale
-- [../mcp/DEPLOY.md](../mcp/DEPLOY.md) -- Deployment methods
-- [../SETUP.md](../SETUP.md) -- Setup guide
+- [TECH.md](TECH.md): why these were chosen
+- [../mcp/DEPLOY.md](../mcp/DEPLOY.md): ways to run it
+- [../SETUP.md](../SETUP.md): setting it up

@@ -11,7 +11,7 @@ Each command below says which folder to run it in. "The root" is your clone of
 [AGENTS.md](../AGENTS.md) for a map of the repository and the contracts of each
 part.
 
-## Bootstrap
+## Set up your computer
 
 Set up your tools first. [.mise.toml](../.mise.toml) in the root picks their
 versions, and `mise install` installs them. The commands below assume that those

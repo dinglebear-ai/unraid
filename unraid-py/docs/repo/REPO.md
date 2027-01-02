@@ -1,50 +1,50 @@
-# Python component structure
+# Where things are in the Python server
 
-This tree is rooted at `unraid-py/` within the tooling monorepo, not at the
-repository root. See the [root component map](../../../AGENTS.md).
+These files are in `unraid-py/`, which is one part of this repo. For the others, see
+the [map of the whole repo](../../../AGENTS.md).
 
 ```text
 unraid-py/
-  AGENTS.md                 Canonical component contributor instructions
-  CLAUDE.md -> AGENTS.md     Claude compatibility alias
-  GEMINI.md -> AGENTS.md     Gemini compatibility alias
-  README.md                 Installation and usage
-  pyproject.toml, uv.lock    Package/dependency/build policy
-  Justfile                  Component-local development commands
-  Dockerfile                Multi-stage image build
-  docker-compose.yaml       Container configuration
-  entrypoint.sh             Container startup
-  server.json               Release-managed registry metadata
-  gemini-extension.json     Gemini extension manifest
-  .env.example              Configuration template, never real credentials
+  AGENTS.md                 The instructions for working on this part
+  CLAUDE.md -> AGENTS.md     A link, for Claude
+  GEMINI.md -> AGENTS.md     A link, for Gemini
+  README.md                 How to install and use it
+  pyproject.toml, uv.lock    The package and its dependencies
+  Justfile                  Short commands for development
+  Dockerfile                Builds the image
+  docker-compose.yaml       Runs the container
+  entrypoint.sh             Starts the server in the container
+  server.json               The MCP Registry entry
+  gemini-extension.json     The Gemini extension
+  .env.example              Example settings, never real keys
   src/unraid_mcp/
-    main.py                 Entry point and shutdown
-    server.py               FastMCP assembly and middleware
-    version.py              Installed package version
-    config/                 Configuration and logging
-    core/                   GraphQL transport, auth, guards, setup, output bounds
-    tools/                  Consolidated action router and domain handlers
-    subscriptions/          Live queries, lifecycle, resources, diagnostics
-  scripts/                  Repository maintenance and schema tooling
-  tests/                    Unit, safety, schema, HTTP, integration, property tests
-  docs/                     Maintained guides and captured schema/session evidence
+    main.py                 Where it starts and stops
+    server.py               Sets up FastMCP and its layers
+    version.py              The installed version
+    config/                 Settings and logging
+    core/                   Talks to Unraid, sign-in, guards, setup, limits
+    tools/                  The `unraid` tool and a file for each area
+    subscriptions/          Live readings
+  scripts/                  Scripts for working on the repo
+  tests/                    All tests
+  docs/                     These guides, and copies of Unraid's schema
 ```
 
-The client-agent plugin lives at **`agents/unraid-py/` at the monorepo root**,
-not `unraid-py/plugins/` or a Python-local `.claude-plugin/` directory. It owns
-its Claude/Codex manifests, `.mcp.json`, manual setup script, and skill. It has
-no Claude hook registration. The two marketplace catalogs are also at the
-monorepo root.
+The plugin is in **`agents/unraid-py/` at the top of the repo**,
+not in `unraid-py/plugins/` or `unraid-py/.claude-plugin/`. It has the files for
+Claude Code and Codex, `.mcp.json`, a setup script you can run by hand, and the skill. It has
+no Claude Code hooks. The 2 marketplace lists are also at the
+top of the repo.
 
-`src/unraid_mcp/tools/unraid.py` exposes the consolidated tool; domain modules
-implement its operations. Consult the router and docs/code contract tests
-instead of copying a module/file count into this map. Shared request pacing,
-error handling, confirmation, and response bounds belong in core modules,
-not per-client integrations.
+`src/unraid_mcp/tools/unraid.py` has the one tool, and the files beside it do the work for each
+area. Look there, and at the tests that compare the docs with the code,
+instead of writing counts on this page. Limits on requests, error
+handling, questions before risky actions, and limits on answers belong in `core/`,
+not in the plugin of one app.
 
-Root `.github/workflows/` owns CI; root `lefthook.yml` owns git hooks. Run Python
-commands from `unraid-py/` unless an explicit monorepo-root path is supplied.
-The release manager owns versions and corresponding metadata fields.
+CI is in `.github/workflows/`, and the Git hooks in `lefthook.yml`, both at the top of the repo. Run Python
+commands in `unraid-py/` unless a path says otherwise.
+release-please changes the versions.
 
 See [RECIPES.md](RECIPES.md), [SCRIPTS.md](SCRIPTS.md), and
-[component AGENTS](../../AGENTS.md) for working details.
+[the instructions for this part](../../AGENTS.md) for more.

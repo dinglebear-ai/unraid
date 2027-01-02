@@ -11,7 +11,7 @@ tools), three Unraid plugins, and two plugins for AI apps. They share rules for
 the repository and its releases. They do **not** share one running program. See
 [AGENTS.md](../AGENTS.md) for where each part lives and what its package is called.
 
-## Execution paths
+## What runs when
 
 This is how a request travels through the Python server:
 
