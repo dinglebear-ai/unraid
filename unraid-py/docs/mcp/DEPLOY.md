@@ -1,166 +1,166 @@
 ---
-title: Deployment guide
+title: Run it in Docker
 created: 2026-07-25
-updated: 2026-07-30
+updated: 2027-01-02
 ---
 
-# Deployment Guide
+# Run it in Docker
 
-Deployment patterns for unraid-mcp. Choose the method that fits your environment.
+Run one server that stays on, so several apps or computers can use it. To start it without Docker, see
+[Setup](../SETUP.md).
 
-## Local Development
+**Run only one copy.** Each copy counts its own requests and keeps its own live readings and sign-ins. Two copies could
+together go over Unraid's limit of requests and give different answers.
+
+## Your settings
+
+Both ways below need these in `~/.unraid-mcp/.env`, on the computer that runs Docker:
 
 ```bash
-# Install dependencies
-uv sync --dev
+UNRAID_API_URL=https://tower.local/graphql
+UNRAID_API_KEY=your-api-key
 
-# Start server (streamable-http on port 6970)
-uv run unraid-mcp-server
-
-# Or via Justfile
-just dev
+# Make your own with: openssl rand -hex 32
+UNRAID_MCP_BEARER_TOKEN=your-token
 ```
 
-The server reads credentials from `~/.unraid-mcp/.env`. Create this file from `.env.example`, or (as a Claude Code plugin) set the credential fields in the plugin config form so the setup hook writes them for you.
+Leave `UNRAID_MCP_HOST` out of this file. Inside a container it must be `0.0.0.0`, and the image sets that.
 
-## Docker Compose (recommended for production)
+The container doesn't start without all three. It can do without the token only if you use
+[Google sign-in](../AUTHENTICATION.md#google-oauth-optional), or turn the check off for
+[your own proxy](#behind-a-reverse-proxy).
 
-> **Run exactly one replica.** The upstream token bucket, subscription manager/cache,
-> and local OAuth state are process-local. Horizontal scaling multiplies Unraid API and
-> WebSocket load and can return inconsistent observations. A shared distributed limiter,
-> subscription leader/fan-out, cache, and OAuth store are required before scaling out.
-
-### Quick start
+## Docker Compose
 
 ```bash
-just up
+git clone https://github.com/dinglebear-ai/unraid.git
+cd unraid/unraid-py
+
+# A Docker network for it. Skip this if you have one to use
+docker network create unraid-mcp
+
+# The folders it writes to. Make them yourself, or Docker makes them as root
+mkdir -p logs backups
+
+DOCKER_NETWORK=unraid-mcp docker compose up -d
 ```
 
-### Manual
+This builds the image from the code and starts it. Check it with:
 
 ```bash
-docker compose up -d
+docker compose ps
+curl http://localhost:6970/health
 ```
 
-### Configuration
+The network has to exist before you start, and it is called `jakenet` if you don't set `DOCKER_NETWORK`. To avoid
+typing the name each time, save `DOCKER_NETWORK=unraid-mcp` in a file called `.env` in `unraid-py/`. Docker Compose
+reads that file for this name, `PUID`, `PGID` and the port it opens.
 
-The `docker-compose.yaml` provides:
+| What | How it is set up |
+|---|---|
+| Who can reach it | Only this computer, at `127.0.0.1:6970`, and containers on the same Docker network |
+| User | `1000:1000`, not root. Keep it, because the saved settings belong to that user |
+| Limits | 1024 MB of memory and 1 CPU |
+| Health check | Every 30 seconds it asks `/ready`, which also checks that Unraid answers |
+| Docker's own logs | Three files of up to 10 MB |
+| `./logs` | The server's log file |
+| `./backups` | An extra folder at `/app/backups` |
+| `unraid-mcp-credentials` | The server's own `~/.unraid-mcp`, such as saved Google sign-ins |
 
-- **Multi-stage build**: Builder (uv + dependencies) and runtime (Python 3.12 slim)
-- **Non-root user**: Runs as `mcp:1000`
-- **Resource limits**: 1024 MB memory, 1.0 CPU
-- **Named volume**: `unraid-mcp-credentials` for `~/.unraid-mcp/`
-- **Readiness check**: HTTP `GET /ready` every 30s (auto-skips for stdio transport)
-- **Bounded console logs**: Docker `json-file`, three files of at most 10 MiB each
-- **External network**: Optional `DOCKER_NETWORK` for service mesh integration
+If you change the port, set `UNRAID_MCP_PORT` in both `~/.unraid-mcp/.env` and `unraid-py/.env`.
 
-### Environment
+To let other computers connect, put a reverse proxy with HTTPS in front of it, or change `127.0.0.1` in
+`docker-compose.yaml`. **Never do that with sign-in turned off.**
 
-The container reads from `~/.unraid-mcp/.env` via `env_file`. Required variables:
+### Everyday commands
 
-```bash
-UNRAID_API_URL=https://your-unraid-server
-UNRAID_API_KEY=your_api_key
-# Required for HTTP Bearer auth. Leave unset only when using Google OAuth or
-# UNRAID_MCP_DISABLE_HTTP_AUTH=true behind a trusted proxy.
-UNRAID_MCP_BEARER_TOKEN=your_bearer_token
-```
+| To | Run |
+|---|---|
+| Start it | `just up` |
+| Stop it | `just down` |
+| Follow its logs | `just logs` |
+| Update it | `git pull`, then `docker compose up -d --build` |
 
-### Volumes
-
-| Volume | Container path | Purpose |
-|--------|---------------|---------|
-| `./logs` | `/app/logs` | Application logs |
-| `./backups` | `/app/backups` | Flash backup storage |
-| `unraid-mcp-credentials` | `/home/mcp/.unraid-mcp` | Credential persistence |
-
-## Docker standalone
+## Without Compose
 
 ```bash
-# Build
-docker build -t unraid-mcp .
-
-# Run
 docker run -d \
   --name unraid-mcp \
-  -p 6970:6970 \
-  -e UNRAID_API_URL=https://your-unraid-server \
-  -e UNRAID_API_KEY=your_api_key \
-  -e UNRAID_MCP_BEARER_TOKEN=your_bearer_token \
+  --restart unless-stopped \
+  -p 127.0.0.1:6970:6970 \
+  --env-file ~/.unraid-mcp/.env \
   -v unraid-mcp-credentials:/home/mcp/.unraid-mcp \
-  unraid-mcp
+  ghcr.io/dinglebear-ai/unraid-mcp:latest
 ```
 
-## PyPI package
+The image is for `linux/amd64` computers. Besides `latest`, you can use a full version such as `1.2.3`, a shorter one
+such as `1.2` or `1`, or `sha-<commit>`. To update, pull the image again, remove the container and run the command again.
+
+To build it yourself, run `docker build -t unraid-mcp .` in `unraid-py/` and use `unraid-mcp` as the image name.
+
+Write values in an `--env-file` without quotes, because Docker keeps them as part of the value.
+
+## If you need your own certificate
+
+`UNRAID_VERIFY_SSL` is a path inside the container, so share the file with it. Add this to the `docker run` command, or
+the same under `volumes` in Compose:
 
 ```bash
-# Install globally
-pip install unraid-mcp
-
-# Run
-unraid-mcp-server
-
-# Or via uvx (no install needed)
-uvx unraid-mcp
+-v /path/to/unraid.pem:/certs/unraid.pem:ro
 ```
 
-## GitHub Container Registry
+Then set `UNRAID_VERIFY_SSL=/certs/unraid.pem`. Use only lowercase letters.
 
-```bash
-docker pull ghcr.io/dinglebear-ai/unraid-mcp:latest
-```
+## Is it healthy?
 
-Release tags: `latest`, `1.2.3`, `1.2`, `1`, and `sha-<commit>`. Images are
-built only for published releases on GitHub-hosted `linux/amd64` runners.
+- `/health` says whether the server itself runs. Anyone can ask.
+- `/ready` also checks the settings and whether Unraid answers. It keeps its answer for 30 seconds. Only the server's own
+  computer can ask without a token. With Docker that means from inside the container, which is what the health check
+  does.
 
-`/health` is process liveness. `/ready` validates configuration and a bounded upstream
-probe and is the routing/container-health signal. The unauthenticated readiness endpoint is
-limited to loopback callers and caches its upstream result for 30 seconds; non-loopback
-requests continue through the configured bearer/OAuth authentication stack. It is valid for
-liveness to remain green while readiness reports a safe, non-secret degraded reason.
+So `/health` can be fine while the container shows as unhealthy. Then the server runs, but can't reach Unraid. Look at the
+logs, and check your address and key.
 
-The Compose log bound protects the Docker host; the application's 10 MiB file cap is a
-secondary guard. Export structured logs when longer searchable retention is required.
-
-## Entrypoint validation
-
-The `entrypoint.sh` validates required environment variables before starting the server:
-
-- `UNRAID_API_URL` -- always required
-- `UNRAID_API_KEY` -- always required
-- `UNRAID_MCP_BEARER_TOKEN` -- required for HTTP transport with auth enabled unless Google OAuth is configured
-
-If any are missing, the container exits with a descriptive error listing the missing variables.
+If the container stops right away with `required environment variables not set`, the lines below that name what is missing.
 
 ## Behind a reverse proxy
 
-For SWAG, nginx, or Traefik:
+A reverse proxy such as SWAG, nginx, Caddy or Traefik gives the server an HTTPS address. Give the server a host name of
+its own, and send everything on it to `http://unraid-mcp:6970`, from the same Docker network. Signing in with Google uses
+more addresses than `/mcp`, such as `/auth/callback` and `/.well-known/`. For nginx:
 
-1. Set `UNRAID_MCP_DISABLE_HTTP_AUTH=true` (the proxy handles auth)
-2. Proxy to `http://unraid-mcp:6970/mcp`
-3. Ensure WebSocket upgrade headers are forwarded for subscription support
+```nginx
+location / {
+    proxy_pass http://unraid-mcp:6970;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    proxy_read_timeout 300s;
+}
+```
 
-See `docs/unraid.subdomain.conf` for a SWAG nginx example.
+Your apps then connect to `https://<your host name>/mcp`. Keep the token on, unless the proxy asks people to sign in itself.
 
-### `DISABLE_HTTP_AUTH=true` trust boundary
+### If the proxy checks people instead
 
-Disabling bearer auth removes the server's only inbound authentication. It is **only** safe
-when a fronting gateway terminates auth in front of it. Enforce the boundary at deploy time:
+```bash
+UNRAID_MCP_DISABLE_HTTP_AUTH=true
+UNRAID_MCP_TRUST_PROXY=true
+```
 
-- **A fronting gateway is required.** Never expose the server with auth disabled directly to
-  an untrusted network.
-- **Do not publish the container port to the host's public interface.** In
-  `docker-compose.yaml`, either omit the `ports:` mapping entirely (reach the server only
-  over the internal `DOCKER_NETWORK` the gateway shares) or scope it to loopback, e.g.
-  `ports: ["127.0.0.1:6970:6970"]`. A published `0.0.0.0` port + disabled auth is an open
-  endpoint.
-- **`UNRAID_MCP_TRUST_PROXY=true` is required to bind a public (non-loopback) interface**
-  while auth is disabled — it is the explicit acknowledgement that a trusted proxy sits in
-  front. Without it, the server refuses to bind publicly with auth off.
+The container needs both, or it refuses to start.
 
-## See Also
+**This removes the only check the server does itself.** Anyone who gets past the proxy, or around it, can run everything
+your API key allows. So:
 
-- [TRANSPORT.md](TRANSPORT.md) -- Transport-specific configuration
-- [AUTH.md](AUTH.md) -- Bearer token setup
-- [CONNECT.md](CONNECT.md) -- Client connection guides
-- [../CONFIG.md](../CONFIG.md) -- Full environment variable reference
+- Never do this without a proxy that checks everyone.
+- Don't open the port to your network. Remove `ports:` from `docker-compose.yaml` and let the proxy reach the server over
+  the Docker network, or keep `127.0.0.1:` in front of the port.
+
+## More
+
+- [Connect your app](CONNECT.md)
+- [Who can use it](../AUTHENTICATION.md)
+- [All settings](ENV.md)

@@ -1,54 +1,62 @@
-# Plugin Settings -- unraid-mcp
+# Plugin settings
 
-## userConfig (Claude Code)
+What each app's plugin or extension asks for, and how it reaches the server.
 
-The `.claude-plugin/plugin.json` defines two user-configurable settings:
+## Claude Code
 
-| Key | Type | Sensitive | Default | Description |
-|-----|------|-----------|---------|-------------|
-| `unraid_api_url` | string | yes | -- | Unraid GraphQL API URL |
-| `unraid_api_key` | string | yes | -- | Unraid API key |
+`agents/unraid-py/.claude-plugin/plugin.json` defines the form that people fill in:
 
-### How settings are used
+| Key | Shown as | Secret | What happens with it |
+|-----|------|-----------|-------------|
+| `unraid_api_url` | Unraid GraphQL API URL | Yes | Passed to the server as `UNRAID_API_URL` |
+| `unraid_api_key` | Unraid API Key | Yes | Passed to the server as `UNRAID_API_KEY` |
+| `unraid_verify_ssl` | Verify TLS certificate | No | Nothing. See below |
+| `unraid_allow_insecure_tls` | Allow insecure TLS | No | Nothing. See below |
 
-Both values are sensitive and are exposed to plugin-spawned processes as
-`$CLAUDE_PLUGIN_OPTION_*` environment variables:
-
-- `$CLAUDE_PLUGIN_OPTION_UNRAID_API_URL`
-- `$CLAUDE_PLUGIN_OPTION_UNRAID_API_KEY`
-
-`.mcp.json` wires these into the stdio MCP server's environment so the server
-picks them up directly:
+`agents/unraid-py/.mcp.json` passes the first two:
 
 ```json
 "env": {
-  "UNRAID_API_URL": "${CLAUDE_PLUGIN_OPTION_UNRAID_API_URL}",
-  "UNRAID_API_KEY": "${CLAUDE_PLUGIN_OPTION_UNRAID_API_KEY}"
+  "UNRAID_MCP_TRANSPORT": "stdio",
+  "UNRAID_API_URL": "${user_config.unraid_api_url}",
+  "UNRAID_API_KEY": "${user_config.unraid_api_key}"
 }
 ```
 
-> The `${user_config.*}` placeholder form is **not** used here: referencing it
-> directly in a `.mcp.json` `env` block causes the MCP server to silently fail
-> to spawn (claude-code issue #51573). The `$CLAUDE_PLUGIN_OPTION_*` env-var
-> form is the reliable path.
+Use `${user_config.*}` here. Claude Code fills those in, while `${CLAUDE_PLUGIN_OPTION_*}` only exists for the programs a
+plugin starts, not inside `.mcp.json`. `tests/test_plugin_setup.py` checks this.
 
-## Settings (Gemini CLI)
+### The two certificate fields
 
-The `gemini-extension.json` defines two settings:
+They don't reach the server. A hook used to save them to `~/.unraid-mcp/.env`, and the plugin no longer has hooks. They
+can't go in `.mcp.json` either: an empty field would then hide the value from people's own settings file.
 
-| Name | envVar | Sensitive |
+Until that changes, people put `UNRAID_VERIFY_SSL` and `UNRAID_ALLOW_INSECURE_TLS` in `~/.unraid-mcp/.env` themselves. See
+[A certificate error](../SETUP.md#a-certificate-error).
+
+`uvx unraid-mcp setup plugin-hook` is what the hook ran. It saves the fields from `CLAUDE_PLUGIN_OPTION_*` variables, so it does
+nothing in a normal terminal.
+
+## Codex
+
+`agents/unraid-py/.codex-plugin/plugin.json` has no form. It names the variables Codex passes along from the terminal it was
+started in: `UNRAID_API_URL`, `UNRAID_API_KEY`, `UNRAID_VERIFY_SSL` and `UNRAID_ALLOW_INSECURE_TLS`. The server also reads
+`~/.unraid-mcp/.env`.
+
+## Gemini CLI
+
+`unraid-py/gemini-extension.json` asks for two settings:
+
+| Name | Variable | Secret |
 |------|--------|-----------|
-| Unraid API URL | `UNRAID_API_URL` | no |
-| Unraid API Key | `UNRAID_API_KEY` | yes |
+| Unraid API URL | `UNRAID_API_URL` | No |
+| Unraid API Key | `UNRAID_API_KEY` | Yes |
 
-Gemini sets these as environment variables before launching the MCP server.
+Gemini can't install this extension from the repo's GitHub address, because it looks for the file in the repo's top folder. The
+file also doesn't set `UNRAID_MCP_TRANSPORT=stdio`, which the server needs when Gemini starts it. Use
+[`gemini mcp add`](../mcp/CONNECT.md#gemini-cli) instead.
 
-## Codex CLI
+## More
 
-The `.codex-plugin/plugin.json` does not define explicit settings. Codex reads credentials from `~/.unraid-mcp/.env` via the standard loading chain.
-
-## See Also
-
-- [PLUGINS.md](PLUGINS.md) -- Full plugin manifest reference
-- [SKILLS.md](SKILLS.md) -- How skills reference userConfig
-- [../mcp/ENV.md](../mcp/ENV.md) -- Server-side environment variables
+- [The plugin's files](PLUGINS.md)
+- [All settings](../mcp/ENV.md)

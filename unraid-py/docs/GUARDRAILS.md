@@ -1,50 +1,38 @@
-# Security Guardrails -- unraid-mcp
+# How it stays safe
 
-Safety and security patterns enforced across the unraid-mcp server.
+What the server does to protect your keys and your Unraid server, and what is up to you.
 
-## Credential management
+## Your part
 
-### Storage
+- Give the server an API key with only the permissions you need.
+- Keep `~/.unraid-mcp/.env` private (`chmod 600`).
+- Don't open the server to a network without a token, Google sign-in or a proxy that checks people.
+- Keep certificate checks on. See [A certificate error](SETUP.md#a-certificate-error).
+- Leave the log level at `INFO`. `DEBUG` can write private data to the log.
 
-- Credentials live in `~/.unraid-mcp/.env` (mode 600, directory mode 700)
-- The plugin setup hook writes credentials atomically (tmp file + `os.replace`)
-- Credentials are never written to `os.environ` after startup -- all internal consumers read from module globals via `from ..config import settings`
-- Bearer tokens are removed from `os.environ` immediately after being applied to prevent subprocess inheritance
+## Your keys
 
-### Loading priority
+- They live in `~/.unraid-mcp/.env`. When the server makes that file, only you can read it.
+- The server takes the token it makes out of its environment, so programs it starts can't read it there.
+- It skips a settings file that is a symbolic link.
+- If you turn certificate checks off, it makes you confirm with a second setting.
 
-The server loads from the first `.env` file found:
-1. `~/.unraid-mcp/.env`
-2. `~/.unraid-mcp/.env.local`
-3. `/app/.env.local`
-4. `<project-root>/.env.local`
-5. `<project-root>/.env`
-6. `src/unraid_mcp/.env`
+### What it hides in the log
 
-### Sensitive value redaction
+Before the server logs something, it hides values whose name is `key` or `pin`, or contains `password`, `secret`,
+`clientsecret`, `token`, `apikey`, `authorization`, `credential`, `passphrase`, `jwt`, `cookie`, `session`,
+`activationcode` or `privatekey`.
 
-The `redact_sensitive()` function in `core/client.py` recursively replaces values for keys matching:
-- Exact: `key`, `pin`
-- Substring: `password`, `secret`, `clientsecret`, `token`, `apikey`, `authorization`, `credential`, `passphrase`, `jwt`, `cookie`, `session`, `activationcode`, `privatekey`
+It also hides values that look like a secret under any name: sign-in tokens that start with `eyJ`, keys that start with
+`sk-`, and long random strings of 20 characters or more.
 
-Beyond key-name matching, the function also redacts by **value shape** (`_is_sensitive_value`): any string value that looks like a JWT (`eyJ...` three-segment token), an `sk-`-prefixed API key, or a high-entropy opaque token (>=20 chars, token-charset only, mixing letters and digits) is masked even under an innocuous key name.
+This catches most secrets, not all.
 
-All debug logging passes through this function.
+## Risky actions
 
-## Destructive action gating
+26 subactions across 11 topics don't run without a yes:
 
-### Two-tier confirmation
-
-All destructive operations are gated by the `gate_destructive_action()` function in `core/guards.py`:
-
-1. **Interactive clients (elicitation)**: The server sends an elicitation request with a checkbox confirmation. The user must explicitly check "confirmed" and submit.
-2. **Non-interactive clients (confirm=True)**: Agents and API callers must pass `confirm=True` to bypass elicitation.
-
-### Destructive actions registry
-
-**26 destructive subactions across 11 domains.**
-
-| Domain | Destructive subactions |
+| Topic | Subactions |
 | --- | --- |
 | `array` | `stop_array`, `remove_disk`, `clear_disk_stats` |
 | `vm` | `force_stop`, `reset` |
@@ -58,106 +46,63 @@ All destructive operations are gated by the `gate_destructive_action()` function
 | `connect` | `sign_in`, `sign_out`, `update_api_settings`, `setup_remote_access`, `enable_dynamic_remote_access` |
 | `onboarding` | `reset`, `create_internal_boot_pool` |
 
-Each domain module defines its own `_*_DESTRUCTIVE` set and per-action description
-dictionary. `tests/safety/test_destructive_guards.py` asserts each runtime
-`_*_DESTRUCTIVE` set matches an in-test `KNOWN_DESTRUCTIVE` audit dict (it does **not**
-parse this Markdown table — keep the two in sync manually).
+The yes comes from you, when your app shows the question, or from `confirm=True` in the request. If the app can't show
+the question and `confirm=True` is missing, the request stops and nothing is sent.
 
-### Highest blast-radius action: `plugin install` / `plugin install_language`
+Your AI app can add `confirm=True` on its own. There is no setting that turns these off.
 
-`plugin install` (and `install_language`) is the single most dangerous operation in this
-server: it makes the Unraid host **fetch a caller-supplied `.plg` URL and execute it as
-root**. It is gated by `confirm=True` like every destructive action, and additionally by
-an SSRF guard (`_validate_plugin_url()` in `tools/_plugin.py`) that rejects non-`http(s)`,
-hostless, and private/loopback/link-local/reserved targets before forwarding — blocking
-pivots such as `http://169.254.169.254/` (cloud metadata) and RFC1918 hosts. That guard is
-**defence-in-depth, not a complete mitigation**: the Unraid host does its own DNS
-(re-)resolution at fetch time (a TOCTOU window), and the URL still resolves to whatever the
-`.plg` author intends. **For shared / multi-tenant deployments, disable `plugin install`
-and `plugin install_language` at the gateway** rather than relying on `confirm` + SSRF
-guard alone.
+**Installing a plugin is the riskiest.** `plugin/install` and `plugin/install_language` make your Unraid server download
+a file and run it with full control. The server turns down addresses inside your own network, but that isn't full
+protection. If several people use your server, block both in front of it.
 
-### Elicitation fallback
+[Risky actions](DESTRUCTIVE_ACTIONS.md) says what each one can do.
 
-When the MCP client does not support elicitation:
-- `NotImplementedError` is caught
-- A warning is logged
-- The operation is blocked with a `ToolError` instructing the user to re-run with `confirm=True`
+## Who gets in
 
-## HTTP authentication
+Over the network, every request needs a token or a Google sign-in, unless you turn that off for your own proxy.
 
-### Bearer token (RFC 6750)
+- Comparing a token takes the same time whether it is almost right or completely wrong, so nobody can guess it bit by
+  bit.
+- After 60 wrong tries in 60 seconds, an address is turned away with `429`. The server remembers up to 10,000
+  addresses, so a flood of them can't fill its memory.
+- It writes at most one warning about an address every 30 seconds.
+- It refuses to start with the check off on an address others can reach, unless you confirm that a proxy checks people.
 
-- Constant-time comparison via `hmac.compare_digest` prevents timing attacks
-- Missing header returns 401 with `WWW-Authenticate: Bearer realm="unraid-mcp"`
-- Invalid token returns 401 with `error="invalid_token"`
-- Per-IP rate limiting: 60 failures per 60-second window triggers 429 with `Retry-After: 60`
-- Maximum 10,000 unique IPs tracked to prevent memory exhaustion DoS
-- Log throttling: at most one warning per IP per 30 seconds
+[Who can use it](AUTHENTICATION.md) explains how to set this up.
 
-### RFC 9728 well-known endpoint
+## What your app can send
 
-`GET /.well-known/oauth-protected-resource` returns resource metadata with an empty `authorization_servers` list, telling MCP clients to use a pre-shared bearer token (no OAuth flow).
+- **Log files** must be under `/var/log/` or `/boot/logs/`. Flash backups must come from under `/boot`.
+- **Requests to Unraid** are written in the code. What your app sends goes in as separate values, never as part of the
+  query text.
+- **`subscriptions/test_query`** is the exception, because it sends a query you write. It takes only one live
+  subscription, with one field from [a fixed list](mcp/TOOLS.md#subscriptions). It can't change anything.
+- **The port** must be from 1 to 65535, or the server doesn't start.
 
-### Health endpoint bypass
+## How much it sends and keeps
 
-`GET /health` is served by `HealthMiddleware` outside the auth layer, allowing unauthenticated Docker healthchecks.
+- It stays under Unraid's limit of 100 requests in 10 seconds.
+- It takes at most 540 requests in 60 seconds from your apps.
+- An answer over 40,000 bytes is replaced with a short message, so it can't fill your AI app's memory.
+- Live log readings keep at most 1 MB or 5,000 lines.
 
-## Input validation
+[Configuration](CONFIG.md#built-in-limits) has the details.
 
-### Log path validation
+## For people who change the code
 
-Log file paths are restricted to allowed prefixes (`/var/log/`, `/boot/logs/`) to prevent path traversal.
+| What | Where |
+|---|---|
+| The check before a risky action | `gate_destructive_action()` in `core/guards.py` |
+| Which subactions are risky | A set in each topic's file, such as `_ARRAY_DESTRUCTIVE` in `tools/_array.py` |
+| The address check for plugins | `_validate_plugin_url()` in `tools/_plugin.py` |
+| Hiding secrets in the log | `redact_sensitive()` in `core/client.py` |
+| Checking tokens | `BearerAuthMiddleware` in `core/auth.py` |
+| Staying under Unraid's limit | `_RateLimiter` in `core/client.py` |
+| Cutting long answers | `StructuredResponseLimitingMiddleware` in `core/response_limit.py` |
+| Fields that `test_query` allows | `_ALLOWED_SUBSCRIPTION_FIELDS` in `subscriptions/diagnostics.py` |
 
-### GraphQL injection prevention
+`tests/safety/test_destructive_guards.py` checks the sets of risky subactions against its own list. It doesn't read this
+page, so update the table above by hand.
 
-- All queries and mutations use pre-built query dicts (`_*_QUERIES`, `_*_MUTATIONS`)
-- No string interpolation of user input into GraphQL query strings
-- The subscription test tool (`subscriptions/test_query`) only allows the **12 whitelisted
-  schema field names** in `_ALLOWED_SUBSCRIPTION_FIELDS`
-  (`src/unraid_mcp/subscriptions/diagnostics.py`): `containerStats`, `cpu`,
-  `dockerContainerStats`, `memory`, `array`, `network`, `docker`,
-  `systemMetricsTemperature`, `vm`, `displaySubscription`,
-  `notificationsWarningsAndAlerts`, `pluginInstallUpdates`. The validator also rejects any
-  query containing a bare `mutation` or `query` keyword.
-
-### Port validation
-
-`UNRAID_MCP_PORT` is validated as an integer in range 1-65535 at startup. Invalid values cause immediate exit.
-
-## Response safety
-
-### Size limiting
-
-`StructuredResponseLimitingMiddleware` (`core/response_limit.py`) replaces any response
-exceeding the cap (default **40 KB / `UNRAID_MCP_MAX_RESPONSE_BYTES=40000`**, ~10K tokens)
-with a complete, parseable JSON truncation marker
-(`{"error": "response_truncated", "truncated": true, ...}`) rather than hard-cutting
-mid-JSON or appending a suffix. This protects client context windows from oversized
-responses. It is a backstop; the per-list `cap_list` defaults do the primary bounding.
-
-### Rate limiting
-
-Two independent limiters cover two different concerns:
-
-- **Upstream (authoritative):** the httpx **token bucket** in `core/client.py`
-  (`_RateLimiter`: 90 tokens, 9.0 tokens/sec refill, ~9 rps) bounds outbound calls to the
-  Unraid API's hard **100 req / 10 s** limit (with ~10% headroom). Every GraphQL request
-  acquires a token first; 429 responses are retried with backoff. This is the limiter that
-  actually keeps the server within Unraid's burst window.
-- **Inbound (abuse/DoS guard):** `SlidingWindowRateLimitingMiddleware` enforces 540
-  requests per 60-second sliding window on the MCP surface. It guards against inbound
-  abuse but **cannot** bound Unraid's 10-second burst limit (a 540/min window permits far
-  more than 100 req in any given 10 s) — that job belongs to the token bucket above.
-
-### Log content capping
-
-Subscription data with log content is capped at 1 MB / 5,000 lines to prevent unbounded memory growth from persistent WebSocket streams.
-
-## Hooks
-
-The plugin ships **no** Claude Code hooks (the advisory `SessionStart` + `ConfigChange`
-credential-setup pair was removed on 2026-07-27). No guardrail ever depended on them —
-the safety mechanisms above (destructive-action confirmation, rate limiting,
-response/log capping) live in the server code. Git-side enforcement is the lefthook
-pre-commit suite (`lefthook.yml`). See `docs/plugin/HOOKS.md` and `docs/mcp/PRE-COMMIT.md`.
+The plugin has no Claude Code hooks, and none of this needs them. Checks before a commit run through `lefthook.yml` in
+the repo root. See [Hooks](plugin/HOOKS.md) and [Before a commit](mcp/PRE-COMMIT.md).
