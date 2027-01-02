@@ -8,6 +8,15 @@ const ASSETS: &str = "https://raw.githubusercontent.com/dinglebear-ai/unraid/mai
 
 /// A word in a tool's name, and the picture for it. The first match wins.
 const TOOL_ICONS: &[(&str, &str)] = &[
+    ("backup", "archive-restore"),
+    ("upgrade", "circle-arrow-up"),
+    ("security", "shield-alert"),
+    ("mover", "truck"),
+    ("smart", "stethoscope"),
+    ("snapshot", "camera"),
+    ("task", "list-todo"),
+    ("cleanup", "brush-cleaning"),
+    ("script_", "square-terminal"),
     ("onboarding", "rocket"),
     ("overview", "bell"),
     ("archive", "bell"),
