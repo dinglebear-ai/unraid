@@ -121,6 +121,31 @@ export function readChatTheme(): ChatTheme {
 const isCodexSettingsRoute = () =>
   /\/Settings\/CodexSettings\/?$/.test(window.location.pathname)
 
+/** Match explicit webGUI theme signals without modifying the host document. */
+export function isNativeHostDark(document: Document): boolean {
+  for (const element of [document.documentElement, document.body]) {
+    if (!element) continue
+    const explicit = element.getAttribute("data-theme")?.toLowerCase()
+    if (explicit && ["black", "gray", "dark"].includes(explicit)) return true
+    if (explicit && ["white", "azure", "light"].includes(explicit)) return false
+    if (element.classList.contains("dark") || element.classList.contains("theme-black") || element.classList.contains("theme-gray")) return true
+    if (element.classList.contains("light") || element.classList.contains("theme-white") || element.classList.contains("theme-azure")) return false
+  }
+  for (const stylesheet of document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')) {
+    if (stylesheet.disabled) continue
+    const filename = new URL(stylesheet.href, document.baseURI).pathname.split("/").pop()
+    if (filename && /^default-(black|gray)\.css$/i.test(filename)) return true
+    if (filename && /^default-(white|azure)\.css$/i.test(filename)) return false
+  }
+  return false
+}
+
+export function syncNativeTheme(rootElement: HTMLElement, theme: ChatTheme) {
+  const dark = theme === "unraid" && isNativeHostDark(rootElement.ownerDocument)
+  rootElement.classList.toggle("dark", dark)
+  rootElement.classList.toggle("light", !dark)
+}
+
 export function App({ rootElement }: { rootElement: HTMLElement }) {
   const {
     state,
@@ -180,6 +205,18 @@ export function App({ rootElement }: { rootElement: HTMLElement }) {
     rootElement.classList.toggle("uc-theme-unraid", theme === "unraid")
     rootElement.classList.toggle("uc-theme-aurora", theme === "aurora")
     localStorage.setItem("unraid-codex.theme", theme)
+    const sync = () => syncNativeTheme(rootElement, theme)
+    sync()
+    if (theme !== "unraid") return
+    const observer = new MutationObserver(sync)
+    const host = rootElement.ownerDocument
+    const themeAttributes = { attributes: true, attributeFilter: ["class", "data-theme"] }
+    observer.observe(host.documentElement, themeAttributes)
+    if (host.body) observer.observe(host.body, themeAttributes)
+    if (host.head) observer.observe(host.head, {
+      childList: true, subtree: true, attributes: true, attributeFilter: ["href", "disabled", "rel"],
+    })
+    return () => observer.disconnect()
   }, [rootElement, theme])
 
   React.useEffect(() => {
@@ -639,7 +676,7 @@ export function App({ rootElement }: { rootElement: HTMLElement }) {
               <div className="uc-inspector">
                 <div className="uc-inspector-heading">
                   <div className="uc-inspector-heading-copy">
-                    <div className="aurora-text-section uc-collapsible-title"><SlidersHorizontal size={16} strokeWidth={1.7} aria-hidden /> Session Inspector</div>
+                    <div className="aurora-text-section uc-inspector-title"><SlidersHorizontal size={16} strokeWidth={1.7} aria-hidden /> Session Inspector</div>
                     <div className="aurora-text-meta">
                       Model, policy, runtime, usage, and diagnostics for the active thread.
                     </div>
@@ -653,7 +690,7 @@ export function App({ rootElement }: { rootElement: HTMLElement }) {
                     </SelectTrigger>
                     <SelectContent tone="neutral">
                       <SelectItem value="aurora">Aurora Light</SelectItem>
-                      <SelectItem value="unraid">Unraid</SelectItem>
+                      <SelectItem value="unraid">Unraid (follow host)</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
