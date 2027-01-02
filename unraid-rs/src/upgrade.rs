@@ -10,7 +10,7 @@ mod version;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    apps::{AppCatalog, FeedError, Release},
+    apps::{AppCatalog, FeedError, PluginNote, Release},
     health::{NotChecked, clean},
 };
 use notes::{Notes, Obsolete};
@@ -54,7 +54,9 @@ pub struct Installed {
     pub version: String,
     /// `None` when they couldn't be read, with the reason in `not_checked`.
     pub plugins: Option<Vec<String>>,
-    pub disabled_disks: Vec<String>,
+    /// Each with what is wrong, such as `disk1 (disabled)`.
+    pub disks_in_trouble: Vec<String>,
+    pub reiserfs_disks: Vec<String>,
     pub facts: Option<BoxFacts>,
     pub not_checked: Vec<NotChecked>,
 }
@@ -197,8 +199,15 @@ pub async fn check(
         });
     }
 
-    let facts = installed.facts.unwrap_or_default();
+    let asked_the_box = installed.facts.is_some();
+    let mut facts = installed.facts.unwrap_or_default();
     for name in installed.plugins.unwrap_or_default() {
+        if asked_the_box
+            && !facts.plugins.iter().any(|plugin| plugin.name == name)
+            && !facts.plugins_unread.contains(&name)
+        {
+            facts.plugins_unread.push(name.clone());
+        }
         let own = facts.plugins.iter().find(|plugin| plugin.name == name);
         let listed: Vec<_> = feed.iter().filter(|plugin| plugin.file == name).collect();
         let said = (
@@ -230,11 +239,14 @@ pub async fn check(
             .push(about);
         }
         // Forks share a file name, and which one is installed isn't known. So a
-        // mark counts only if all of them have it.
+        // mark is strong only if all of them have it.
+        let count = |marked: &dyn Fn(&&PluginNote) -> bool| {
+            listed.iter().filter(|plugin| marked(plugin)).count()
+        };
         for (marked, reason) in [
-            (listed.iter().all(|p| p.blacklisted), "It is blacklisted."),
+            (count(&|p| p.blacklisted), "It is blacklisted."),
             (
-                listed.iter().all(|p| {
+                count(&|p| {
                     p.deprecated
                         || (!p.deprecated_after.is_empty()
                             && Version::parse(&p.deprecated_after) < target_version)
@@ -242,19 +254,34 @@ pub async fn check(
                 "It is deprecated for that version.",
             ),
             (
-                listed.iter().all(|p| {
+                count(&|p| {
                     !p.max_version.is_empty() && Version::parse(&p.max_version) < target_version
                 }),
                 "It is listed for older versions of Unraid only.",
             ),
         ] {
-            if marked && !listed.is_empty() {
-                report.strong.push(AboutPlugin {
-                    plugin: name.clone(),
-                    reason: reason.to_owned(),
-                    source: "Community Applications".to_owned(),
-                });
+            if marked == 0 {
+                continue;
             }
+            let all = marked == listed.len();
+            let about = AboutPlugin {
+                plugin: name.clone(),
+                reason: if all {
+                    reason.to_owned()
+                } else {
+                    format!(
+                        "Of {} listed plugins with this file name, {marked} have this mark: {reason}",
+                        listed.len()
+                    )
+                },
+                source: "Community Applications".to_owned(),
+            };
+            if all {
+                &mut report.strong
+            } else {
+                &mut report.likely
+            }
+            .push(about);
         }
         let mut names = vec![name.as_str()];
         names.extend(listed.iter().map(|plugin| plugin.name.as_str()));
@@ -304,7 +331,45 @@ pub async fn check(
         quotes.truncate(MAX_QUOTES);
     }
 
-    report.before_you_upgrade = advice(&facts, &installed.disabled_disks);
+    report.before_you_upgrade = advice(&facts, &installed.disks_in_trouble);
+    if !installed.reiserfs_disks.is_empty() && target_version >= Version::parse("7.3.0") {
+        report.before_you_upgrade.insert(
+            0,
+            format!(
+                "These disks use ReiserFS, which Unraid dropped in 7.3, so their files wouldn't be \
+                 available: {}. Move the files to a disk with another file system first.",
+                installed.reiserfs_disks.join(", ")
+            ),
+        );
+    }
+    for (missing, what) in [
+        (
+            facts.flash_free_bytes.is_none(),
+            "free space on the boot drive",
+        ),
+        (
+            facts.startup_commands_added.is_none(),
+            "your changes to the start-up file",
+        ),
+    ] {
+        if asked_the_box && missing {
+            report.not_checked.push(NotChecked {
+                what: what.to_owned(),
+                reason: "the host helper couldn't read it".to_owned(),
+            });
+        }
+    }
+    report.not_checked.push(NotChecked {
+        what: "other changes, such as to drivers, file systems and settings".to_owned(),
+        reason:
+            "only known issues, rolling back and lines that name your plugins are taken from the \
+                 release notes. Read the rest there"
+                .to_owned(),
+    });
+    report.not_checked.push(NotChecked {
+        what: "disks that Unraid no longer detects".to_owned(),
+        reason: "Unraid's API leaves them out. The Main page in Unraid lists them".to_owned(),
+    });
     if !facts.plugins_unread.is_empty() {
         report.not_checked.push(NotChecked {
             what: format!("the version limits of {}", facts.plugins_unread.join(", ")),
@@ -348,12 +413,12 @@ async fn read_notes<'a>(
     read
 }
 
-fn advice(facts: &BoxFacts, disabled_disks: &[String]) -> Vec<String> {
+fn advice(facts: &BoxFacts, disks_in_trouble: &[String]) -> Vec<String> {
     let mut out = Vec::new();
-    if !disabled_disks.is_empty() {
+    if !disks_in_trouble.is_empty() {
         out.push(format!(
-            "Fix the disabled disk first: {}.",
-            disabled_disks.join(", ")
+            "See to these disks first: {}.",
+            disks_in_trouble.join(", ")
         ));
     }
     if let Some(free) = facts.flash_free_bytes.filter(|free| *free < FLASH_SPACE) {

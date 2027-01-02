@@ -118,7 +118,7 @@ fn filter_matches_name_case_insensitively() {
         ]
     });
 
-    let out = paginate_array(data, &["containers"], 10, 0, Some("plex".to_string()));
+    let out = paginate_array(data, &["containers"], 10, 0, Some(("name", "plex")));
     let env = &out["containers"];
 
     assert_eq!(env["total"], 2);
@@ -129,21 +129,14 @@ fn filter_matches_name_case_insensitively() {
 }
 
 #[test]
-fn filter_matches_first_name_in_names_array_case_insensitively() {
-    let data = json!({
-        "containers": [
-            { "names": ["MyApp"] },
-            { "names": ["OtherApp"] },
-        ]
-    });
-
-    let out = paginate_array(data, &["containers"], 10, 0, Some("myapp".to_string()));
-    let env = &out["containers"];
-
-    assert_eq!(env["total"], 1);
-    let items = env["items"].as_array().unwrap();
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["names"][0], "MyApp");
+fn a_filter_looks_at_its_own_field_only() {
+    let data = json!({ "containers": [
+        { "names": ["running-man"], "state": "EXITED" },
+        { "names": ["plex"], "state": "RUNNING" },
+    ] });
+    let out = paginate_array(data, &["containers"], 10, 0, Some(("state", "running")));
+    assert_eq!(out["containers"]["total"], 1);
+    assert_eq!(out["containers"]["items"][0]["names"][0], "plex");
 }
 
 #[test]
@@ -156,7 +149,7 @@ fn filter_matches_state_field() {
         ]
     });
 
-    let out = paginate_array(data, &["containers"], 10, 0, Some("running".to_string()));
+    let out = paginate_array(data, &["containers"], 10, 0, Some(("state", "running")));
     let env = &out["containers"];
 
     assert_eq!(env["total"], 2);

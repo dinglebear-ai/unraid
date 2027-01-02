@@ -32,12 +32,6 @@ const SECRET_KEY_ENDINGS: &[&str] = &[
 pub(super) fn confirmation_details(action: &str, arguments: &Value) -> Result<String, ErrorData> {
     let empty = Map::new();
     let arguments = arguments.as_object().unwrap_or(&empty);
-    let definition = legacy_tool_definitions(&[action]);
-    let properties = definition
-        .first()
-        .and_then(|tool| tool.pointer("/inputSchema/properties"))
-        .and_then(Value::as_object)
-        .unwrap_or(&empty);
 
     for name in required_parameter_names(action) {
         if arguments.get(*name).is_none_or(Value::is_null) {
@@ -66,9 +60,34 @@ pub(super) fn confirmation_details(action: &str, arguments: &Value) -> Result<St
         }
     }
 
+    check_arguments(action, arguments)?;
     let mut details = String::new();
     for (name, value) in arguments.iter().filter(|(name, _)| *name != "action") {
-        let Some(schema) = properties.get(name) else {
+        details.push_str(&format!("\n- {name}: {}", shown_value(name, value)));
+    }
+    if details.chars().count() > MAX_DETAILS_CHARS {
+        return Err(ErrorData::invalid_params(
+            format!(
+                "The arguments for action={action} are too long to show in a confirmation. Split the call into smaller ones."
+            ),
+            None,
+        ));
+    }
+    Ok(details)
+}
+
+/// Reject unknown and mistyped arguments, which the dispatcher would leave out.
+pub(super) fn check_arguments(
+    action: &str,
+    arguments: &Map<String, Value>,
+) -> Result<(), ErrorData> {
+    let definition = legacy_tool_definitions(&[action]);
+    let properties = definition
+        .first()
+        .and_then(|tool| tool.pointer("/inputSchema/properties"))
+        .and_then(Value::as_object);
+    for (name, value) in arguments.iter().filter(|(name, _)| *name != "action") {
+        let Some(schema) = properties.and_then(|known| known.get(name)) else {
             return Err(ErrorData::invalid_params(
                 format!(
                     "{} is not a parameter of action={action}.",
@@ -81,17 +100,8 @@ pub(super) fn confirmation_details(action: &str, arguments: &Value) -> Result<St
             let required = required_parameter_names(action).contains(&name.as_str());
             check_type(action, name, schema, value, required)?;
         }
-        details.push_str(&format!("\n- {name}: {}", shown_value(name, value)));
     }
-    if details.chars().count() > MAX_DETAILS_CHARS {
-        return Err(ErrorData::invalid_params(
-            format!(
-                "The arguments for action={action} are too long to show in a confirmation. Split the call into smaller ones."
-            ),
-            None,
-        ));
-    }
-    Ok(details)
+    Ok(())
 }
 
 fn check_type(
@@ -113,6 +123,7 @@ fn check_type(
         Some("integer") => value
             .as_i64()
             .is_some_and(|number| i32::try_from(number).is_ok()),
+        Some("number") => value.is_number(),
         Some("object") => value.is_object(),
         Some("array") => value.as_array().is_some_and(|items| {
             !(required && items.is_empty())
@@ -134,6 +145,7 @@ fn check_type(
         Some("string") => "a string",
         Some("boolean") => "true or false",
         Some("integer") => "a 32-bit integer",
+        Some("number") => "a number",
         Some("object") => "an object",
         Some("array") if objects => "an array of objects",
         Some("array") if required => "a non-empty array of strings",

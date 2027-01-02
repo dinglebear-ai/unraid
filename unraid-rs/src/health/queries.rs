@@ -44,9 +44,11 @@ pub(crate) struct ArrayDisk {
 }
 
 #[derive(cynic::QueryFragment, Clone)]
-#[cynic(graphql_type = "ArrayDisk")]
+#[cynic(graphql_type = "ArrayDisk", rename_all = "camelCase")]
 pub(crate) struct BootDisk {
     pub device: Option<String>,
+    pub fs_size: Option<BigInt>,
+    pub fs_free: Option<BigInt>,
 }
 
 #[derive(cynic::QueryFragment, Clone)]

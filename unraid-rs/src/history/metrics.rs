@@ -137,13 +137,14 @@ impl History {
         };
         let (mut found, times) = self
             .db(move |db| {
+                // Nothing from later than now, which a clock that was wrong can leave.
                 let mut found: BTreeMap<String, Vec<Row>> = BTreeMap::new();
                 let mut query = db.prepare(
                     "SELECT series, at, low, average, high FROM reading
-                     WHERE server = ?1 AND span = ?2 AND at >= ?3
+                     WHERE server = ?1 AND span = ?2 AND at BETWEEN ?3 AND ?5
                        AND substr(series, 1, length(?4)) = ?4 ORDER BY at",
                 )?;
-                let mut rows = query.query(params![server, span, from, metric])?;
+                let mut rows = query.query(params![server, span, from, metric, now])?;
                 while let Some(row) = rows.next()? {
                     found.entry(row.get(0)?).or_default().push(Row {
                         at: row.get(1)?,
@@ -154,7 +155,7 @@ impl History {
                 }
                 let mut query = db.prepare(
                     "SELECT DISTINCT at FROM reading
-                     WHERE server = ?1 AND span = ?2 AND at >= ?3
+                     WHERE server = ?1 AND span = ?2 AND at BETWEEN ?3 AND ?5
                        AND (?4 IS NULL OR (instr(series, ':') > 0) = ?4) ORDER BY at",
                 )?;
                 // Disks and the rest are read apart, so each can have gaps of its own.
@@ -167,7 +168,7 @@ impl History {
                     (!found.keys().any(of_disks)).then_some(false)
                 };
                 let times = query
-                    .query_map(params![server, span, from, only], |row| row.get(0))?
+                    .query_map(params![server, span, from, only, now], |row| row.get(0))?
                     .collect::<rusqlite::Result<Vec<i64>>>()?;
                 Ok((found, times))
             })

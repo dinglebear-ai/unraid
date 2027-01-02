@@ -90,7 +90,9 @@
         "date": "2026-06-01T04:00:00.000Z"
       },
       "boot": {
-        "device": "sda"
+        "device": "sda",
+        "fsSize": "31000000",
+        "fsFree": "28000000"
       },
       "parities": [
         {

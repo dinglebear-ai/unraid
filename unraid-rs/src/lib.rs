@@ -5,7 +5,7 @@ mod api_key_secrets;
 pub mod app;
 pub mod apps;
 pub mod config;
-mod docker_restart;
+pub mod docker_restart;
 pub mod graphql;
 pub mod upgrade;
 
@@ -385,7 +385,7 @@ pub mod testing {
         path: &[&str],
         limit: usize,
         offset: usize,
-        filter: Option<String>,
+        filter: Option<(&str, &str)>,
     ) -> serde_json::Value {
         crate::mcp::tools::paginate::paginate_array(data, path, limit, offset, filter)
     }
