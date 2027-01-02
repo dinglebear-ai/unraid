@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PluginIcon from "./components/PluginIcon.vue";
 /**
  * Server log viewer — a self-contained Aurora-dark terminal panel. It owns its
  * own palette (Aurora dark tokens, https://aurora.tootie.tv) and stays dark
@@ -181,7 +182,7 @@ onBeforeUnmount(() => {
 <template>
   <section class="mcp-log flex min-w-0 flex-col gap-3 rounded-lg border p-3" aria-labelledby="mcp-log-heading">
     <div class="min-w-0">
-      <h3 id="mcp-log-heading" class="text-base font-semibold">Server log</h3>
+      <h3 id="mcp-log-heading" class="flex items-center gap-2 text-base font-semibold"><PluginIcon name="console" class="text-muted-foreground" />Server log</h3>
       <p class="mt-1 break-all font-mono text-xs mcp-log-path">/var/log/unraid-mcp/server.log</p>
     </div>
     <div class="mcp-log-toolbar flex min-w-0 flex-wrap items-center gap-2">

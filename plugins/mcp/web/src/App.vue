@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PluginIcon from "./components/PluginIcon.vue";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { Badge, Button, HelpText, Input, Label, Select, Switch } from "./components/ui";
 import { SECTIONS, type FieldDef, type Section } from "./fields";
@@ -445,7 +446,7 @@ onBeforeUnmount(() => {
   <div class="unapi mcp-workspace @container w-full min-w-0 text-foreground flex flex-col gap-3 pb-4">
     <header class="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
       <div class="min-w-0">
-        <h2 class="text-xl font-semibold leading-tight">Unraid MCP</h2>
+        <h2 class="flex items-center gap-2 text-xl font-semibold leading-tight"><PluginIcon name="gateway" class="text-muted-foreground" />Unraid MCP</h2>
         <p class="mt-1 text-sm text-muted-foreground">Manage the local MCP server, its connection and runtime settings.</p>
       </div>
       <Badge v-if="!loading" :variant="service.running ? 'green' : 'gray'">{{ service.running ? "Running" : "Stopped" }}</Badge>
@@ -466,6 +467,7 @@ onBeforeUnmount(() => {
         @click="switchTab(t)"
         @keydown="onTabKey($event, t)"
       >
+        <PluginIcon :name="t === 'dashboard' ? 'dashboard' : 'settings'" />
         {{ t }}
         <span v-if="t === 'settings' && dirty" class="h-1.5 w-1.5 rounded-full bg-primary" title="Unsaved changes"></span>
       </button>
@@ -489,7 +491,7 @@ onBeforeUnmount(() => {
         <div class="flex min-w-0 flex-col gap-3">
           <section class="rounded-lg border border-border bg-card p-4 flex flex-col gap-3">
             <div class="flex flex-wrap items-center gap-2">
-              <h3 class="text-base font-semibold">Server controls</h3>
+              <h3 class="flex items-center gap-2 text-base font-semibold"><PluginIcon name="activity" class="text-muted-foreground" />Server controls</h3>
               <Badge v-if="boolVal('UNRAID_MCP_TAILSCALE_SERVE') && tailscale.available" variant="orange" size="sm">tailnet</Badge>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -519,7 +521,7 @@ onBeforeUnmount(() => {
           </section>
 
           <section class="rounded-lg border border-border bg-card p-4 flex flex-col gap-2">
-            <h3 class="text-base font-semibold">Connection</h3>
+            <h3 class="flex items-center gap-2 text-base font-semibold"><PluginIcon name="network" class="text-muted-foreground" />Connection</h3>
             <button
               v-if="endpoint"
               type="button"
@@ -542,7 +544,7 @@ onBeforeUnmount(() => {
           </section>
 
           <section class="rounded-lg border border-border bg-card p-4 flex flex-col gap-3">
-            <h3 class="text-base font-semibold">Resources</h3>
+            <h3 class="flex items-center gap-2 text-base font-semibold"><PluginIcon name="storage" class="text-muted-foreground" />Resources</h3>
             <div class="grid grid-cols-3 gap-2">
               <div class="rounded-md bg-background border border-border p-2 text-center flex flex-col gap-1">
                 <div class="text-lg font-semibold tabular-nums">{{ service.running ? proc.cpu.toFixed(1) + "%" : "—" }}</div>
@@ -571,7 +573,7 @@ onBeforeUnmount(() => {
 
           <section class="rounded-lg border border-border bg-card p-4 flex flex-col gap-2">
             <div class="flex flex-wrap items-center gap-2">
-              <h3 class="text-base font-semibold">Version</h3>
+              <h3 class="flex items-center gap-2 text-base font-semibold"><PluginIcon name="version" class="text-muted-foreground" />Version</h3>
               <span class="font-mono text-sm">{{ version.installed }}</span>
               <Badge v-if="version.overlay" variant="gray" size="sm">updated</Badge>
               <Badge v-if="updateAvailable" variant="orange" size="sm">update available</Badge>
@@ -631,10 +633,10 @@ onBeforeUnmount(() => {
               v-if="section.collapsed"
               class="cursor-pointer select-none text-[11px] font-semibold tracking-[0.08em] uppercase text-muted-foreground marker:text-primary"
             >
-              {{ section.title }}
+              <PluginIcon :name="({ 'Unraid API': 'network', 'MCP server': 'gateway', Authentication: 'shield', 'Tool exposure': 'layers', 'Host helper': 'console', 'Google OAuth': 'key' } as Record<string, string>)[section.title]" /> {{ section.title }}
             </summary>
             <h3 v-else class="text-[11px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">
-              {{ section.title }}
+              <PluginIcon :name="({ 'Unraid API': 'network', 'MCP server': 'gateway', Authentication: 'shield', 'Tool exposure': 'layers', 'Host helper': 'console', 'Google OAuth': 'key' } as Record<string, string>)[section.title]" /> {{ section.title }}
             </h3>
 
             <!-- Gated section (Google OAuth): compact until enabled. -->

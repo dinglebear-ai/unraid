@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PluginIcon from "./PluginIcon.vue";
 type Tab = "builder" | "jails" | "config";
 const activeTab = defineModel<Tab>({ required: true });
 const tabs: Array<{ id: Tab; label: string }> = [
@@ -32,12 +33,12 @@ function handleKeydown(event: KeyboardEvent, current: Tab) {
       :aria-selected="activeTab === tab.id"
       :aria-controls="`incus-panel-${tab.id}`"
       :tabindex="activeTab === tab.id ? 0 : -1"
-      class="-mb-px cursor-pointer border-b-[3px] px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      class="flex items-center gap-2 -mb-px cursor-pointer border-b-[3px] px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       :class="activeTab === tab.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'"
       @click="activeTab = tab.id"
       @keydown="handleKeydown($event, tab.id)"
     >
-      {{ tab.label }}
+      <PluginIcon :name="tab.id === 'builder' ? 'layers' : tab.id === 'jails' ? 'box' : 'settings'" /> {{ tab.label }}
     </button>
   </div>
 </template>

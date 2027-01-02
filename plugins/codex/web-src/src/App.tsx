@@ -639,7 +639,7 @@ export function App({ rootElement }: { rootElement: HTMLElement }) {
               <div className="uc-inspector">
                 <div className="uc-inspector-heading">
                   <div className="uc-inspector-heading-copy">
-                    <div className="aurora-text-section">Session Inspector</div>
+                    <div className="aurora-text-section uc-collapsible-title"><SlidersHorizontal size={16} strokeWidth={1.7} aria-hidden /> Session Inspector</div>
                     <div className="aurora-text-meta">
                       Model, policy, runtime, usage, and diagnostics for the active thread.
                     </div>

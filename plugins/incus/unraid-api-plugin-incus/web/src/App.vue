@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PluginIcon from "./components/PluginIcon.vue";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { Button, Switch, Badge, Input, Select, Label, HelpText } from "./components/ui";
 import TabNavigation from "./components/TabNavigation.vue";
@@ -1641,7 +1642,7 @@ onBeforeUnmount(() => {
 
         <div class="mb-6 rounded-lg border border-border bg-card p-4 xl:mb-0">
           <!-- Presets -->
-          <h3 class="mb-2 text-sm font-semibold">Presets</h3>
+          <h3 class="flex items-center gap-2 mb-2 text-sm font-semibold"><PluginIcon name="layers" class="text-muted-foreground" />Presets</h3>
           <p v-if="presetError" class="mb-3 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
             {{ presetError }}
           </p>
@@ -1679,7 +1680,7 @@ onBeforeUnmount(() => {
           <!-- Saved images -->
           <div class="mt-5 border-t border-border pt-4">
             <div class="mb-2 flex items-center justify-between gap-3">
-              <h3 class="text-sm font-semibold">Saved images</h3>
+              <h3 class="flex items-center gap-2 text-sm font-semibold"><PluginIcon name="box" class="text-muted-foreground" />Saved images</h3>
               <Button
                 v-if="jailImages.length > 0"
                 size="sm"
@@ -1826,7 +1827,7 @@ onBeforeUnmount(() => {
         <!-- Form: builds a new image, optionally from the starting points above -->
         <p class="mb-2 text-xs font-semibold tracking-[0.08em] uppercase text-muted-foreground">Build</p>
         <div class="mb-6 rounded-lg border border-border bg-card p-4">
-          <h3 class="mb-4 text-base font-semibold">Build container image</h3>
+          <h3 class="flex items-center gap-2 mb-4 text-base font-semibold"><PluginIcon name="layers" class="text-muted-foreground" />Build container image</h3>
           <div v-if="builderError" class="mb-4 rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {{ builderError }}
           </div>
@@ -1987,7 +1988,7 @@ onBeforeUnmount(() => {
         <!-- Output: build results -->
         <p class="mb-2 text-xs font-semibold tracking-[0.08em] uppercase text-muted-foreground">Results</p>
         <div class="rounded-lg border border-border bg-card p-4">
-          <h3 class="mb-4 text-base font-semibold">Builds</h3>
+          <h3 class="flex items-center gap-2 mb-4 text-base font-semibold"><PluginIcon name="activity" class="text-muted-foreground" />Builds</h3>
           <HelpText>
             Live distrobuilder log output, streamed while a build runs. This list is client-side only and
             resets on page reload — successful builds still land in Saved images above, but the log history
@@ -2042,7 +2043,7 @@ onBeforeUnmount(() => {
         <!-- One status strip, not six equally weighted cards. -->
         <div class="mb-4 rounded-lg border border-border bg-card">
           <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-            <h3 class="text-base font-semibold">Container fleet</h3>
+            <h3 class="flex items-center gap-2 text-base font-semibold"><PluginIcon name="activity" class="text-muted-foreground" />Container fleet</h3>
             <span class="text-xs text-muted-foreground">Live resource summary</span>
           </div>
           <dl class="incus-fleet-metrics grid grid-cols-2 sm:grid-cols-5 border-t border-border">
@@ -2080,7 +2081,7 @@ onBeforeUnmount(() => {
         <!-- Network & ACL status — real, already-loaded config, not a per-jail live check -->
         <div class="mb-6 grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
         <div class="rounded-lg border border-border bg-card p-4">
-          <h3 class="mb-1 text-base font-semibold">Network &amp; ACL</h3>
+          <h3 class="flex items-center gap-2 mb-1 text-base font-semibold"><PluginIcon name="network" class="text-muted-foreground" />Network &amp; ACL</h3>
           <p class="mb-3 text-xs text-muted-foreground">
             The policy currently configured for every container on this bridge (from saved config, not a live probe).
           </p>
@@ -2109,7 +2110,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="rounded-lg border border-border bg-card p-4">
-          <h3 class="mb-1 text-base font-semibold">Launch Container</h3>
+          <h3 class="flex items-center gap-2 mb-1 text-base font-semibold"><PluginIcon name="play" class="text-muted-foreground" />Launch Container</h3>
           <p class="mb-3 text-xs text-muted-foreground">
             Applies the Container Defaults profile — no build step. Each container gets its own independent
             root filesystem and workspace even when launched from the same image.
@@ -2150,7 +2151,7 @@ onBeforeUnmount(() => {
 
         <div class="rounded-lg border border-border bg-card p-4">
           <div class="mb-4 flex items-center justify-between gap-3">
-            <h3 class="text-base font-semibold">Containers</h3>
+            <h3 class="flex items-center gap-2 text-base font-semibold"><PluginIcon name="box" class="text-muted-foreground" />Containers</h3>
             <Button
               v-if="stoppedJailsCount > 0"
               size="sm"
@@ -2459,7 +2460,7 @@ onBeforeUnmount(() => {
         <div class="columns-1 gap-4 xl:columns-2">
         <section class="mb-4 break-inside-avoid rounded-lg border border-border bg-card p-4">
           <p class="mb-1 text-[10px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">Runtime</p>
-          <h3 class="mb-4 text-base font-semibold">Service</h3>
+          <h3 class="flex items-center gap-2 mb-4 text-base font-semibold"><PluginIcon name="activity" class="text-muted-foreground" />Service</h3>
           <div class="grid max-w-xl grid-cols-[1fr_auto] items-center gap-y-4">
             <Label for="config-enabled">Enable Incus</Label>
             <Switch id="config-enabled" v-model="config.enabled" />
@@ -2517,7 +2518,7 @@ onBeforeUnmount(() => {
 
         <section class="mb-4 break-inside-avoid rounded-lg border border-border bg-card p-4">
           <p class="mb-1 text-[10px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">Network &amp; Access</p>
-          <h3 class="mb-4 text-base font-semibold">Network &amp; ACL (LAN-ban)</h3>
+          <h3 class="flex items-center gap-2 mb-4 text-base font-semibold"><PluginIcon name="shield" class="text-muted-foreground" />Network &amp; ACL (LAN-ban)</h3>
           <p class="mb-4 text-xs text-muted-foreground">
             Controls the bridge/subnet containers attach to and the firewall rules governing what they can reach.
           </p>
@@ -2678,7 +2679,7 @@ onBeforeUnmount(() => {
 
         <section class="mb-4 break-inside-avoid rounded-lg border border-border bg-card p-4">
           <p class="mb-1 text-[10px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">Container Defaults</p>
-          <h3 class="mb-4 text-base font-semibold">Defaults</h3>
+          <h3 class="flex items-center gap-2 mb-4 text-base font-semibold"><PluginIcon name="settings" class="text-muted-foreground" />Defaults</h3>
           <div class="grid max-w-xl grid-cols-[1fr_auto] items-center gap-y-4">
             <Label for="config-profile">Container profile</Label>
             <Input id="config-profile" v-model="config.jailProfile" class="w-48 justify-self-end font-mono" />

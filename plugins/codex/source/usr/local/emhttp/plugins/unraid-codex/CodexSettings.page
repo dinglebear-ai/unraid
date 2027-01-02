@@ -12,6 +12,8 @@ Tag="codex.png"
 <style>
 .uc-settings-card { max-width: 880px; color: inherit; }
 .uc-settings-card h2 { margin: 0 0 6px; font-size: 22px; font-weight: 600; line-height: 1.2; }
+.uc-settings-card h2, .uc-settings-card h3 { display:flex; align-items:center; gap:8px; }
+.uc-settings-card h2 svg, .uc-settings-card h3 svg { width:18px; height:18px; flex:none; }
 .uc-settings-card p { line-height: 1.5; max-width: 74ch; }
 .uc-settings-card code { overflow-wrap: anywhere; }
 .uc-settings-intro { margin: 0 0 16px; }
@@ -28,14 +30,14 @@ Tag="codex.png"
 </style>
 
 <section class="uc-settings-card" aria-labelledby="uc-settings-title">
-  <h2 id="uc-settings-title">Unraid Codex</h2>
+  <h2 id="uc-settings-title"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zM8 8l4 4-4 4m6 0h3"/></svg>Unraid Codex</h2>
   <p class="uc-settings-intro">Runtime controls and conversation settings live in the Codex Session Inspector.</p>
   <div class="uc-settings-actions">
     <button type="button" id="uc-open-settings">Open Session Inspector</button>
     <p id="uc-settings-status" class="uc-settings-status" role="status" aria-live="polite">Loading the Codex browser integration…</p>
   </div>
   <section class="uc-settings-runtime" aria-labelledby="uc-settings-runtime-title">
-  <h3 id="uc-settings-runtime-title">Runtime &amp; storage</h3>
+  <h3 id="uc-settings-runtime-title"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5c0-3 16-3 16 0s-16 3-16 0v14c0 3 16 3 16 0V5M4 12c0 3 16 3 16 0"/></svg>Runtime &amp; storage</h3>
   <dl class="uc-settings-grid">
     <dt>Persistent state</dt>
     <dd><code>unraid-codex-state</code> Incus volume</dd>
