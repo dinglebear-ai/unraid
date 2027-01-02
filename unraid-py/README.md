@@ -183,12 +183,14 @@ Other changes, such as restarting a container or updating all containers, run ri
 ## Keep your settings in a file
 
 The plugin and the examples above pass your address and key along, so you may not need a file. If you start the
-server yourself, or use Codex, make `~/.unraid-mcp/.env`:
+server yourself, or use Codex, make `~/.unraid-mcp/.env`. If you already have this file, leave it in place and
+change the values in it, because it can also hold your token and the keys for Google sign-in. This makes the file only
+if there is none:
 
 ```bash
 mkdir -p ~/.unraid-mcp
 chmod 700 ~/.unraid-mcp
-cat > ~/.unraid-mcp/.env <<'ENV'
+[ -e ~/.unraid-mcp/.env ] || cat > ~/.unraid-mcp/.env <<'ENV'
 UNRAID_API_URL=https://tower.local/graphql
 UNRAID_API_KEY=your-api-key
 ENV

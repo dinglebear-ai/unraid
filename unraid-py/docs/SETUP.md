@@ -56,7 +56,7 @@ You can also install it with `pip install unraid-mcp` and start it with `unraid-
 git clone https://github.com/dinglebear-ai/unraid.git
 cd unraid/unraid-py
 mkdir -p ~/.unraid-mcp
-cp .env.example ~/.unraid-mcp/.env
+cp -n .env.example ~/.unraid-mcp/.env   # -n keeps a file you already have
 chmod 700 ~/.unraid-mcp
 chmod 600 ~/.unraid-mcp/.env
 ```
