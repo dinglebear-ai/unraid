@@ -63,16 +63,27 @@ choose_server_user() {
     fi
 }
 
-# The CA bundle usually sits on the flash drive, which only root can read.
-publish_ca_bundle() {
-    local copy="${UNRAID_MCP_RUNTIME_DIR}/ca-bundle.pem"
-    rm -f "${copy}"
-    [ -n "${UNRAID_API_CA_BUNDLE:-}" ] || return 0
-    if ! install -m 0640 "${UNRAID_API_CA_BUNDLE}" "${copy}"; then
-        log "FATAL: UNRAID_API_CA_BUNDLE is not readable: ${UNRAID_API_CA_BUNDLE}"
-        return 1
-    fi
-    export UNRAID_API_CA_BUNDLE="${copy}"
+# CA bundles usually sit on the flash drive, which only root can read. Each named
+# server (UNRAID_SERVER_<NAME>_API_*) can have its own.
+publish_ca_bundles() {
+    local variable copy
+    rm -f "${UNRAID_MCP_RUNTIME_DIR}"/ca-bundle*.pem
+    for variable in UNRAID_API_CA_BUNDLE \
+        $(compgen -e | grep -E '^UNRAID_SERVER_.+_API_CA_BUNDLE$'); do
+        [ -n "${!variable:-}" ] || continue
+        copy="${UNRAID_MCP_RUNTIME_DIR}/ca-bundle-${variable}.pem"
+        if ! install -m 0640 "${!variable}" "${copy}"; then
+            if [ "${variable}" != UNRAID_API_CA_BUNDLE ]; then
+                # It can be a leftover of a server that is gone. The server stops by
+                # itself when it needs this file.
+                log "WARNING: ${variable} is not readable: ${!variable}"
+                continue
+            fi
+            log "FATAL: ${variable} is not readable: ${!variable}"
+            return 1
+        fi
+        export "${variable}=${copy}"
+    done
 }
 
 pid_matches() {
@@ -232,7 +243,7 @@ start() {
         return 1
     fi
 
-    publish_ca_bundle || return 1
+    publish_ca_bundles || return 1
     choose_server_user "${bin}" || return 1
     # Set here and not in the settings, so no setting can point it elsewhere.
     export UNRAID_HELPER_SOCKET="${UNRAID_MCP_RUNTIME_DIR}/host-helper.sock"

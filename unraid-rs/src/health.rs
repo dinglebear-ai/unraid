@@ -466,12 +466,32 @@ fn note_missing_values(readings: &Readings, seen: &mut Coverage) {
             );
         }
     }
+    if let Some(array) = &readings.array {
+        let mut unknown: Vec<&str> = array
+            .disks
+            .iter()
+            .chain(&array.caches)
+            .filter(|disk| rules::lacks_free_space(disk))
+            .map(|disk| disk.name.as_deref().unwrap_or("unnamed disk"))
+            .collect();
+        let boot = array.boot.as_ref();
+        if boot.is_some_and(|boot| boot.fs_size.is_some() && boot.fs_free.is_none()) {
+            unknown.push("the boot drive");
+        }
+        if !unknown.is_empty() {
+            seen.skip(
+                "free space of some disks",
+                format!("{NO_VALUE} for {}", unknown.join(", ")),
+            );
+        }
+    }
     if let Some(array) = &readings.array
-        && rules::is_checking(&array.parity_check_status)
+        && (rules::is_checking(&array.parity_check_status)
+            || rules::is_paused(&array.parity_check_status))
         && array.parity_check_status.errors.is_none()
     {
         seen.skip(
-            "errors that the running parity check has found so far",
+            "errors that the current parity check has found so far",
             format!("{NO_VALUE}. The syslog may have them"),
         );
     }

@@ -56,7 +56,7 @@ pub enum FeedError {
 #[derive(Debug, Serialize)]
 pub struct Results {
     pub apps: Page,
-    /// Set when no app matched every word, so these match only some.
+    /// Set when no listed app matched every word, so these match only some.
     pub partial_match: bool,
     /// Matches that aren't listed, because the feed marks them.
     pub not_listed: NotListed,
