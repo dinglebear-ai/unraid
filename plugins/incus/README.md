@@ -1,20 +1,189 @@
-# incus-unraid — LAN-Banned Agent Dev Containers for Unraid
+# Incus Dev Containers for Unraid
 
-Run coding agents and stdio MCP servers inside Incus system containers on
-Unraid. Each container gets a dedicated IPv4 NAT bridge whose default egress
-ACL rejects RFC1918, link-local, and Tailscale CGNAT ranges while preserving
-public Internet access. IPv6 is deliberately disabled until equivalent IPv6
-policy exists. This is deny-list containment, not a general security boundary:
-operators must test their actual NAS/router/service addresses and any explicit
-allow-holes before placing untrusted workloads inside it.
+Give Claude Code, Codex and other coding agents a small Linux machine of their own on your Unraid
+server. They can use the internet, and by default they can't reach your home network, your NAS or your
+Tailscale devices.
 
-Modeled on the pattern from [weisser-zwerg.dev's Incus Codex Jail](https://weisser-zwerg.dev/posts/incus-codex-jail/), adapted for Unraid's plugin system and RAM-booted Slackware environment.
+The machines are containers run by [Incus](https://linuxcontainers.org/incus/). An Incus container
+acts like a whole Linux computer, with its own users and services, and not like a single app the way
+a Docker container does. They are also a good home for MCP servers that an app starts as a local
+program.
 
-User-facing copy says "dev containers"; internal identifiers (GraphQL `Jail`
-type, `JAIL_*` config keys, `launchJail`/`deleteJail` mutations) still say
-"jail" throughout the codebase — a deliberate naming split, not drift.
+> **Know the limits.** The plugin blocks a list of private address ranges. It isn't a wall that stops
+> everything. Something private at an address outside that list can still be reached, and every
+> exception or shared folder you add opens it a little more. Before you run anything you don't trust,
+> [test it](#check-that-the-block-works) with the addresses of your own NAS, router and services.
+> IPv6 is off on purpose, because the block only covers IPv4.
 
-## Architecture
+It follows the idea of [weisser-zwerg.dev's Incus Codex Jail](https://weisser-zwerg.dev/posts/incus-codex-jail/),
+made to work with Unraid's plugins and with a system that is loaded fresh at every boot.
+
+## What you need
+
+- Unraid 7.0.0 or newer on an Intel or AMD computer (x86-64). It needs glibc 2.38 or newer and user
+  namespaces, which the plugin checks before it starts.
+- Real storage, such as a pool or the array, for Incus's own data and for the containers' files.
+- For the settings tabs, the image builder, the dashboard box and the terminal in your browser: an
+  `unraid-api` that runs on Node.js 22.
+
+## Install it
+
+1. Install **Incus Dev Containers** from Community Applications. Or open **Plugins > Install Plugin**
+   and paste this address:
+
+   ```text
+   https://raw.githubusercontent.com/dinglebear-ai/unraid/main/plugins/incus/incus.plg
+   ```
+
+   This puts Incus in `/usr/local/incus/` and adds a settings file, `incus.cfg`. If you already have
+   that file, it is left alone.
+2. Look in `/var/log/syslog` for one of these:
+   - `API plugin installed and verified`: everything is there.
+   - `classic-only mode`: Incus works, but only from the command line. The settings tabs, the image
+     builder, the dashboard box and the browser terminal need
+     [one more part](#add-the-api-part-by-hand).
+3. Open **Settings > Incus** and go to the **Config** tab, or edit
+   `/boot/config/plugins/incus/incus.cfg` yourself. Set:
+   - `SERVICE` to `enabled`
+   - `JAIL_WORKSPACE_ROOT` to a folder on a real disk or pool, such as
+     `/mnt/cache/appdata/agent-jails`
+   - `STORAGE_SOURCE` to your own pool, only if you use `zfs`
+4. Start the array. If it is running already, run:
+
+   ```bash
+   /etc/rc.d/rc.incus start && /usr/local/emhttp/plugins/incus/scripts/incus-init.sh
+   ```
+
+If it doesn't start, see [When something goes wrong](#when-something-goes-wrong).
+
+### Add the API part by hand
+
+You only need this when you build the plugin yourself. Build `unraid-api-plugin-incus`, then put its
+`dist/`, `package.json` and locked production `node_modules` in
+`/usr/local/emhttp/plugins/incus/api-plugin/` and run:
+
+```bash
+/usr/local/emhttp/plugins/incus/scripts/install-api-plugin.sh
+tail -f /var/log/graphql-api.log
+```
+
+The installer waits for a new line in the log that says the part has loaded. It keeps the old one in
+`/usr/local/unraid-api/node_modules/unraid-api-plugin-incus.rollback`, and puts it back if the new one
+doesn't load.
+
+## Start a container
+
+Use the **Containers** tab in **Settings > Incus**. Or, in a terminal:
+
+```bash
+# Use the Incus that came with the plugin. Close this terminal when you are done.
+. /usr/local/emhttp/plugins/incus/scripts/incus-env.sh
+/usr/local/incus/bin/incus launch images:debian/trixie/cloud agent1 \
+  --profile default --profile agent-jail
+```
+
+Or through Unraid's API, once the API part is loaded:
+
+```graphql
+mutation { launchJail(name: "agent1") }
+```
+
+### Check that the block works
+
+```bash
+/usr/local/incus/bin/incus exec agent1 -- nc -vz -w2 1.1.1.1 443        # the internet: should work
+/usr/local/incus/bin/incus exec agent1 -- nc -vz -w2 192.168.1.1 22     # your network: should fail
+/usr/local/incus/bin/incus exec agent1 -- nc -vz -w2 100.64.0.1 443     # Tailscale: should fail
+/usr/local/incus/bin/incus exec agent1 -- ip -6 route                    # should show no default route
+```
+
+Do the same with the real addresses of your NAS, router and services. On a test server you can lose,
+run `tests/live-isolation.sh` as well.
+
+## What you can do in the settings page
+
+- **Containers.** See what is running and how much it uses, start a new container, and open a
+  terminal in it. **Details** shows what a container really got: its image, profiles, storage, network,
+  CPU and memory limits, and which folder on your server is `/workspace`. You can change the CPU limit,
+  the memory limit and that folder for one container, or set them back. Each container gets its own
+  folder unless you say otherwise, so they don't write over each other.
+- **Builder.** Make your own container images.
+  - One search box looks for packages in apt, npm, PyPI and Homebrew at once. Packages from apt become
+    part of the system. Packages from npm and PyPI are installed afterwards.
+  - Start from a saved preset, from an image you built before, or from a `devcontainer.json`,
+    `mise.toml`, `.tool-versions` or a repo with your dotfiles. It tells you what it couldn't carry
+    over.
+  - Mark one image as the master. New containers use it unless you pick another.
+- **Config.** Change every setting below. Address ranges are checked as you add them.
+
+## Settings
+
+They are all in `/boot/config/plugins/incus/incus.cfg`, which both the plugin and the settings page
+use. These are the defaults:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `SERVICE` | `disabled` | `enabled` starts Incus with the array |
+| `INCUS_DIR` | `/mnt/user/appdata/incus` | Where Incus keeps its data. It has to be on the array or a pool. |
+| `STORAGE_DRIVER` | `dir` | `dir` always works. `zfs` needs a ZFS pool, which you have to name yourself. |
+| `STORAGE_SOURCE` | `nvme/incus` | The ZFS pool or dataset. Only used with `STORAGE_DRIVER=zfs`. |
+| `STORAGE_POOL_NAME` | `default` | What Incus calls its storage |
+| `JAIL_BRIDGE` / `JAIL_SUBNET` | `agentbr0` / `198.18.0.1/24` | The containers' own network. This range (RFC 2544) isn't used in homes, so it won't clash with yours. |
+| `JAIL_NAT` / `JAIL_IPV6` | `true` / `none` | `JAIL_IPV6` must stay `none`. With anything else, the setup refuses to run. |
+| `ACL_BLOCK` | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10` | The addresses containers can't reach: home networks, link-local and Tailscale |
+| `ACL_ALLOW` | *(empty)* | Exceptions to that, such as an AI model on your own network. Keep them as narrow as you can. |
+| `ACL_DEFAULT_EGRESS` / `ACL_DEFAULT_INGRESS` | `allow` / `drop` | What happens to all other traffic. Out to the internet is allowed, in from outside is not. |
+| `JAIL_IMAGE` | `images:debian/trixie/cloud` | The image for new containers. Its name has to end in `/cloud`, so that it can set itself up. |
+| `JAIL_NESTING` | `false` | `true` lets you run Docker or Incus inside a container |
+| `JAIL_CPU` / `JAIL_MEMORY` | `2` / `4GiB` | The most each container may use. Empty means no limit. |
+| `JAIL_WORKSPACE_ROOT` | `/srv/agent-jails` | The folder on your server that holds the containers' files. It must be in `/srv` or `/mnt`, and on real storage, not in memory. Pick a disk or pool directly and not `/mnt/user`, which can't do the file ownership mapping this needs. |
+| `JAIL_AGENT_UID` / `JAIL_AGENT_GID` | `1000` / `1000` | The user and group number of the agent in the container |
+| `JAIL_BIND_MOUNTS` | *(empty)* | Folders to share with containers, as `host:container[:ro\|rw]` with commas between them. Without `rw` they are read-only. A folder must be in `/srv`, `/mnt` or `/boot/config/plugins/incus/bind-mounts`, and the ones in that last place stay read-only. Copy an agent's settings there. Don't share your home or system folders. |
+| `TS_AUTHKEY` | *(empty)* | A Tailscale key. New containers then join your Tailscale network, if their image has `tailscale`. If it doesn't, nothing happens and nothing is said. |
+
+In the code and in these settings, a container is called a "jail". The settings page says "dev
+container". They are the same thing.
+
+## When something goes wrong
+
+Look in `/var/log/incusd.log` and in `$INCUS_DIR/plugin-health`. If Incus can't start, the plugin
+cleans up what it had started.
+
+At array start the plugin also sets up the network, the block and the storage, with `incus-init.sh`.
+
+- **If that fails, it tries again** a few times, waiting longer each time, and then gives up. Incus
+  stays up with the network setup it has saved. Part of a failed try can already be in there, so
+  don't count on the block until this is fixed.
+- **You get an Unraid alert.** `plugin-health` says `status=degraded` with the reason, and so do the
+  settings page and the dashboard. Syslog has the full output under `incus-init` and
+  `incus-init-output`.
+- **If it says `incus.cfg rejected:`**, a setting is wrong. It doesn't try again until you change the
+  file.
+- **It goes away only when `incus-init.sh` runs without an error.** Restarting Incus or running
+  `rc.incus status` doesn't clear it. Fix the cause and press **Apply** on the **Config** tab.
+- **Meanwhile a watchdog keeps trying.** It restarts Incus only after several failed checks in a row.
+
+If **Apply** fails, your last working settings are put back from `incus.cfg.known-good`.
+
+## Uninstall it
+
+Remove it on Unraid's **Plugins** page. That stops Incus, takes the API part out of `unraid-api` and
+removes the program. Your containers in `INCUS_DIR` and your settings on the flash drive stay, so you
+can install it again. To delete those too, back them up first and then delete them by hand.
+
+## How it keeps to itself
+
+- **It doesn't mix with the system.** Incus has its own copy of the libraries it needs, in
+  `/usr/local/incus/`, and nothing else uses them.
+- **It starts fully or not at all.** It checks your server first, and cleans up if a later step fails.
+  Incus also needs `nft` and `unsquashfs`, which come with the plugin. Without them, setting up the
+  block or building an image hangs without an error.
+- **A reboot gives you a clean system.** Unraid loads itself fresh each time. Only `INCUS_DIR` and
+  your settings stay.
+
+## For people who build it
+
+### How it fits together
 
 ```
 ┌──────────────────────────────────────────────────────┐
@@ -43,251 +212,92 @@ type, `JAIL_*` config keys, `launchJail`/`deleteJail` mutations) still say
 └──────────────────────────────────────────────────────┘
 ```
 
-## The Three Pieces
+1. **`incus.plg` and `source/`** are the Unraid plugin. They install Incus, start and stop it with the
+   array (`rc.incus`), and hold the settings page. Only this part can install or run `incusd`, because
+   the API part can't change the system.
+2. **`incus-init.sh`** sets up what `incus.cfg` asks for: the storage pool, the `agent-block-lan` rules,
+   the `agentbr0` network and the `agent-jail` profile. It runs at every array start and when you press
+   **Apply**. You can run it as often as you like. It makes what is missing and applies the rules and
+   the profile again each time. No rules are written into the script itself.
+3. **`unraid-api-plugin-incus/`** is the API part, a NestJS and GraphQL add-on for `unraid-api`, with a
+   Vue 3 page in `web/` (`<incus-settings-app>`) that shows inside the settings page. It manages
+   containers and images through Incus's REST API on its unix socket, and never runs the `incus` command
+   for something the API can do. It copies `incus.cfg` to `incus.json` and keeps the two the same.
+   The terminal runs over GraphQL subscriptions (`graphql-ws`) on the same `/graphql` address.
 
-1. **`incus.plg` + `source/`** — Classic Unraid plugin (XML manifest + shell).
-   Lays down the repackaged Incus runtime (`packages/*.txz`) at
-   `/usr/local/incus/` (private-prefixed, no system-path pollution), the
-   daemon lifecycle (`rc.incus`), and array start/stop hooks. This is the
-   only piece that can actually install/run `incusd` — the API plugin has no
-   way to do OS-level work.
+Images are built with `distrobuilder`, which comes with the plugin.
 
-2. **`incus-init.sh` (config-driven preseed)** — Runs on every array start
-   (and via the settings page's Apply button). Reads `incus.cfg` and
-   ensures the storage pool, the `agent-block-lan` network ACL, the
-   `agentbr0` bridge, and the `agent-jail` profile all exist and match
-   config. Intended to be re-run: missing objects are created, and the ACL and
-   profile bodies are re-applied every run. Never hardcodes policy.
+### Build tools
 
-3. **`unraid-api-plugin-incus/`** — NestJS/GraphQL plugin for Unraid's newer
-   `unraid-api` system, plus a `web/` Vue 3 frontend compiled to a custom
-   element (`<incus-settings-app>`) embedded in the classic settings page.
-   Manages containers and images at runtime by speaking the **Incus REST API
-   directly over its unix socket** — never shells out to the `incus` CLI for
-   anything the API can do. `incus.cfg` is the single source of truth for
-   both the shell init and the API plugin; the API plugin mirrors it into
-   `incus.json` and keeps both in sync.
+Use Node.js 22.22.2 or a newer 22.x, and npm 11.9.0, and run `npm ci` in `unraid-api-plugin-incus/` and in
+its `web/`. Unraid supplies the API part's framework packages when it runs. For type checks, the repo
+has fixed versions of them and a local stand-in for `@unraid/shared`, so you don't need a copy of Unraid's
+own code.
 
-## Configuration (`/boot/config/plugins/incus/incus.cfg`)
+The page stays on TypeScript 5: vue-tsc 3.3.13 still loads `typescript/lib/tsc`, which TypeScript 7.0.2
+no longer has. Move on only when Vue's type checker can use the new layout. Keep Vitest and its coverage
+package on the same version.
 
-Single source of truth for both the shell init and the API plugin. Current defaults:
+### Release it
 
-| Key | Default | Notes |
-|---|---|---|
-| `SERVICE` | `disabled` | Set to `enabled` to autostart on array start |
-| `INCUS_DIR` | `/mnt/user/appdata/incus` | Persistent daemon state — must be on the array |
-| `STORAGE_DRIVER` | `dir` | `dir` needs no existing pool and always works — the default. `zfs` is opt-in (site-specific pool layout, no safe auto-detect) |
-| `STORAGE_SOURCE` | `nvme/incus` | Only used when `STORAGE_DRIVER=zfs`; ignored for `dir` |
-| `STORAGE_POOL_NAME` | `default` | Incus storage pool name |
-| `JAIL_BRIDGE` / `JAIL_SUBNET` | `agentbr0` / `198.18.0.1/24` | RFC 2544 benchmark range, won't collide with home LANs |
-| `JAIL_NAT` / `JAIL_IPV6` | `true` / `none` | IPv6 must remain `none`; initialization fails closed otherwise |
-| `ACL_BLOCK` | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10` | LAN, link-local, and Tailscale CGNAT egress reject list |
-| `ACL_ALLOW` | *(empty)* | Allow-holes punched before the block rules (e.g. a local LLM / Axon) |
-| `ACL_DEFAULT_EGRESS` / `ACL_DEFAULT_INGRESS` | `allow` / `drop` | Deny-list model — Internet allowed by default, block rules still apply |
-| `JAIL_IMAGE` | `images:debian/trixie/cloud` | Must be a `/cloud` variant for cloud-init |
-| `JAIL_NESTING` | `false` | `true` = nested docker/incus inside the container |
-| `JAIL_CPU` / `JAIL_MEMORY` | `2` / `4GiB` | Empty = no cap |
-| `JAIL_WORKSPACE_ROOT` | `/srv/agent-jails` | Host dir holding per-container workspaces, bind-mounted with idmap shifting. It must resolve beneath `/srv` or `/mnt`, use real persistent storage rather than tmpfs, and ideally use a real device mount rather than `/mnt/user` (FUSE doesn't support idmapped mounts). |
-| `JAIL_AGENT_UID` / `JAIL_AGENT_GID` | `1000` / `1000` | In-container agent user uid/gid |
-| `JAIL_BIND_MOUNTS` | *(empty)* | Comma-separated `host:container[:ro|rw]` triples. Sources must resolve beneath `/srv` or `/mnt`, or beneath `/boot/config/plugins/incus/bind-mounts`; mode defaults to `ro`, and sources in the plugin bind directory must remain `ro`. Copy curated agent config there rather than exposing host home/system paths. |
-| `TS_AUTHKEY` | *(empty)* | When set, newly launched containers run `tailscale up --authkey=...` on launch — best-effort, silently skipped if the image lacks `tailscale` |
+Before a release, run the API part's tests and type checks, the page's type check and build,
+`scripts/verify-classic-package.sh` and the live test of the block. The release's values must match
+`release-manifest.json`. [`MANIFEST.md`](MANIFEST.md) has the exact checksum of the package, how it is
+built, what it holds, and what can't be proven about where its parts came from.
 
-## Features
+The installer checks the SHA-256 before it installs anything. It keeps the previous `.txz` and the
+previous API part. If the new API part doesn't load, both go back to the old version, or are removed if
+there was none.
 
-- **Settings UI** — a tabbed Vue 3 page (Builder / Dev containers / Config)
-  embedded in Unraid's classic settings, talking to the API plugin over
-  GraphQL.
-- **Containers tab** — live dashboard of running containers with resource
-  usage, a Launch form (pick any tracked built image or the configured
-  default), and a per-container **Details** panel showing the config Incus
-  actually merges from profile + instance overrides (image, profiles,
-  storage pool, bridge, effective CPU/memory limits, `/workspace` host path)
-  — CPU limit, memory limit, and workspace path can each be overridden or
-  reset back to the profile default independently. Every container gets its
-  own workspace subdirectory by default, so concurrent containers don't
-  share writes.
-- **Builder tab** — builds custom container images with `distrobuilder`
-  (bundled under the same private prefix as `incusd`), tracked in an image
-  registry with master/variant support (one "golden master" image is
-  exclusive and becomes the default new containers launch from). Package
-  selection is a single unified search box hitting apt/npm/PyPI/Homebrew
-  concurrently and merging results into one relevance-ranked list — apt
-  results become OS packages, npm/PyPI results become post-install commands.
-  Starting points include saveable presets, previously built images, and
-  best-effort imports from `devcontainer.json` (maps base image + recognized
-  features), `mise.toml` / `.tool-versions` (bakes `mise` itself into the
-  image system-wide via its official installer, pinning the declared tool
-  versions), and dotfiles-repo bootstrap via `mise bootstrap`. Imports report
-  what they couldn't map rather than guessing or dropping it silently.
-- **Config tab** — edits every `incus.cfg` key above through the UI,
-  including chip-based CIDR editors for Blocked CIDRs / Allow-holes
-  (type-a-CIDR-and-press-Add/Enter, validated, duplicates rejected) instead
-  of a raw comma-separated text field.
-- **Exec/terminal** — in-container shell access over GraphQL subscriptions
-  (`graphql-ws` on the same `/graphql` endpoint as the rest of the API).
+Everything for Community Applications is in the public `dinglebear-ai/unraid` repo. Publishing still
+needs a clean Validate and Scan in their portal, a test on a clean Unraid, and a review by hand.
 
-## Development dependencies
-
-Use Node.js 22.22.2 or newer in the 22.x line and npm 11.9.0 for the
-locked backend and frontend installs (`npm ci` in each package). Backend
-runtime framework dependencies remain peers supplied by Unraid; pinned
-development proxies and the local `@unraid/shared` fixture make typechecking
-reproducible without a sibling host checkout.
-
-The frontend retains TypeScript 5: vue-tsc 3.3.13 still loads
-`typescript/lib/tsc`, which TypeScript 7.0.2 does not export. Upgrade that
-compiler only when Vue's typechecker supports its package layout. Vitest and
-its coverage provider must move together at matching versions.
-
-## Install and compatibility
-
-The classic `.plg` and the `unraid-api-plugin-incus` backend are separate host
-integration points. A release package may carry the matching API payload and
-install it transactionally; older/classic-only artifacts do not. Requirements:
-
-- x86_64 Unraid host with glibc 2.38 or newer and user namespaces;
-- a real persistent `INCUS_DIR` and workspace root;
-- Node.js 22-compatible `unraid-api` when using the settings/backend features;
-- release values matching `release-manifest.json`.
-
-1. Install the `.plg` from Community Apps or the anonymous direct URL
-   `https://raw.githubusercontent.com/dinglebear-ai/unraid/main/plugins/incus/incus.plg` — it lays down
-   the repackaged Incus runtime under `/usr/local/incus/` and a default
-   `incus.cfg` (never overwriting an existing one).
-2. Check `/var/log/syslog` for either `API plugin installed and verified` or
-   the explicit `classic-only mode` message. In classic-only mode, the Incus
-   CLI/lifecycle works but the Settings tabs, builder registry, GraphQL launch,
-   dashboard widget, and browser terminal require deployment of the API plugin.
-3. For a development/manual API deployment, build `unraid-api-plugin-incus`,
-   stage its `dist/`, `package.json`, and locked production `node_modules` as
-   `/usr/local/emhttp/plugins/incus/api-plugin/`, then run:
-
-   ```bash
-   /usr/local/emhttp/plugins/incus/scripts/install-api-plugin.sh
-   tail -f /var/log/graphql-api.log
-   ```
-
-   The installer verifies a fresh post-restart module-init log entry, keeps
-   `/usr/local/unraid-api/node_modules/unraid-api-plugin-incus.rollback`, and
-   restores it if reload verification fails.
-4. Edit `/boot/config/plugins/incus/incus.cfg` (or use the Config tab after
-   API verification): set `SERVICE=enabled`, adjust
-   `JAIL_WORKSPACE_ROOT` to a real device mount, and `STORAGE_SOURCE` if
-   using `zfs`.
-5. Start the array (or manually: `/etc/rc.d/rc.incus start &&
-   /usr/local/emhttp/plugins/incus/scripts/incus-init.sh`).
-6. Preflight gates the daemon. Check `/var/log/incusd.log` and
-   `$INCUS_DIR/plugin-health`; failed startup rolls back partial daemon/lxcfs
-   state. At array start, a failed `incus-init.sh` is retried with backoff and a
-   time limit; a rejected `incus.cfg` is not retried. If it still fails, the
-   daemon stays up with the network state stored in the Incus database, which
-   can include steps a failed attempt already applied. `plugin-health` then
-   reports `status=degraded` with a one-line reason: the failing command and
-   its Incus error, a timeout, or the last line `incus-init.sh` printed. A
-   rejected config is reported as `incus.cfg rejected:` and is not retried;
-   other `FATAL:` lines, such as a missing storage pool, are retried. An
-   Unraid alert is raised, and syslog has the full output under the
-   `incus-init` and `incus-init-output` tags. The settings page and dashboard
-   show the degraded state and its reason. Only a successful `incus-init.sh`
-   run clears it: restarting the daemon or running `rc.incus status` does not.
-   A failed Settings Apply also records it.
-   While degraded, the watchdog retries `incus-init.sh` with backoff, and it
-   restarts the daemon only after several consecutive failed health checks.
-   Config Apply restores `incus.cfg.known-good` on reconciliation failure.
-
-To uninstall, use the Unraid plugin manager. It stops Incus, removes the API
-backend and reloads `unraid-api`, then removes the classic package while leaving
-`INCUS_DIR` and flash configuration for recovery. Back up those paths before
-manually deleting persistent data.
-
-## Launch a Container
-
-```bash
-# CLI (uses the private-prefixed incus binary)
-/usr/local/incus/bin/incus launch images:debian/trixie/cloud agent1 \
-  --profile default --profile agent-jail
-
-# Verify representative policy paths (also run tests/live-isolation.sh on a
-# disposable host and test your actual NAS/router/service addresses)
-incus exec agent1 -- nc -vz -w2 1.1.1.1 443        # ✓ Internet
-incus exec agent1 -- nc -vz -w2 192.168.1.1 22     # ✗ BLOCKED
-incus exec agent1 -- nc -vz -w2 100.64.0.1 443     # ✗ tailnet BLOCKED
-incus exec agent1 -- ip -6 route                    # no IPv6 default route
-```
-
-Or via GraphQL once the API plugin is loaded (or from the settings page's
-Containers tab):
-```graphql
-mutation { launchJail(name: "agent1") }
-```
-
-## Safety Model
-
-- **No system-lib pollution** — Incus runs from `/usr/local/incus/` with a
-  scoped `LD_LIBRARY_PATH`; nothing else on the box sees its libraries.
-- **Transactional lifecycle** — Preflight runs before startup; later readiness
-  failure cleans up incusd/lxcfs/PID state. `incusd` also needs `nft` and `unsquashfs` on `PATH` or the
-  ACL/build steps hang rather than error.
-- **RAM-boot escape hatch** — Reboot restores a pristine OS; only
-  `INCUS_DIR` (on the array) persists.
-- **Container egress is deny-listed** via Incus network ACLs (nftables under
-  the hood). Default blocked IPv4 ranges are listed above; explicit allow-holes
-  reduce containment and must be reviewed and tested.
-
-## Release, verification, and rollback
-
-`MANIFEST.md` documents the exact artifact hash, provenance limits, build
-procedure, and payload boundary. Maintainers must run backend tests/typechecks,
-frontend typecheck/build, `scripts/verify-classic-package.sh`, and the live
-isolation suite before release. The installer verifies SHA-256 before privileged
-installation and retains one previous `.txz`; API deployment retains one prior
-backend directory. A failed coordinated API activation automatically restores
-both layers (or removes a partial fresh install). Community Applications
-metadata, source, documentation, release assets, and support are maintained in
-the public `dinglebear-ai/unraid` monorepo. Publication still requires a clean
-portal validation, scan, clean-system test, and manual review.
-
-## Repository Structure
+### What's in this folder
 
 ```
 plugins/incus/
 ├── incus.plg                         # Unraid plugin manifest (XML)
-├── packages/
-│   └── incus-unraid-*.txz            # Repackaged Incus binaries + emhttp tree
+├── release-manifest.json             # Version, package name and checksum of the release
 ├── source/usr/local/emhttp/plugins/incus/
-│   ├── IncusSettings.page             # Classic settings page entry point
+│   ├── IncusSettings.page             # Settings page entry point
+│   ├── IncusDashboard.page            # Dashboard box
 │   ├── incus.cfg                      # Default config
 │   ├── scripts/
-│   │   ├── rc.incus                   # Daemon lifecycle
-│   │   ├── incus-env.sh               # LD_LIBRARY_PATH scoping
-│   │   ├── incus-preflight.sh         # Host capability check
-│   │   ├── incus-init.sh              # Config-driven preseed
-│   │   └── apply-settings.sh          # Settings page "Apply" handler
+│   │   ├── rc.incus                   # Starts and stops Incus
+│   │   ├── incus-env.sh               # Paths and libraries for Incus
+│   │   ├── incus-preflight.sh         # Checks the server first
+│   │   ├── incus-init.sh              # Sets up what incus.cfg asks for
+│   │   ├── incus-health.sh            # Writes plugin-health
+│   │   ├── incus-watchdog.sh          # Restarts Incus when it stops answering
+│   │   ├── install-api-plugin.sh      # Adds the API part
+│   │   └── apply-settings.sh          # Runs when you press Apply
 │   ├── event/
-│   │   ├── disks_mounted              # Array-start hook
-│   │   └── unmounting_disks           # Array-stop hook
+│   │   ├── disks_mounted              # Runs when the array starts
+│   │   └── unmounting_disks           # Runs when the array stops
 │   ├── templates/
 │   │   └── agent-jail-profile.yaml.tmpl
 │   └── web/
-│       └── incus-settings.{js,css}    # Built Vue 3 custom element (from web/)
+│       └── incus-settings.{js,css}    # The built settings page (from web/)
 └── unraid-api-plugin-incus/          # NestJS/GraphQL API plugin
-    ├── index.ts                       # Plugin entry point + GraphQL SDL extension
+    ├── index.ts                       # Entry point and GraphQL additions
     ├── src/
-    │   ├── incus.service.ts           # Incus REST API client
-    │   ├── incus-exec.service.ts      # Exec/terminal over GraphQL subscriptions
-    │   ├── incus-image-builder.service.ts   # distrobuilder image builds
+    │   ├── incus.service.ts           # Talks to Incus
+    │   ├── incus-exec.service.ts      # Terminal over GraphQL subscriptions
+    │   ├── incus-image-builder.service.ts   # Builds images with distrobuilder
     │   ├── incus-package-search.service.ts  # apt/npm/PyPI/Homebrew search
-    │   ├── incus-builder-presets.service.ts # Saveable builder presets
+    │   ├── incus-builder-presets.service.ts # Saved builder presets
     │   ├── incus.resolver.ts          # GraphQL resolvers
     │   ├── config.entity.ts           # Config entity
-    │   └── config-sync.service.ts     # incus.cfg <-> incus.json sync
-    ├── web/                            # Vue 3 frontend source (builds to dist-web/)
+    │   └── config-sync.service.ts     # Keeps incus.cfg and incus.json the same
+    ├── web/                            # The settings page in Vue 3 (builds to dist-web/)
     ├── package.json
     └── tsconfig.json
 ```
 
+The finished `incus-unraid-*.txz` is attached to GitHub releases and not stored here.
+
 ## License
 
-MIT — see [LICENSE](../../LICENSE).
+MIT. See [LICENSE](../../LICENSE).
 
 Not affiliated with the LinuxContainers/Incus project or Unraid.
