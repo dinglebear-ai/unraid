@@ -1,0 +1,16 @@
+name: @PROFILE@
+description: "Provider-owned unprivileged container network profile; no host binds or provisioning hooks"
+
+config:
+  boot.autostart: "false"
+  security.privileged: "false"
+  security.nesting: "false"
+  security.idmap.isolated: "true"
+  limits.cpu: "@CPU@"
+  limits.memory: "@MEMORY@"
+
+devices:
+  eth0:
+    type: nic
+    name: eth0
+    network: "@BRIDGE@"

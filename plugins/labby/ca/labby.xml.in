@@ -1,0 +1,8 @@
+<Plugin>
+  <PluginURL>https://github.com/dinglebear-ai/unraid/releases/download/labby-plugin-latest/labby.plg</PluginURL>
+  <Name>Labby Gateway</Name>
+  <Category>Tools:Utilities</Category>
+  <Overview>Run Labby and its local stdio servers inside a persistent Linux guest. Requires a mounted array and Incus-compatible host. Loopback access by default.</Overview>
+  <Support>https://github.com/dinglebear-ai/unraid/issues</Support>
+  <Icon>https://raw.githubusercontent.com/dinglebear-ai/unraid/main/plugins/labby/source/usr/local/emhttp/plugins/labby/labby.png</Icon>
+</Plugin>

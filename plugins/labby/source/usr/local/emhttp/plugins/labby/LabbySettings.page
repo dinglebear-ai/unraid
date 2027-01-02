@@ -1,0 +1,97 @@
+Menu="Utilities"
+Title="Labby Gateway"
+Icon="labby.png"
+Tag="labby"
+---
+<?php
+/* The configuration endpoint validates Unraid's session/CSRF and all input.
+ * This page only displays settings and the status of the owned gateway. */
+$labby_csrf = $var['csrf_token'] ?? '';
+if ($labby_csrf === '') {
+    $labby_csrf = @parse_ini_file('/usr/local/emhttp/state/var.ini')['csrf_token'] ?? '';
+}
+$labby_web = '/usr/local/emhttp/plugins/labby/web';
+$labby_v = @filemtime("$labby_web/labby-settings.js") ?: '0';
+?>
+<link rel="stylesheet" href="/plugins/labby/web/labby-settings.css?v=<?= $labby_v ?>">
+<section id="labby-gateway" class="lg-workspace" aria-labelledby="lg-title">
+  <svg aria-hidden="true" class="lg-icon-library" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="lg-i-gateway" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h7.5V14M6.5 10v7.5H14"/></symbol>
+    <symbol id="lg-i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14-5L3 9m0-5v5h5m-4 4a8 8 0 0 0 14 5l3-3m0 5v-5h-5"/></symbol>
+    <symbol id="lg-i-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+    <symbol id="lg-i-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9l8-4.5Zm0 9 8-4.5M4 7.5l8 4.5v9"/></symbol>
+    <symbol id="lg-i-network" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="5" rx="1"/><rect x="2" y="16" width="8" height="5" rx="1"/><rect x="14" y="16" width="8" height="5" rx="1"/><path d="M12 8v4m-6 4v-4h12v4"/></symbol>
+    <symbol id="lg-i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 3v6c0 4-3 7-8 9-5-2-8-5-8-9V6l8-3Zm-3 9 2 2 4-4"/></symbol>
+    <symbol id="lg-i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 5 13 7-13 7V5Z"/></symbol>
+    <symbol id="lg-i-stop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="6" y="6" width="12" height="12" rx="1.5"/></symbol>
+    <symbol id="lg-i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="var(--lg-card)"/><circle cx="15" cy="12" r="2" fill="var(--lg-card)"/><circle cx="10" cy="17" r="2" fill="var(--lg-card)"/></symbol>
+  </svg>
+  <header class="lg-heading">
+    <div class="lg-heading-copy">
+      <svg class="lg-icon lg-heading-icon" aria-hidden="true"><use href="#lg-i-gateway"/></svg>
+      <div><h2 id="lg-title">Labby Gateway</h2>
+      <p>Manage the gateway service, its isolated runtime and local connection.</p></div>
+    </div>
+    <div class="lg-heading-actions">
+      <span id="lg-health" class="lg-badge" data-health="unknown" role="status">Checking…</span>
+      <button type="button" id="lg-refresh" class="lg-button"><svg class="lg-icon" aria-hidden="true"><use href="#lg-i-refresh"/></svg>Refresh</button>
+    </div>
+  </header>
+  <noscript><p>This settings page requires JavaScript.</p></noscript>
+  <p id="lg-notice" class="lg-notice" role="status" aria-live="polite" hidden></p>
+  <div class="lg-layout">
+    <div class="lg-stack">
+      <section class="lg-card" aria-labelledby="lg-service-title">
+        <h3 id="lg-service-title"><svg class="lg-icon" aria-hidden="true"><use href="#lg-i-activity"/></svg>Service controls</h3>
+        <div class="lg-actions">
+          <button type="button" id="lg-start" class="lg-button" disabled><svg class="lg-icon" aria-hidden="true"><use href="#lg-i-play"/></svg>Start</button>
+          <button type="button" id="lg-stop" class="lg-button" disabled><svg class="lg-icon" aria-hidden="true"><use href="#lg-i-stop"/></svg>Stop</button>
+          <button type="button" id="lg-restart" class="lg-button" disabled><svg class="lg-icon" aria-hidden="true"><use href="#lg-i-refresh"/></svg>Restart</button>
+        </div>
+        <dl class="lg-kv"><dt>Service configuration</dt><dd id="lg-service-value">—</dd><dt>Runtime provider</dt><dd id="lg-runtime-value">—</dd><dt>Running version</dt><dd id="lg-version-value">—</dd></dl>
+        <p class="lg-muted">Stopping the gateway keeps its guest and persistent data.</p>
+      </section>
+      <section class="lg-card" aria-labelledby="lg-connection-title">
+        <h3 id="lg-connection-title"><svg class="lg-icon" aria-hidden="true"><use href="#lg-i-network"/></svg>Connection</h3>
+        <dl class="lg-kv"><dt>Configured bind</dt><dd id="lg-configured-bind" class="lg-mono">—</dd><dt>Active bind</dt><dd id="lg-active-bind" class="lg-mono">—</dd><dt>Verified endpoint</dt><dd id="lg-endpoint" class="lg-mono">—</dd></dl>
+        <p class="lg-muted">A loopback bind is local to the server. It is not a browser address on this device.</p>
+      </section>
+    </div>
+    <form id="lg-form" class="lg-card lg-form" aria-labelledby="lg-config-title">
+      <div class="lg-section-heading">
+        <h3 id="lg-config-title"><svg class="lg-icon" aria-hidden="true"><use href="#lg-i-settings"/></svg>Configuration</h3>
+        <span id="lg-dirty" class="lg-muted" role="status"></span>
+      </div>
+      <fieldset id="lg-fields" disabled>
+        <legend class="lg-sr-only">Gateway configuration</legend>
+        <div class="lg-field">
+          <label for="lg-service">Service</label>
+          <div><select id="lg-service" name="SERVICE"><option value="disabled">Disabled</option><option value="enabled">Enabled</option></select><p class="lg-help">Allow the service to start. Saving does not start or restart it.</p></div>
+        </div>
+        <div class="lg-field">
+          <label for="lg-runtime">Runtime provider</label>
+          <div><select id="lg-runtime" name="RUNTIME"><option value="managed">Managed Incus runtime</option><option value="external">Existing Incus runtime (opt-in)</option></select><p class="lg-help">External mode uses an existing provider without taking ownership of it. Do not switch providers while a gateway runtime lease exists.</p></div>
+        </div>
+        <div class="lg-field">
+          <label for="lg-host">Gateway host</label>
+          <div><input id="lg-host" name="HTTP_HOST" value="127.0.0.1" readonly aria-describedby="lg-host-help"><p id="lg-host-help" class="lg-help">The initial plugin release supports a server-local loopback binding only.</p></div>
+        </div>
+        <div class="lg-field">
+          <label for="lg-port">Gateway port</label>
+          <div><input id="lg-port" name="HTTP_PORT" type="number" min="1" max="65535" step="1" value="8765" required><p class="lg-help">TCP port for the local gateway. An existing listener on that port may prevent startup.</p></div>
+        </div>
+      </fieldset>
+      <div class="lg-safety">
+        <svg class="lg-icon" aria-hidden="true"><use href="#lg-i-shield"/></svg>
+        <div><strong>Local access by default</strong><p>The gateway remains server-local. Only the fixed service operations above are available here; there is no arbitrary command runner.</p></div>
+      </div>
+      <div class="lg-form-actions">
+        <span class="lg-muted">Apply only saves the selected settings.</span>
+        <button type="button" id="lg-reset" class="lg-button" disabled>Discard changes</button>
+        <button type="submit" id="lg-save" class="lg-button lg-primary" disabled>Apply</button>
+      </div>
+    </form>
+  </div>
+</section>
+<script>window.csrf_token = <?= json_encode((string) $labby_csrf, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script src="/plugins/labby/web/labby-settings.js?v=<?= $labby_v ?>" defer></script>
