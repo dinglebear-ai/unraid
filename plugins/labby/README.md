@@ -28,6 +28,24 @@ Fresh installs use the pinned Labby integration owner bootstrap. Existing
 gateway identities are not reset. Uninstall stops the owned guest and retains
 its data, config and runtime lease. It does not remove unrelated guests.
 
+## Native qualification evidence
+
+A single disposable licensed Unraid 7.3.2 x86_64 VM, with an XFS array and
+no existing Incus runtime, verified the exact candidate runtime and plugin
+archives through the native plugin installer (using locally pre-staged
+checksum-verified test artifacts, not published URLs). Managed first enable
+booted the pinned guest and reached Labby 2.11.0 readiness. Authentication,
+required isolated stdio reads, service restart, array stop/start, RAM reboot
+restore from flash, and uninstall retention were exercised. Restart and
+reboot preserved the same gateway owner and bearer configuration. Removing
+the plugin stopped only its owned guest and retained state and runtime
+lease; lease release correctly refused until the disposable test instance
+was explicitly removed, then stopped and removed the managed runtime.
+
+The test did not qualify public download URLs, coexistence with a separately
+installed classic Incus plugin, or the uvx launcher. The exact release
+artifact still needs its qualification decision and release verification.
+
 ## Build and qualification
 
 From this directory run `python3 scripts/package.py /tmp/labby-preview`.
