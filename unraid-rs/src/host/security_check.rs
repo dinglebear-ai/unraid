@@ -85,12 +85,12 @@ pub(super) fn run(locations: &Locations, sources: &Sources) -> Result<Value, Hos
         if find(&vars, switch) == Some("no") {
             report.checked.push(what);
         } else if let Some(shares) = report.take(what, read_ini(locations, file)) {
-            exports(protocol, &shares, &mut report.findings);
+            exports(protocol, &shares, &mut report);
         }
     }
     let web = read_ini(locations, "nginx.ini");
     if let Some(web) = report.take("the web page's encryption and remote access", web) {
-        web_page(&web, &mut report.findings);
+        web_page(&web, &mut report);
     }
     let password = root_password_is_set(&sources.shadow);
     if report.take("the root password", password) == Some(false) {
@@ -124,7 +124,7 @@ pub(super) fn run(locations: &Locations, sources: &Sources) -> Result<Value, Hos
         "folders of this box such as /boot, devices and single privileges aren't looked at",
     );
     report.skip(
-        "SSH, VM screens and extra Samba settings",
+        "SSH, FTP, VM screens and extra Samba settings",
         "this doesn't read those settings",
     );
     report.skip(
@@ -184,8 +184,14 @@ fn seen(source: &'static str, detail: impl Into<String>) -> Evidence {
 
 // ── settings ──────────────────────────────────────────────────────────────────
 
+const NO_SETTING: &str = "Unraid's files don't have the setting";
+
 fn services(vars: &[Section], report: &mut Report) {
-    report.checked.push("Telnet and UPnP");
+    if find(vars, "USE_TELNET").is_some() && find(vars, "USE_UPNP").is_some() {
+        report.checked.push("Telnet and UPnP");
+    } else {
+        report.skip("Telnet and UPnP", NO_SETTING);
+    }
     if find(vars, "USE_TELNET") == Some("yes") {
         report.findings.push(
             Finding::new(
@@ -210,11 +216,37 @@ fn services(vars: &[Section], report: &mut Report) {
     }
 }
 
-fn exports(protocol: &str, shares: &[Section], findings: &mut Vec<Finding>) {
+/// What everyone may do by an NFS rule such as `*(rw,no_root_squash) 10.0.0.2(ro)`.
+/// On a private share that is all that guards it.
+fn nfs_for_everyone(rules: &str) -> Option<&'static str> {
+    let options = rules.split_whitespace().filter_map(|rule| {
+        let (host, options) = rule.split_once('(').unwrap_or((rule, ""));
+        (host == "*").then_some(options)
+    });
+    options
+        .map(|options| {
+            let writes = options
+                .trim_end_matches(')')
+                .split(',')
+                .any(|word| word == "rw");
+            if writes { "public" } else { "secure" }
+        })
+        .min()
+}
+
+fn exports(protocol: &str, shares: &[Section], report: &mut Report) {
     for share in shares {
         let (Some(export), Some(security)) = (share.get("export"), share.get("security")) else {
+            // The part before the first share has nothing at all.
+            if !share.name.is_empty() {
+                report.skip(&format!("{} over {protocol}", share.name), NO_SETTING);
+            }
             continue;
         };
+        let by_rule = (protocol == "NFS" && security == "private")
+            .then(|| nfs_for_everyone(share.get("hostList").unwrap_or_default()))
+            .flatten();
+        let security = by_rule.unwrap_or(security);
         if !export.starts_with('e') {
             continue;
         }
@@ -244,7 +276,7 @@ fn exports(protocol: &str, shares: &[Section], findings: &mut Vec<Finding>) {
             _ => continue,
         };
         let hidden = if export.contains('h') { ", hidden" } else { "" };
-        findings.push(
+        report.findings.push(
             Finding::new(severity, &share.name, problem)
                 .evidence(seen(
                     if protocol == "SMB" {
@@ -252,10 +284,15 @@ fn exports(protocol: &str, shares: &[Section], findings: &mut Vec<Finding>) {
                     } else {
                         "sec_nfs.ini"
                     },
-                    format!("{protocol} export is on{hidden}, security={security}"),
+                    match by_rule {
+                        Some(_) => "NFS export is on, and its rule names every host (*)".to_owned(),
+                        None => format!("{protocol} export is on{hidden}, security={security}"),
+                    },
                 ))
                 .next(if is_flash {
                     "Set Export to No under Main > Flash unless you need it."
+                } else if by_rule.is_some() {
+                    "If that isn't what you want, name the hosts in the share's NFS rule."
                 } else {
                     "If that isn't what you want, set the share's security to Private."
                 }),
@@ -263,7 +300,11 @@ fn exports(protocol: &str, shares: &[Section], findings: &mut Vec<Finding>) {
     }
 }
 
-fn web_page(web: &[Section], findings: &mut Vec<Finding>) {
+fn web_page(web: &[Section], report: &mut Report) {
+    if find(web, "NGINX_USESSL").is_none() {
+        report.skip("the web page's encryption", NO_SETTING);
+    }
+    let findings = &mut report.findings;
     if find(web, "NGINX_USESSL") == Some("no") {
         findings.push(
             Finding::new(
@@ -733,6 +774,25 @@ mod tests {
         assert_eq!(problems(&report).len(), 1, "{report}");
         let gaps = report["not_checked"].as_array().unwrap().len();
         assert_eq!(gaps, 4 + 4, "{report}");
+    }
+
+    #[test]
+    fn a_private_nfs_share_for_every_host_isnt_private() {
+        for (rules, open_to_all) in [
+            ("*(rw,sec=sys,no_root_squash)", Some("public")),
+            ("10.0.0.2(rw) *(ro,all_squash)", Some("secure")),
+            ("*(ro) *(rw)", Some("public")),
+            ("10.0.0.0/24(rw) *.lan(rw)", None),
+            ("", None),
+        ] {
+            assert_eq!(nfs_for_everyone(rules), open_to_all, "{rules}");
+        }
+        let text = "[\"media\"]\nexport=\"e\"\nsecurity=\"private\"\nhostList=\"*(rw)\"\n[\"x\"]\nexport=\"e\"\n";
+        let mut report = Report::default();
+        exports("NFS", &super::super::storage::parse_ini(text), &mut report);
+        assert_eq!(report.findings.len(), 1);
+        assert_eq!(report.findings[0].severity, Severity::Warning);
+        assert_eq!(report.not_checked.len(), 1);
     }
 
     #[test]

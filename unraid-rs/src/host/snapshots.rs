@@ -130,6 +130,12 @@ impl Target {
             .join(&self.share)
     }
 
+    /// `None` when that can't be told.
+    fn has(&self, locations: &Locations, snapshot: &str) -> Option<bool> {
+        let all = self.snapshots(locations).ok()?;
+        Some(all.iter().any(|found| found.snapshot == snapshot))
+    }
+
     fn snapshots(&self, locations: &Locations) -> Result<Vec<Snapshot>, HostError> {
         let found: Vec<(String, Option<u64>)> = match &self.place {
             Place::Zfs(dataset) => {
@@ -185,6 +191,17 @@ impl Target {
             })
             .collect())
     }
+}
+
+/// A program that was stopped for taking long can still finish its work.
+fn unsure(snapshot: &str) -> HostError {
+    HostError::new(
+        ErrorCode::Unavailable,
+        format!(
+            "It took too long to tell whether that worked for {snapshot}. Look at snapshot_list \
+             before you try again."
+        ),
+    )
 }
 
 fn ensure(ok: bool, otherwise: &str) -> Result<(), HostError> {
@@ -252,7 +269,7 @@ pub(super) fn take(locations: &Locations, disk: &str, share: &str) -> Result<Val
     let name = format!("{OURS}{}", chrono::Utc::now().format(STAMP));
     let done = match &target.place {
         Place::Zfs(dataset) => {
-            program::run("zfs", &["snapshot", &format!("{dataset}@{name}")], LIMIT)?
+            program::run("zfs", &["snapshot", &format!("{dataset}@{name}")], LIMIT)
         }
         Place::Btrfs(source) => {
             let folder = target.folder(locations);
@@ -269,14 +286,15 @@ pub(super) fn take(locations: &Locations, disk: &str, share: &str) -> Result<Val
                     &path.to_string_lossy(),
                 ],
                 LIMIT,
-            )?
+            )
         }
     };
-    let there = target
-        .snapshots(locations)?
-        .into_iter()
-        .any(|snapshot| snapshot.snapshot == name);
-    ensure(done.success && there, "The snapshot wasn't taken.")?;
+    // A busy pool can take longer than the limit, and do it all the same.
+    let there = target.has(locations, &name).ok_or_else(|| unsure(&name))?;
+    if done.is_err() && !there {
+        return Err(unsure(&name));
+    }
+    ensure(there, "The snapshot wasn't taken.")?;
     Ok(json!({
         "disk": disk, "share": share, "snapshot": name,
         "note": "It covers this share on this disk only, and datasets inside it aren't part of it. \
@@ -323,10 +341,10 @@ pub(super) fn delete(
         found.taken_by_this_server,
         "This server didn't take that snapshot, so it doesn't delete it.",
     )?;
-    match &target.place {
+    let done = match &target.place {
         // Without -r and -R it deletes this one or nothing.
         Place::Zfs(dataset) => {
-            program::run("zfs", &["destroy", &format!("{dataset}@{snapshot}")], LIMIT)?
+            program::run("zfs", &["destroy", &format!("{dataset}@{snapshot}")], LIMIT)
         }
         Place::Btrfs(_) => {
             let folder = target.folder(locations);
@@ -336,14 +354,19 @@ pub(super) fn delete(
                 "btrfs",
                 &["subvolume", "delete", &path.to_string_lossy()],
                 LIMIT,
-            )?
+            )
         }
     };
-    let left = target.snapshots(locations)?;
-    ensure(
-        !left.iter().any(|left| left.snapshot == snapshot),
-        "The snapshot is still there. Something may be using it.",
-    )?;
+    match (target.has(locations, snapshot), done) {
+        (Some(false), _) => {}
+        (Some(true), Ok(_)) => {
+            ensure(
+                false,
+                "The snapshot is still there. Something may be using it.",
+            )?;
+        }
+        _ => return Err(unsure(snapshot)),
+    }
     Ok(json!({"deleted": snapshot, "disk": disk, "share": share}))
 }
 

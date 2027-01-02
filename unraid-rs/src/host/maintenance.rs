@@ -45,7 +45,7 @@ fn refuse(message: impl Into<String>) -> HostError {
 
 // ── mover ─────────────────────────────────────────────────────────────────────
 
-fn mover_runs(sources: &Sources) -> Result<bool, HostError> {
+pub(super) fn mover_runs(sources: &Sources) -> Result<bool, HostError> {
     Ok(program::run(sources.mover, &["status"], QUICK)?.success)
 }
 

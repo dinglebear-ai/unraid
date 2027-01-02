@@ -294,8 +294,19 @@ impl Mounts {
 
     /// Whether anything is mounted below `path`, whatever is mounted there itself.
     pub fn any_inside(&self, path: &Path) -> bool {
-        let mut mounts = self.0.iter();
-        mounts.any(|mount| mount.point != path && mount.point.starts_with(path))
+        self.inside(path).next().is_some()
+    }
+
+    /// What is mounted below `path`, as paths from there. Without the snapshots that
+    /// ZFS mounts for a few minutes when someone looks at them.
+    pub fn inside<'a>(&'a self, path: &'a Path) -> impl Iterator<Item = &'a Path> {
+        let below = self
+            .0
+            .iter()
+            .map(move |mount| mount.point.strip_prefix(path));
+        below
+            .flatten()
+            .filter(|rest| !rest.as_os_str().is_empty() && !rest.iter().any(|part| part == ".zfs"))
     }
 
     /// Whether the mount at `path` is a ZFS dataset inside the pool or disk

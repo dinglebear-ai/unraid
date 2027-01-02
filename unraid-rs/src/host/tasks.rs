@@ -97,11 +97,22 @@ impl Tasks {
         }
     }
 
-    pub fn cancel(&self) -> Value {
+    /// Without an ID it cancels whatever runs.
+    pub fn cancel(&self, id: Option<&str>) -> Result<Value, HostError> {
         if let Some(task) = lock(&self.last).as_ref() {
+            if id.is_some_and(|id| id != task.id) {
+                return Err(HostError::new(
+                    ErrorCode::NotFound,
+                    format!(
+                        "That job isn't the last one any more, so nothing was cancelled. The last \
+                         one is {}: {}.",
+                        task.id, task.what
+                    ),
+                ));
+            }
             task.cancelled.store(true, Ordering::Relaxed);
         }
-        self.status()
+        Ok(self.status())
     }
 
     /// Stop what is running and give it a moment to tidy up, for when the helper
@@ -255,7 +266,10 @@ mod tests {
             .unwrap();
         let second = tasks.start("second".into(), |_| Ok(Value::Null));
         assert!(second.unwrap_err().message.contains("first"));
-        tasks.cancel();
+        assert!(tasks.cancel(Some("task-0")).is_err());
+        assert_eq!(tasks.status()["state"], "running");
+        let id = tasks.status()["id"].as_str().unwrap().to_owned();
+        tasks.cancel(Some(&id)).unwrap();
         assert_eq!(wait(&tasks)["result"]["error"], "It was cancelled.");
     }
 

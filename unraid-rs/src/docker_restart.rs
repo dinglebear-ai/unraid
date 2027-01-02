@@ -8,8 +8,20 @@ use std::fs;
 
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
+use tokio::sync::RwLock;
 
 use crate::graphql::{UnraidClient, UpstreamError};
+
+/// Held for reading by every restart that is between its stop and its start.
+static RESTARTS: RwLock<()> = RwLock::const_new(());
+
+/// Wait for those before this program ends, which would leave them stopped.
+pub async fn finish_restarts() {
+    let limit = std::time::Duration::from_secs(60);
+    if tokio::time::timeout(limit, RESTARTS.write()).await.is_err() {
+        tracing::warn!("ending while a container is being restarted, so it may stay stopped");
+    }
+}
 
 impl UnraidClient {
     pub async fn docker_restart(&self, id: &str) -> Result<Value> {
@@ -29,9 +41,12 @@ impl UnraidClient {
         let client = self.clone();
         let id = id.to_string();
         let mounts = fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
-        tokio::spawn(async move { client.stop_then_start(&id, own_container(&mounts)).await })
-            .await
-            .context("restarting the container was interrupted")?
+        tokio::spawn(async move {
+            let _running = RESTARTS.read().await;
+            client.stop_then_start(&id, own_container(&mounts)).await
+        })
+        .await
+        .context("restarting the container was interrupted")?
     }
 
     async fn stop_then_start(&self, id: &str, own: Option<String>) -> Result<Value> {
@@ -57,7 +72,13 @@ impl UnraidClient {
                      be stopped: check docker, then use docker_start"
                     ))
                     .into(),
-                    _ => error,
+                    Some(UpstreamError::MissingAction(_)) => error,
+                    // An answer can also get lost, such as when the container is the
+                    // proxy that leads to Unraid.
+                    _ => failed(&format!(
+                        "stopping it failed ({error}), and it was not started again, so it may be \
+                         stopped: check docker, then use docker_start"
+                    )),
                 })?;
         }
         let started = self.docker_start(id).await.map_err(|error| {
