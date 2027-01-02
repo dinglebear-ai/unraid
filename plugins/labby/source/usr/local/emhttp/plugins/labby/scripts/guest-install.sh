@@ -69,7 +69,7 @@ if [[ -e "$pending" ]]; then
     [[ -f "$pending" && ! -L "$pending" && "$(stat -c %u "$pending")" == 0 && "$version" == 2.11.0 ]] || exit 1
     runtime_path="$node_dir/bin:$uv_dir:/usr/local/bin:/usr/bin:/bin"
     as_labby() {
-        runuser -u labby -- env -i HOME=/var/lib/labby LABBY_HOME="$state" \
+        /usr/sbin/runuser -u labby -- env -i HOME=/var/lib/labby LABBY_HOME="$state" \
             XDG_CACHE_HOME=/var/lib/labby/.cache XDG_CONFIG_HOME=/var/lib/labby/.config \
             XDG_DATA_HOME=/var/lib/labby/.local/share PATH="$runtime_path" /usr/local/bin/labby "$@"
     }
