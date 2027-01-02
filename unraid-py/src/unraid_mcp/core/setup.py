@@ -36,14 +36,15 @@ PLUGIN_OPTION_MAP: dict[str, str] = {
 
 # Credentials are a required pair: the server can't authenticate with only half,
 # so the hook refuses to write a partial .env and reports the missing half. These
-# are also the ONLY options wired through ``.mcp.json``'s ``env`` block — they have
-# no package default, so an empty substitution can't shadow a user's
+# are also the ONLY options that ``.mcp.json`` passes under their real names — they
+# have no package default, so an empty substitution can't shadow a user's
 # ``~/.unraid-mcp/.env`` (unlike a var with a default; see issue #137).
 CREDENTIAL_OPTIONS: frozenset[str] = frozenset({"UNRAID_API_URL", "UNRAID_API_KEY"})
 
-# Optional config delivered ONLY through this hook (never ``.mcp.json`` env, to
-# avoid the #137 shadowing trap): the TLS knobs a plugin user needs against a
-# stock Unraid self-signed cert (see issue #172). Written to ``~/.unraid-mcp/.env``
+# Optional config: the TLS knobs a plugin user needs against a stock Unraid
+# self-signed cert (see issue #172). ``.mcp.json`` passes them as
+# ``UNRAID_PLUGIN_*``, which ``config/settings.py`` applies only when filled in, to
+# avoid the #137 shadowing trap. This hook writes them to ``~/.unraid-mcp/.env``
 # when supplied; their absence is normal and never raises an advisory.
 CONFIG_OPTIONS: frozenset[str] = frozenset(PLUGIN_OPTION_MAP.values()) - CREDENTIAL_OPTIONS
 

@@ -7,7 +7,10 @@
       "command": "uvx",
       "args": [
         "unraid-mcp"
-      ]
+      ],
+      "env": {
+        "UNRAID_MCP_TRANSPORT": "stdio"
+      }
     }
   },
   "settings": [

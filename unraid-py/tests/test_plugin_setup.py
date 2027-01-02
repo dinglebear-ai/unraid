@@ -31,9 +31,10 @@ def test_plugin_option_map_matches_manifest_userconfig():
 
     # Delivery split: credential options (no package default) are passed straight
     # through .mcp.json's env; optional config options (which DO have package
-    # defaults) must NOT appear there — an empty substitution would shadow
-    # ~/.unraid-mcp/.env via load_dotenv(override=False) (issue #137). They reach
-    # the server through the setup hook (~/.unraid-mcp/.env) instead.
+    # defaults) must NOT appear there under their real names — an empty
+    # substitution would shadow ~/.unraid-mcp/.env via load_dotenv(override=False)
+    # (issue #137). They travel as UNRAID_PLUGIN_*, and settings.py copies only a
+    # field that was filled in.
     mcp = json.loads((plugin_dir / ".mcp.json").read_text())
     env = mcp["mcpServers"]["unraid-mcp"]["env"]
     for canonical in PLUGIN_OPTION_MAP.values():
@@ -48,7 +49,11 @@ def test_plugin_option_map_matches_manifest_userconfig():
         else:
             assert canonical not in env, (
                 f".mcp.json must not pass {canonical} through env (issue #137 shadowing); "
-                "it is delivered via the setup hook to ~/.unraid-mcp/.env instead."
+                "pass it as UNRAID_PLUGIN_* instead."
+            )
+            plugin_name = canonical.replace("UNRAID_", "UNRAID_PLUGIN_", 1)
+            assert env.get(plugin_name) == f"${{user_config.{canonical.lower()}}}", (
+                f"the plugin form's {canonical} field never reaches the server"
             )
 
 
