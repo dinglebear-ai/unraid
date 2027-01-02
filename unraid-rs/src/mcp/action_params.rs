@@ -152,11 +152,42 @@ pub(super) const ACTION_PARAMETERS: &[(&str, &[&str])] = &[
     ),
     ("disk_usage_result", &["id", "share", "depth", "limit"]),
     ("disk_usage_cancel", &["id"]),
+    ("upgrade_check", &["version"]),
+    ("smart_report", &["disk", "wake_disk"]),
+    ("smart_test", &["disk", "long", "wake_disk"]),
+    ("smart_test_stop", &["disk"]),
+    ("snapshot_take", &["disk", "share"]),
+    ("snapshot_delete", &["disk", "share", "snapshot"]),
+    ("app_backup", &["app", "share", "dry_run"]),
+    ("app_backup_check", &["backup"]),
+    ("app_restore", &["backup"]),
+    ("cleanup_set_aside", &["folder"]),
+    ("cleanup_put_back", &["set_aside"]),
+    ("cleanup_delete", &["set_aside"]),
+    ("script_run", &["script_name"]),
+    ("script_log", &["script_name"]),
+    ("share_create", &["new_share"]),
+    ("metric_history", &["metric", "hours"]),
+    ("config_changes", &["days"]),
 ];
 
 /// Parameters that the dispatcher rejects when omitted for a canonical action.
 pub(super) const REQUIRED_ACTION_PARAMETERS: &[(&str, &[&str])] = &[
+    ("app_backup", &["app", "share"]),
+    ("app_backup_check", &["backup"]),
+    ("app_restore", &["backup"]),
+    ("cleanup_set_aside", &["folder"]),
+    ("cleanup_put_back", &["set_aside"]),
+    ("cleanup_delete", &["set_aside"]),
+    ("script_run", &["script_name"]),
+    ("script_log", &["script_name"]),
+    ("share_create", &["new_share"]),
     ("app_search", &["query"]),
+    ("smart_report", &["disk"]),
+    ("smart_test", &["disk"]),
+    ("smart_test_stop", &["disk"]),
+    ("snapshot_take", &["disk", "share"]),
+    ("snapshot_delete", &["disk", "share", "snapshot"]),
     ("docker_logs", &["id"]),
     ("log_file", &["path"]),
     ("api_key", &["id"]),
@@ -510,7 +541,8 @@ mod tests {
     #[test]
     fn required_parameter_catalog_matches_dispatcher_validation() {
         let dispatcher = dispatcher_required_parameter_usage();
-        for spec in ACTIONS {
+        // Host actions have a test of their own, as above.
+        for spec in ACTIONS.iter().filter(|spec| !is_host_action(spec.name)) {
             let actual = dispatcher.get(spec.name).cloned().unwrap_or_default();
             let expected = required_parameter_names(spec.name)
                 .iter()

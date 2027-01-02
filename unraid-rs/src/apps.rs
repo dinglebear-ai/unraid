@@ -10,6 +10,7 @@
 //! boot drive wears out with writes, so neither is a place for a 25 MB cache.
 
 mod feed;
+mod releases;
 mod search;
 
 use std::sync::Arc;
@@ -23,6 +24,7 @@ use tokio::sync::Mutex;
 
 use feed::Feed;
 pub use feed::Kind;
+pub use releases::Release;
 use search::Match;
 
 /// Tried in order. The second is where the feed is built, and Community
@@ -94,6 +96,19 @@ pub struct Query<'a> {
     pub offset: usize,
 }
 
+/// What matters about a plugin when Unraid is upgraded.
+#[derive(Debug)]
+pub struct PluginNote {
+    /// The name of its `.plg` file, which is how an installed one is known.
+    pub file: String,
+    pub name: String,
+    pub blacklisted: bool,
+    pub deprecated: bool,
+    /// The last Unraid version it isn't deprecated for, if it has such a limit.
+    pub deprecated_after: String,
+    pub max_version: String,
+}
+
 struct Cached {
     feed: Arc<Feed>,
     /// Which URL it came from, since an ETag means nothing to another host.
@@ -107,6 +122,7 @@ struct Cached {
 pub struct AppCatalog {
     client: Option<reqwest::Client>,
     urls: Vec<String>,
+    releases: releases::Addresses,
     /// Held during a download, so searches that arrive together share one.
     cached: Mutex<Option<Cached>>,
 }
@@ -138,6 +154,7 @@ impl AppCatalog {
         Self {
             client,
             urls,
+            releases: releases::Addresses::default(),
             cached: Mutex::new(None),
         }
     }
@@ -145,6 +162,41 @@ impl AppCatalog {
     #[cfg(any(test, feature = "test-support"))]
     pub fn for_tests(urls: Vec<String>) -> Self {
         Self::new(urls, false)
+    }
+
+    /// The feed, the release list and the start-up scripts, all from one server.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_upgrade_tests(server: &str) -> Self {
+        Self {
+            releases: releases::Addresses {
+                list: format!("{server}/json"),
+                scripts: format!("{server}/webgui"),
+            },
+            ..Self::new(vec![format!("{server}/feed")], false)
+        }
+    }
+
+    /// What the feed says about every plugin, blacklisted ones included, and whether
+    /// that is an old copy because a new one couldn't be had.
+    pub async fn plugin_notes(&self) -> Result<(Vec<PluginNote>, bool), FeedError> {
+        let (feed, refresh_failed) = self.current().await?;
+        let notes = feed
+            .apps
+            .iter()
+            .filter(|app| app.kind == Kind::Plugin)
+            .filter_map(|app| {
+                let file = app.repository.rsplit('/').next()?.strip_suffix(".plg")?;
+                Some(PluginNote {
+                    file: file.to_owned(),
+                    name: app.name.clone(),
+                    blacklisted: app.blacklisted,
+                    deprecated: app.deprecated,
+                    deprecated_after: app.deprecated_after.clone(),
+                    max_version: app.max_version.clone(),
+                })
+            })
+            .collect();
+        Ok((notes, refresh_failed))
     }
 
     pub async fn search(&self, query: Query<'_>) -> Result<Results, FeedError> {
@@ -253,26 +305,12 @@ async fn fetch_from(
     if let Some(etag) = etag {
         request = request.header(IF_NONE_MATCH, etag);
     }
-    let mut response = request.send().await.map_err(download_error)?;
+    let response = request.send().await.map_err(download_error)?;
     if conditional && response.status() == StatusCode::NOT_MODIFIED {
         return Ok(Fetched::Unchanged);
     }
-    if response.status() != StatusCode::OK {
-        return Err(FeedError::Download(format!(
-            "the server answered {}",
-            response.status()
-        )));
-    }
     let etag = response.headers().get(ETAG).cloned();
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(download_error)? {
-        if body.len() + chunk.len() > MAX_FEED_BYTES {
-            return Err(FeedError::Download(
-                "the file is much larger than expected".to_string(),
-            ));
-        }
-        body.extend_from_slice(&chunk);
-    }
+    let body = download(response, MAX_FEED_BYTES).await?;
     // 25 MB of JSON takes long enough to hold up other requests.
     let feed = tokio::task::spawn_blocking(move || Feed::parse(&body))
         .await
@@ -284,6 +322,25 @@ async fn fetch_from(
         check_again: Instant::now() + FRESH_FOR,
         refresh_failed: false,
     })))
+}
+
+async fn download(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, FeedError> {
+    if response.status() != StatusCode::OK {
+        return Err(FeedError::Download(format!(
+            "the server answered {}",
+            response.status()
+        )));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(download_error)? {
+        if body.len() + chunk.len() > max {
+            return Err(FeedError::Download(
+                "the file is much larger than expected".to_string(),
+            ));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 fn download_error(error: reqwest::Error) -> FeedError {

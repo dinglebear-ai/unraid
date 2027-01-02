@@ -48,6 +48,16 @@ fn parse(text: &str) -> Features {
     let helper = is_on("HELPER");
     Features {
         disk_usage: helper && is_on("DISK_USAGE"),
+        security_check: helper && is_on("SECURITY_CHECK"),
+        upgrade_check: helper && is_on("UPGRADE_CHECK"),
+        change_log: helper && is_on("CHANGE_LOG"),
+        mover: helper && is_on("MOVER"),
+        smart: helper && is_on("SMART"),
+        snapshots: helper && is_on("SNAPSHOTS"),
+        create_shares: helper && is_on("CREATE_SHARES"),
+        user_scripts: helper && is_on("USER_SCRIPTS"),
+        cleanup: helper && is_on("CLEANUP"),
+        backups: helper && is_on("BACKUPS"),
     }
 }
 

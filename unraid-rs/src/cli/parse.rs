@@ -304,6 +304,7 @@ impl CliCommand {
             },
             ["servers-configured"] => Self::ServersConfigured,
             ["doctor"] => Self::Doctor,
+            ["host", "add"] => Self::HostAdd,
             ["setup", "check"] => Self::Setup(SetupCommand::Check),
             ["setup", "repair"] => Self::Setup(SetupCommand::Repair),
             ["setup", "install"] => Self::Setup(SetupCommand::Install),

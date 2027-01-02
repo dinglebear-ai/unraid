@@ -43,11 +43,27 @@ export interface ProcessState {
   uptime: number;
 }
 
+/** The MCP servers on other machines that may use this box's host helper. */
+export interface PairingState {
+  servers: { name: string; key: string; fingerprint: string }[];
+  sshOn: boolean;
+  sshPort: number;
+  hostKey: string;
+}
+
+/** A script of the User Scripts plugin, and whether the host helper may run it. */
+export interface UserScript {
+  name: string;
+  state: "off" | "allowed" | "changed";
+}
+
 export interface ConfigPayload {
   config: Record<string, string | boolean>;
   extra: Record<string, string>;
   service: ServiceState;
   helper?: { running: boolean };
+  pairing?: PairingState;
+  scripts?: UserScript[];
   tailscale?: TailscaleState;
   version?: VersionState;
   process?: ProcessState;
@@ -162,4 +178,22 @@ async function postJson<T>(payload: object): Promise<T> {
 /** Cheap live poll for the dashboard (service + process, no env reads). */
 export async function fetchStats(): Promise<StatsPayload> {
   return await postJson<StatsPayload>({ action: "stats" });
+}
+
+/** The fingerprint of another server's SSH key. */
+export async function inspectKey(key: string): Promise<string> {
+  return (await postJson<{ fingerprint: string }>({ action: "inspectKey", key })).fingerprint;
+}
+
+export async function pairServer(key: string, name: string): Promise<PairingState> {
+  return (await postJson<{ pairing: PairingState }>({ action: "pair", key, name })).pairing;
+}
+
+export async function unpairServer(key: string): Promise<PairingState> {
+  return (await postJson<{ pairing: PairingState }>({ action: "unpair", key })).pairing;
+}
+
+/** Let the host helper run a script as it is now, or stop letting it. */
+export async function allowScript(name: string, allow: boolean): Promise<UserScript[]> {
+  return (await postJson<{ scripts: UserScript[] }>({ action: "allowScript", name, allow })).scripts;
 }

@@ -25,13 +25,18 @@ use tokio::{
 };
 
 use super::{
+    app_backup, cleanup, config_files,
     disk_usage::{Scans, Start, View},
+    maintenance, new_share,
     protocol::{
         ErrorCode, Hello, HostError, HostRequest, MAX_REQUEST_BYTES, PROTOCOL_VERSION, Reply,
         RequestEnvelope, read_message, write_message,
     },
+    security_check, snapshots,
     storage::{Locations, ensure_this_box},
     switches,
+    tasks::Tasks,
+    upgrade_facts, user_scripts,
 };
 
 pub const SOCKET: &str = "/var/run/unraid-mcp/host-helper.sock";
@@ -46,6 +51,13 @@ const MAX_LOGGED_CALLER: usize = 120;
 pub struct Helper {
     switches: PathBuf,
     locations: Locations,
+    security: security_check::Sources,
+    upgrade: upgrade_facts::Sources,
+    maintenance: maintenance::Sources,
+    backups: app_backup::Sources,
+    cleanup: cleanup::Sources,
+    user_scripts: user_scripts::Sources,
+    tasks: Tasks,
     scans: Scans,
 }
 
@@ -54,6 +66,13 @@ impl Default for Helper {
         Self {
             switches: switches::SWITCHES_FILE.into(),
             locations: Locations::default(),
+            security: security_check::Sources::default(),
+            upgrade: upgrade_facts::Sources::default(),
+            maintenance: maintenance::Sources::default(),
+            backups: app_backup::Sources::default(),
+            cleanup: cleanup::Sources::default(),
+            user_scripts: user_scripts::Sources::default(),
+            tasks: Tasks::default(),
             scans: Scans::default(),
         }
     }
@@ -111,13 +130,42 @@ impl Helper {
             HostRequest::DiskUsageStart { .. }
             | HostRequest::DiskUsageResult { .. }
             | HostRequest::DiskUsageCancel { .. } => features.disk_usage,
+            HostRequest::SecurityCheck {} => features.security_check,
+            HostRequest::UpgradeFacts {} => features.upgrade_check,
+            HostRequest::ConfigFiles {} => features.change_log,
+            HostRequest::MoverStatus {}
+            | HostRequest::MoverStart {}
+            | HostRequest::MoverStop {} => features.mover,
+            HostRequest::SmartReport { .. }
+            | HostRequest::SmartTest { .. }
+            | HostRequest::SmartTestStop { .. } => features.smart,
+            HostRequest::AppBackups { .. }
+            | HostRequest::AppBackup { .. }
+            | HostRequest::AppBackupCheck { .. }
+            | HostRequest::AppRestore { .. } => features.backups,
+            HostRequest::TaskStatus {} | HostRequest::TaskCancel {} => {
+                features.backups || features.cleanup
+            }
+            HostRequest::CleanupFind { .. }
+            | HostRequest::CleanupSetAside { .. }
+            | HostRequest::CleanupPutBack { .. }
+            | HostRequest::CleanupDelete { .. } => features.cleanup,
+            HostRequest::ScriptList { .. }
+            | HostRequest::ScriptRun { .. }
+            | HostRequest::ScriptLog { .. } => features.user_scripts,
+            HostRequest::ShareCreate { .. } => features.create_shares,
+            HostRequest::SnapshotList {}
+            | HostRequest::SnapshotTake { .. }
+            | HostRequest::SnapshotDelete { .. } => features.snapshots,
         };
         let caller: String = envelope.caller.chars().take(MAX_LOGGED_CALLER).collect();
         let shown = serde_json::to_string(&Shown { request: &request }).unwrap_or_default();
         if !allowed {
             // The settings page restarts the helper, which ends a scan anyway.
             // This covers switches that were edited by hand.
-            self.scans.stop_all();
+            if !features.disk_usage {
+                self.scans.stop_all();
+            }
             tracing::warn!(?caller, request = %shown, "refused: switched off");
             return Err(HostError::new(
                 ErrorCode::Disabled,
@@ -134,6 +182,7 @@ impl Helper {
     }
 
     fn run(&self, request: HostRequest) -> Result<Value, HostError> {
+        let (at, tools) = (&self.locations, &self.maintenance);
         match request {
             HostRequest::Hello {} => Ok(Value::Null),
             HostRequest::DiskUsageStart {
@@ -164,6 +213,62 @@ impl Helper {
                 limit,
             }),
             HostRequest::DiskUsageCancel { id } => self.scans.cancel(id.as_deref()),
+            HostRequest::SecurityCheck {} => security_check::run(&self.locations, &self.security),
+            HostRequest::ConfigFiles {} => serde_json::to_value(config_files::read())
+                .map_err(|error| HostError::new(ErrorCode::Internal, error.to_string())),
+            HostRequest::MoverStatus {} => maintenance::mover_status(at, tools),
+            HostRequest::MoverStart {} => maintenance::mover_start(at, tools),
+            HostRequest::MoverStop {} => maintenance::mover_stop(at, tools),
+            HostRequest::SmartReport { disk, wake_disk } => {
+                maintenance::smart_report(at, tools, &disk, wake_disk)
+            }
+            HostRequest::SmartTest {
+                disk,
+                long,
+                wake_disk,
+            } => maintenance::smart_test(at, tools, &disk, long, wake_disk),
+            HostRequest::SmartTestStop { disk } => maintenance::smart_test_stop(at, tools, &disk),
+            HostRequest::SnapshotList {} => snapshots::list(at),
+            HostRequest::SnapshotTake { disk, share } => snapshots::take(at, &disk, &share),
+            HostRequest::SnapshotDelete {
+                disk,
+                share,
+                snapshot,
+            } => snapshots::delete(at, &disk, &share, &snapshot),
+            HostRequest::AppBackups {} => app_backup::list(at, &self.backups),
+            HostRequest::AppBackup {
+                app,
+                share,
+                dry_run,
+            } => app_backup::backup(at, &self.backups, &self.tasks, &app, &share, dry_run),
+            HostRequest::AppBackupCheck { backup } => {
+                app_backup::check(at, &self.backups, &self.tasks, &backup)
+            }
+            HostRequest::AppRestore { backup } => {
+                app_backup::restore(at, &self.backups, &self.tasks, &backup)
+            }
+            HostRequest::TaskStatus {} => Ok(self.tasks.status()),
+            HostRequest::TaskCancel {} => Ok(self.tasks.cancel()),
+            HostRequest::CleanupFind {} => cleanup::start(at, &self.cleanup, &self.tasks),
+            HostRequest::CleanupSetAside { folder } => cleanup::aside(at, &self.cleanup, &folder),
+            HostRequest::CleanupPutBack { set_aside } => {
+                cleanup::put_back(at, &self.cleanup, &set_aside)
+            }
+            HostRequest::CleanupDelete { set_aside } => {
+                cleanup::delete(at, &self.cleanup, &self.tasks, &set_aside)
+            }
+            HostRequest::ScriptList {} => user_scripts::list(&self.user_scripts),
+            HostRequest::ScriptRun { script_name } => {
+                user_scripts::run(at, &self.user_scripts, &script_name)
+            }
+            HostRequest::ScriptLog { script_name } => {
+                user_scripts::log(&self.user_scripts, &script_name)
+            }
+            HostRequest::ShareCreate { new_share } => new_share::create(at, &new_share),
+            HostRequest::UpgradeFacts {} => {
+                serde_json::to_value(upgrade_facts::read(&self.upgrade)?)
+                    .map_err(|error| HostError::new(ErrorCode::Internal, error.to_string()))
+            }
         }
     }
 }
@@ -171,7 +276,7 @@ impl Helper {
 /// Carry one request and its reply over any byte stream.
 ///
 /// The stream must already be trusted. For the local socket that is
-/// [`is_server`]. Another way in, such as SSH, has to bring its own check.
+/// [`is_server`]. Requests over SSH come in by that socket too, through the relay.
 pub async fn serve_one(
     helper: Arc<Helper>,
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
@@ -290,12 +395,14 @@ pub async fn run(args: &[String]) -> Result<()> {
         features = ?switches::load(&helper.switches),
         "host helper listening on {SOCKET}"
     );
+    app_backup::recover(&helper.backups, &helper.tasks);
     tokio::select! {
         () = accept_loop(listener, Arc::clone(&helper), server_uid) => {}
         _ = terminate.recv() => {}
         _ = interrupt.recv() => {}
     }
     helper.scans.stop_all();
+    helper.tasks.stop_all();
     // The next start removes a socket that is left behind.
     let _ = fs::remove_file(socket);
     tracing::info!("host helper stopped");
@@ -320,6 +427,13 @@ mod tests {
                 state: dir.join("state"),
                 mountinfo: dir.join("mountinfo"),
             },
+            security: security_check::Sources::default(),
+            upgrade: upgrade_facts::Sources::default(),
+            maintenance: maintenance::Sources::default(),
+            backups: app_backup::Sources::default(),
+            cleanup: cleanup::Sources::default(),
+            user_scripts: user_scripts::Sources::default(),
+            tasks: Tasks::default(),
             scans: Scans::default(),
         })
     }

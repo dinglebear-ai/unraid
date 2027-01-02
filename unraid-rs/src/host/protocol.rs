@@ -70,6 +70,88 @@ pub enum HostRequest {
         #[serde(default)]
         id: Option<String>,
     },
+    /// How this box and its apps are set up, and what that leaves open.
+    SecurityCheck {},
+    /// What an upgrade of Unraid could trip over on this box.
+    AppBackups {},
+    /// Back up one app's data folders to a share, with the app stopped meanwhile.
+    AppBackup {
+        app: String,
+        share: String,
+        #[serde(default)]
+        dry_run: bool,
+    },
+    /// Unpack a backup from [`HostRequest::AppBackups`] and test what is in it.
+    AppBackupCheck {
+        backup: String,
+    },
+    /// Put a backup in place of the app's folders, which are kept.
+    AppRestore {
+        backup: String,
+    },
+    /// How the last long piece of work is doing.
+    TaskStatus {},
+    TaskCancel {},
+    /// Look for folders, images and volumes that removed apps left behind.
+    CleanupFind {},
+    /// Move an unused folder out of appdata, by its name there.
+    CleanupSetAside {
+        folder: String,
+    },
+    CleanupPutBack {
+        set_aside: String,
+    },
+    CleanupDelete {
+        set_aside: String,
+    },
+    /// The User Scripts plugin's scripts, and which of them may be run.
+    ScriptList {},
+    /// Run one that the owner allowed, by its name.
+    ScriptRun {
+        script_name: String,
+    },
+    ScriptLog {
+        script_name: String,
+    },
+    /// Make a share with Unraid's default settings.
+    ShareCreate {
+        new_share: String,
+    },
+    UpgradeFacts {},
+    /// Settings on the boot drive, for the change log.
+    ConfigFiles {},
+    MoverStatus {},
+    MoverStart {},
+    MoverStop {},
+    /// A disk's SMART health, error log and self-tests.
+    SmartReport {
+        disk: String,
+        #[serde(default)]
+        wake_disk: bool,
+    },
+    /// Have a disk test itself: about two minutes, or hours with `long`.
+    SmartTest {
+        disk: String,
+        #[serde(default)]
+        long: bool,
+        #[serde(default)]
+        wake_disk: bool,
+    },
+    SmartTestStop {
+        disk: String,
+    },
+    SnapshotList {},
+    /// Take a snapshot of one share on one disk or pool.
+    SnapshotTake {
+        disk: String,
+        share: String,
+    },
+    /// Delete a snapshot that [`HostRequest::SnapshotTake`] made.
+    SnapshotDelete {
+        disk: String,
+        share: String,
+        snapshot: String,
+    },
 }
 
 /// The reply to [`HostRequest::Hello`].
@@ -85,6 +167,26 @@ pub struct Hello {
 pub struct Features {
     #[serde(default)]
     pub disk_usage: bool,
+    #[serde(default)]
+    pub security_check: bool,
+    #[serde(default)]
+    pub upgrade_check: bool,
+    #[serde(default)]
+    pub change_log: bool,
+    #[serde(default)]
+    pub mover: bool,
+    #[serde(default)]
+    pub smart: bool,
+    #[serde(default)]
+    pub snapshots: bool,
+    #[serde(default)]
+    pub create_shares: bool,
+    #[serde(default)]
+    pub user_scripts: bool,
+    #[serde(default)]
+    pub cleanup: bool,
+    #[serde(default)]
+    pub backups: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -130,6 +232,7 @@ impl HostError {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn invalid(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::InvalidRequest, message)
     }

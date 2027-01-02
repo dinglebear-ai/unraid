@@ -2,7 +2,10 @@ use std::sync::Arc;
 
 use lab_auth::AuthLayer;
 
-use crate::{apps::AppCatalog, config::McpConfig, observability::Counters, servers::UnraidServers};
+use crate::{
+    apps::AppCatalog, config::McpConfig, history::History, observability::Counters,
+    servers::UnraidServers,
+};
 
 mod action_params;
 mod confirmation_details;
@@ -23,7 +26,7 @@ pub use rmcp_server::{
 };
 pub use routes::router;
 pub use schemas::{all_action_names, data_action_names, host_action_names, write_action_names};
-pub(crate) use tool_filter::validate_tool_config;
+pub(crate) use tool_filter::{action_is_denied, validate_tool_config};
 
 /// Authentication policy attached to [`AppState`].
 ///
@@ -66,6 +69,8 @@ pub struct AppState {
     pub servers: UnraidServers,
     /// The Community Applications list. It's the same for every server, so all share one.
     pub apps: Arc<AppCatalog>,
+    /// Readings and settings over time, if the owner wants them kept.
+    pub history: Option<Arc<History>>,
     /// Shared atomic counters (all clones share the same Arc).
     pub counters: Arc<Counters>,
 }

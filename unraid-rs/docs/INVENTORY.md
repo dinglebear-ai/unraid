@@ -28,6 +28,9 @@ metadata operations, and admin-scoped mutations.
 | `disks` | Physical disks: device, type, model, temperature, SMART status, interface, partitions |
 | `docker` | Docker containers: names, image, state, status, ports, update availability |
 | `health_check` | One report on what's wrong: findings with severity, evidence and likely cause, plus what couldn't be checked |
+| `upgrade_check` | What a newer Unraid would break or change — optional `version`. Reads public release notes, the app list and the server. MCP only |
+| `metric_history` | Readings over time and disk forecasts — optional `metric`, `hours`. Needs `UNRAID_RMCP_HISTORY`. MCP only |
+| `config_changes` | Changes to settings, shares, apps, plugins and disks — optional `days`. Needs `UNRAID_RMCP_HISTORY`. MCP only |
 | `app_search` | Search Community Applications — requires `query`, optional `kind`, `limit`, `offset`. Reads the public app list, not the Unraid server. MCP only |
 | `docker_logs` | Container logs — requires `id`, optional `tail` (default 100) |
 | `vms` | Virtual machine domains: id, name, state |
@@ -93,6 +96,24 @@ before interpreting these counters as activity or throughput.
 | `status` | Server observability: version, PID, uptime, request counters (requires `unraid:read`; MCP-only) |
 | `help` | Markdown reference for actions enabled by server policy (no auth scope required) |
 
+### Host helper actions
+
+These need the plugin's host helper, its switch for the feature, and the `unraid:host` scope.
+All are MCP only. The [README](../README.md#host-helper) has their arguments.
+
+| Group | Actions |
+|-------|---------|
+| Disk usage | `disk_usage`, `disk_usage_result`, `disk_usage_cancel` |
+| Security check | `security_check` |
+| Mover | `mover_status`, `mover_start`, `mover_stop` |
+| SMART | `smart_report`, `smart_test`, `smart_test_stop` |
+| Snapshots | `snapshot_list`, `snapshot_take`, `snapshot_delete` |
+| Shares | `share_create` |
+| App backups | `app_backups`, `app_backup`, `app_backup_check`, `app_restore` |
+| Long jobs | `task_status`, `task_cancel` |
+| Cleaning up | `cleanup_find`, `cleanup_set_aside`, `cleanup_put_back`, `cleanup_delete` |
+| User scripts | `script_list`, `script_run`, `script_log` |
+
 ### Action parameters
 
 | Parameter | Type | Used by | Description |
@@ -154,7 +175,7 @@ All commands accept `--json` for machine-readable output.
 | `runraid connect` | `connect` | |
 | `runraid plugins` | `plugins` | |
 
-The `status` action is MCP-only and has no CLI command. The CLI additionally provides `setup` and `doctor` commands that have no MCP action.
+`status`, `app_search`, `upgrade_check`, `metric_history`, `config_changes` and the host helper actions are MCP-only. The CLI additionally provides `setup`, `doctor` and `host add` commands that have no MCP action.
 
 Server/transport commands:
 
@@ -195,8 +216,10 @@ Server/transport commands:
 | `UNRAID_RMCP_PROJECTION` | no | `legacy` | Tool presentation: `legacy`, `atomic`, or `both` |
 | `UNRAID_RMCP_ENABLED_TOOLS` | no | — | Comma-separated MCP tool/action allowlist; empty inherits persisted `.env` policy |
 | `UNRAID_RMCP_DISABLED_TOOLS` | no | — | Comma-separated MCP tool/action denylist; deny rules win |
+| `UNRAID_RMCP_HISTORY` | no | `false` | Keep readings and changes to settings in `history.db` |
 | `UNRAID_RMCP_ALLOW_HOST_ACTIONS` | no | `false` | Let this server grant `unraid:host` for host helper actions |
 | `UNRAID_HELPER_SOCKET` | no | — | Host helper socket; set by the Unraid plugin |
+| `UNRAID_HELPER_SSH`, `UNRAID_SERVER_<NAME>_HELPER_SSH` | no | — | Address and SSH host key of a paired box, for its host helper |
 | `UNRAID_RMCP_TOKEN` | no | — | Static bearer token for `/mcp` |
 | `UNRAID_RMCP_DISABLE_HTTP_AUTH` | no | `false` | Disable MCP auth (1/true/yes) |
 | `UNRAID_RMCP_NO_AUTH` | no | `false` | Alias for disabling auth |

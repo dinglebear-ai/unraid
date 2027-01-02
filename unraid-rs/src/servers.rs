@@ -60,6 +60,12 @@ impl ServerIdentity {
     pub fn variable(&self, setting: &str) -> String {
         format!("{}{setting}", self.variables)
     }
+
+    /// The variable that says how to reach the host helper on this server's box.
+    pub fn helper_variable(&self) -> String {
+        let own = self.variables.strip_suffix("API_");
+        format!("{}HELPER_SSH", own.unwrap_or(&self.variables))
+    }
 }
 
 /// One configured server, before anything connects to it.
@@ -114,10 +120,10 @@ pub(crate) fn validate_servers(config: &Config) -> Result<()> {
                 "[servers.{name}] must not set `name`: the table's own name is the server's name"
             );
         }
-        if api.helper != HelperConfig::default() {
+        if api.helper.socket.is_some() {
             bail!(
-                "[servers.{name}] must not set `helper`: there is one host helper, on the box this \
-                 program runs on, and its place is in [unraid]"
+                "[servers.{name}] must not set `helper.socket`: that is the host helper on the box \
+                 this program runs on, and its place is in [unraid]. Another box needs `helper.ssh`."
             );
         }
     }
@@ -246,15 +252,25 @@ impl UnraidServers {
         validate_servers(config)?;
         let configured = configured_servers(config);
         let mut servers = Vec::with_capacity(configured.len());
+        // The helper on this box. Only one server can be this box, and the helper
+        // works out which: it refuses a request for any other.
+        let here = HelperConfig {
+            ssh: None,
+            ..config.unraid.helper.clone()
+        };
+        let here = HostClient::new(&here, config.mcp.allow_host_actions);
         for server in &configured {
             let identity = server.identity();
             let client = UnraidClient::for_server(server.api, identity.clone())?;
+            let host = match &server.api.helper.ssh {
+                Some(_) => HostClient::new(&server.api.helper, config.mcp.allow_host_actions),
+                None => here.clone(),
+            };
             servers.push(UnraidServer {
                 identity,
-                service: UnraidService::new(client),
+                service: UnraidService::new(client).with_host(host),
             });
         }
-        let host = HostClient::new(&config.unraid.helper, config.mcp.allow_host_actions);
         let default = match &config.default_server {
             Some(name) => servers
                 .iter()
@@ -264,28 +280,20 @@ impl UnraidServers {
         Ok(Self {
             servers: servers.into(),
             default,
-        }
-        .with_host(&host))
+        })
     }
 
-    /// Give every server the client for the host helper on this box. Only one of
-    /// them can be this box, and the helper works out which: it refuses a request
-    /// for any other.
+    /// Change how each server reaches its host helper.
     #[must_use]
-    pub fn with_host(&self, host: &HostClient) -> Self {
+    pub fn map_hosts(&self, change: impl Fn(&UnraidServer) -> HostClient) -> Self {
         let servers = self.iter().map(|server| UnraidServer {
             identity: server.identity.clone(),
-            service: server.service.clone().with_host(host.clone()),
+            service: server.service.clone().with_host(change(server)),
         });
         Self {
             servers: servers.collect(),
             default: self.default,
         }
-    }
-
-    /// The client for the host helper on this box, the same for every server.
-    pub fn host(&self) -> &HostClient {
-        self.servers[0].service.host()
     }
 
     /// The single unnamed server, for callers that already have a service.
@@ -299,7 +307,7 @@ impl UnraidServers {
         }
     }
 
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = &UnraidServer> {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &UnraidServer> + Clone {
         self.servers.iter()
     }
 

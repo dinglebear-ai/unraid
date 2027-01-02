@@ -27,6 +27,17 @@ const CFG_FILE = CFG_DIR . '/unraid-mcp.cfg';
 const RC = '/etc/rc.d/rc.unraid-mcp';
 const HELPER_RC = '/etc/rc.d/rc.unraid-mcp-helper';
 const SWITCHES_FILE = CFG_DIR . '/host-helper.cfg';
+/** The user scripts that the helper may run, as `sha256sum` writes them. */
+const ALLOWED_SCRIPTS = CFG_DIR . '/allowed-scripts';
+const USER_SCRIPTS = '/boot/config/plugins/user.scripts/scripts';
+/** Root's SSH keys, the file the webGUI's own Users page edits. */
+const AUTHORIZED_KEYS = '/boot/config/ssh/root/authorized_keys';
+/** What a paired server's key can do, which is this and nothing else: pass a
+ *  request to the host helper, as the MCP server's own user (the number in
+ *  unraid-mcp-paths.sh). `restrict` rules out a terminal and forwarding. */
+const PAIRED_KEY_OPTIONS = 'restrict,command="setpriv --reuid=40010 --regid=40010 --clear-groups'
+    . ' --no-new-privs -- /usr/local/unraid-mcp/bin/runraid host-relay"';
+const PAIRED_KEY_COMMENT = 'unraid-mcp-helper:';
 const UPDATE_SH = '/usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-update.sh';
 const PID_FILE = '/var/run/unraid-mcp.pid';
 
@@ -69,6 +80,7 @@ const ALLOWED_KEYS = [
     'UNRAID_RMCP_ENABLED_TOOLS',
     'UNRAID_RMCP_DISABLED_TOOLS',
     'UNRAID_RMCP_ALLOW_HOST_ACTIONS',
+    'UNRAID_RMCP_HISTORY',
     'UNRAID_RMCP_AUTH_MODE',
     'UNRAID_RMCP_PUBLIC_URL',
     'UNRAID_RMCP_GOOGLE_CLIENT_ID',
@@ -83,6 +95,16 @@ const ALLOWED_KEYS = [
 const SWITCHES = [
     'HOST_HELPER' => 'HELPER',
     'HOST_HELPER_DISK_USAGE' => 'DISK_USAGE',
+    'HOST_HELPER_SECURITY_CHECK' => 'SECURITY_CHECK',
+    'HOST_HELPER_UPGRADE_CHECK' => 'UPGRADE_CHECK',
+    'HOST_HELPER_CHANGE_LOG' => 'CHANGE_LOG',
+    'HOST_HELPER_MOVER' => 'MOVER',
+    'HOST_HELPER_SMART' => 'SMART',
+    'HOST_HELPER_SNAPSHOTS' => 'SNAPSHOTS',
+    'HOST_HELPER_BACKUPS' => 'BACKUPS',
+    'HOST_HELPER_CLEANUP' => 'CLEANUP',
+    'HOST_HELPER_USER_SCRIPTS' => 'USER_SCRIPTS',
+    'HOST_HELPER_CREATE_SHARES' => 'CREATE_SHARES',
 ];
 
 /** Old Python-server keys accepted while installed configurations migrate. */
@@ -248,6 +270,150 @@ function write_switches(string $path, array $switches): void
         fail(500, 'failed to save the host helper switches');
     }
     @chmod($path, 0600);
+}
+
+/** The servers that may use this box's helper, as public key => name.
+ *  @return array<string,string> */
+function read_paired(string $path): array
+{
+    $paired = [];
+    foreach (@file($path, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+        $at = strpos($line, ' ' . PAIRED_KEY_COMMENT);
+        $start = strlen(PAIRED_KEY_OPTIONS) + 1;
+        if (str_starts_with($line, PAIRED_KEY_OPTIONS . ' ') && $at !== false) {
+            $paired[substr($line, $start, $at - $start)] = trim(substr($line, $at + 1 + strlen(PAIRED_KEY_COMMENT)));
+        }
+    }
+    return $paired;
+}
+
+/** The key alone, without a comment, or null when it isn't an Ed25519 key. */
+function ed25519_key(string $text): ?string
+{
+    if (!preg_match('#^ssh-ed25519 ([A-Za-z0-9+/]{68})(?: [^\r\n]*)?$#D', trim($text), $match)) {
+        return null;
+    }
+    $isKey = str_starts_with((string) base64_decode($match[1], true), "\0\0\0\x0bssh-ed25519\0\0\0\x20");
+    return $isKey ? 'ssh-ed25519 ' . $match[1] : null;
+}
+
+/** As `ssh-keygen -l` shows it. */
+function key_fingerprint(string $key): string
+{
+    return 'SHA256:' . rtrim(base64_encode(hash('sha256', base64_decode(explode(' ', $key)[1]), true)), '=');
+}
+
+/** Let a server in under a name, or take it out when the name is null. Every line
+ *  that isn't about this key stays as it is. */
+function write_paired(string $path, string $key, ?string $name): void
+{
+    $old = @file_get_contents($path);
+    if ($old === false && file_exists($path)) {
+        fail(500, "could not read root's SSH keys");
+    }
+    $lines = $old === false || $old === '' ? [] : explode("\n", rtrim($old, "\n"));
+    $ours = PAIRED_KEY_OPTIONS . ' ' . $key . ' ' . PAIRED_KEY_COMMENT;
+    $kept = [];
+    foreach ($lines as $line) {
+        if (str_starts_with($line, $ours)) {
+            continue;
+        }
+        // sshd uses the first line with a key, so another one would win over ours.
+        if ($name !== null && str_contains($line, explode(' ', $key)[1])) {
+            fail(409, 'this key is already in the SSH keys of root. Remove it there first.');
+        }
+        $kept[] = $line;
+    }
+    if ($name !== null) {
+        $kept[] = $ours . $name;
+    }
+    $umask = umask(0077);
+    $tmp = $path . '.unraid-mcp.tmp';
+    $ok = (is_dir(dirname($path)) || @mkdir(dirname($path), 0700, true))
+        && @file_put_contents($tmp, $kept ? implode("\n", $kept) . "\n" : '') !== false
+        && @rename($tmp, $path);
+    umask($umask);
+    if (!$ok) {
+        @unlink($tmp);
+        fail(500, "could not save root's SSH keys");
+    }
+}
+
+/** What the page shows about other servers, and what they need to reach this box. */
+/** @return array<string,string> script name => SHA-256 when it was allowed */
+function read_allowed_scripts(string $path): array
+{
+    $allowed = [];
+    foreach (@file($path, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+        if (preg_match('/^([0-9a-f]{64})  (.+)$/D', $line, $m)) {
+            $allowed[$m[2]] = $m[1];
+        }
+    }
+    return $allowed;
+}
+
+/** Allow one user script as it is now, or stop allowing it. */
+function allow_script(string $path, string $scripts, string $name, bool $allow): void
+{
+    $allowed = read_allowed_scripts($path);
+    unset($allowed[$name]);
+    if ($allow) {
+        // The User Scripts plugin hands the name to a shell, so the helper runs
+        // only these. user_scripts.rs has the same rule.
+        if (!preg_match('/^[A-Za-z0-9_](?:[A-Za-z0-9_.-]| (?! ))*$/D', $name) || str_ends_with($name, ' ')) {
+            fail(400, 'the helper only runs scripts with plain names: letters, digits, spaces, dots, hyphens and underscores');
+        }
+        $sum = @hash_file('sha256', "$scripts/$name/script");
+        if ($sum === false) {
+            fail(404, 'there is no such script');
+        }
+        $allowed[$name] = $sum;
+    }
+    $lines = '';
+    foreach ($allowed as $script => $sum) {
+        $lines .= "$sum  $script\n";
+    }
+    $umask = umask(0077);
+    $tmp = $path . '.tmp';
+    $ok = @file_put_contents($tmp, $lines) !== false && @rename($tmp, $path);
+    umask($umask);
+    if (!$ok) {
+        @unlink($tmp);
+        fail(500, 'failed to save the allowed scripts');
+    }
+}
+
+/** @return list<array{name:string,state:string}> */
+function scripts_info(string $path, string $scripts): array
+{
+    $allowed = read_allowed_scripts($path);
+    $found = [];
+    foreach (@scandir($scripts) ?: [] as $name) {
+        if ($name[0] === '.' || !is_file("$scripts/$name/script")) {
+            continue;
+        }
+        $state = 'off';
+        if (isset($allowed[$name])) {
+            $state = hash_equals($allowed[$name], (string) @hash_file('sha256', "$scripts/$name/script")) ? 'allowed' : 'changed';
+        }
+        $found[] = ['name' => $name, 'state' => $state];
+    }
+    return $found;
+}
+
+function pairing_info(): array
+{
+    $servers = [];
+    foreach (read_paired(AUTHORIZED_KEYS) as $key => $name) {
+        $servers[] = ['name' => $name, 'key' => $key, 'fingerprint' => key_fingerprint($key)];
+    }
+    $ident = @parse_ini_file('/boot/config/ident.cfg') ?: [];
+    return [
+        'servers' => $servers,
+        'sshOn' => ($ident['USE_SSH'] ?? 'no') === 'yes',
+        'sshPort' => (int) ($ident['PORTSSH'] ?? 22) ?: 22,
+        'hostKey' => ed25519_key((string) @file_get_contents('/etc/ssh/ssh_host_ed25519_key.pub')) ?? '',
+    ];
 }
 
 /** Split a save into env changes and helper switches, refusing anything else.
@@ -428,7 +594,7 @@ function validate_env(array $env): void
         fail(400, 'UNRAID_RMCP_PORT must be an integer from 1 to 65535');
     }
 
-    foreach (['UNRAID_API_SKIP_TLS_VERIFY', 'UNRAID_MCP_TAILSCALE_SERVE', 'UNRAID_RMCP_DISABLE_HTTP_AUTH', 'UNRAID_NOAUTH', 'UNRAID_RMCP_ALLOW_HOST_ACTIONS'] as $key) {
+    foreach (['UNRAID_API_SKIP_TLS_VERIFY', 'UNRAID_MCP_TAILSCALE_SERVE', 'UNRAID_RMCP_DISABLE_HTTP_AUTH', 'UNRAID_NOAUTH', 'UNRAID_RMCP_ALLOW_HOST_ACTIONS', 'UNRAID_RMCP_HISTORY'] as $key) {
         validate_bool_value($env, $key);
     }
 
@@ -590,7 +756,7 @@ function current_payload(): array
                 $value = $legacy;
             }
         }
-        if (in_array($key, ['UNRAID_API_SKIP_TLS_VERIFY', 'UNRAID_MCP_TAILSCALE_SERVE', 'UNRAID_RMCP_DISABLE_HTTP_AUTH', 'UNRAID_NOAUTH', 'UNRAID_RMCP_ALLOW_HOST_ACTIONS'], true)) {
+        if (in_array($key, ['UNRAID_API_SKIP_TLS_VERIFY', 'UNRAID_MCP_TAILSCALE_SERVE', 'UNRAID_RMCP_DISABLE_HTTP_AUTH', 'UNRAID_NOAUTH', 'UNRAID_RMCP_ALLOW_HOST_ACTIONS', 'UNRAID_RMCP_HISTORY'], true)) {
             $value = is_true_value($value) ? 'true' : 'false';
         }
         if ($key === 'UNRAID_RMCP_PROJECTION' && $value === '') {
@@ -634,6 +800,8 @@ function current_payload(): array
             'running' => service_running(),
         ],
         'helper' => ['running' => command_result(escapeshellarg(HELPER_RC) . ' status')[0] === 0],
+        'pairing' => pairing_info(),
+        'scripts' => scripts_info(ALLOWED_SCRIPTS, USER_SCRIPTS),
         'tailscale' => tailscale_info(),
         'version' => version_info(),
         'process' => process_stats(),
@@ -815,6 +983,33 @@ if ($action === 'service') {
         fail(400, 'unknown service op');
     }
     echo json_encode(current_payload());
+    exit;
+}
+
+if ($action === 'inspectKey' || $action === 'pair' || $action === 'unpair') {
+    $key = ed25519_key((string) ($body['key'] ?? ''));
+    if ($key === null) {
+        fail(400, 'that is not the key that `runraid host add` shows');
+    }
+    if ($action === 'inspectKey') {
+        echo json_encode(['fingerprint' => key_fingerprint($key)]);
+        exit;
+    }
+    $name = null;
+    if ($action === 'pair') {
+        $name = trim((string) ($body['name'] ?? ''));
+        if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/D', $name)) {
+            fail(400, 'give the server a name of letters, digits, dots, hyphens and underscores');
+        }
+    }
+    write_paired(AUTHORIZED_KEYS, $key, $name);
+    echo json_encode(['pairing' => pairing_info()]);
+    exit;
+}
+
+if ($action === 'allowScript') {
+    allow_script(ALLOWED_SCRIPTS, USER_SCRIPTS, (string) ($body['name'] ?? ''), ($body['allow'] ?? null) === true);
+    echo json_encode(['scripts' => scripts_info(ALLOWED_SCRIPTS, USER_SCRIPTS)]);
     exit;
 }
 

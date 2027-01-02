@@ -445,7 +445,10 @@ pub async fn run(service: &UnraidService, cmd: CliCommand, json: bool) -> Result
                 .await?,
         ),
         // These are intercepted in main.rs before reaching dispatch.
-        CliCommand::ServersConfigured | CliCommand::Doctor | CliCommand::Setup(_) => {
+        CliCommand::ServersConfigured
+        | CliCommand::Doctor
+        | CliCommand::HostAdd
+        | CliCommand::Setup(_) => {
             unreachable!("handled before a server is picked")
         }
     };
