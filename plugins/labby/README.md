@@ -1,14 +1,22 @@
 # Labby Gateway for Unraid 7
 
 **Candidate only.** This plugin runs the gateway in a persistent Ubuntu guest.
-Node, npx, Python and uvx run there, not on the NAS. Stdio children
+Node, npx, Python and uv/uvx are installed there, not on the NAS. Stdio children
 require Labby's documented bubblewrap filesystem isolation; the gateway
 never falls back to unsandboxed execution. The stock Unraid 7.3.2 kernel
 in native QA did not enforce Labby's required Landlock ruleset, while the
 Ubuntu guest's unprivileged bubblewrap backend passed authenticated read-only
-Python and Node MCP fixture discovery and calls without enabling container
+Python, Node, and an offline npx package MCP fixture discovery and calls without enabling container
 nesting or privileged mode. If bubblewrap fails on a host, stdio connections
-fail closed; HTTP gateway operations remain separate. Managed mode does not
+fail closed; HTTP gateway operations remain separate.
+
+The pinned uvx launcher currently requires `/proc/self/exe`, which the Labby
+2.11.0 stdio isolation deliberately does not expose. Native qualification
+therefore verifies installation of uv/uvx but **not uvx-backed MCP launch**.
+The equivalent `uv tool run` is not admitted by the pinned release's existing
+spawn allowlist. Python servers using their authorized Python entrypoint
+passed. Do not disable isolation or broaden the spawn guard to work around
+this limitation. Managed mode does not
 require the Incus Dev Containers UI. External mode requires explicit selection
 and a compatible existing installation. See [runtime ownership](../incus-runtime/README.md).
 
