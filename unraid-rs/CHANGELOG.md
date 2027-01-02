@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0](https://github.com/dinglebear-ai/unraid/compare/unraid-rs-v0.9.0...unraid-rs-v0.10.0) (2027-01-02)
+
+
+### Features
+
+* add a logo, tool icons and store pictures ([#603](https://github.com/dinglebear-ai/unraid/issues/603)) ([443edb1](https://github.com/dinglebear-ai/unraid/commit/443edb15414b8d0bd43645b8338eb7462f4c2e35))
+* **unraid-rs:** restore app backups into ZFS datasets and fix what a full review found ([#614](https://github.com/dinglebear-ai/unraid/issues/614)) ([f489454](https://github.com/dinglebear-ai/unraid/commit/f48945460b0e62384a6f6ff3656c687d7d49372b))
+
+
+### Documentation
+
+* rewrite the docs for people who build it in plain words ([#613](https://github.com/dinglebear-ai/unraid/issues/613)) ([b3e137a](https://github.com/dinglebear-ai/unraid/commit/b3e137ab671ed068e10b4fc5e52743e2663165d2))
+* rewrite the READMEs and setup guides in plain words ([#610](https://github.com/dinglebear-ai/unraid/issues/610)) ([6d8a0bc](https://github.com/dinglebear-ai/unraid/commit/6d8a0bced92fc35db13c76975e9fd0cf9f8a5a7d))
+
 ## [0.9.0](https://github.com/dinglebear-ai/unraid/compare/unraid-rs-v0.8.0...unraid-rs-v0.9.0) (2027-01-02)
 
 
