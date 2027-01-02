@@ -111,6 +111,7 @@ start() {
   [[ "${SERVICE:-disabled}" == enabled ]] || { echo "Managed Incus runtime disabled"; return 1; }
   mountpoint -q /mnt/user || { echo "Array must be mounted"; return 1; }
   if owned_pid "$pidfile" "$daemon"; then
+    "$provider/defaults/verify-private-exports" "$(dirname "$INCUS_DIR")" || return 1
     timeout 5 "$client" query local:/1.0 </dev/null >/dev/null
     return
   fi
@@ -128,12 +129,14 @@ start() {
   "$provider/lifecycle/scripts/incus-preflight.sh" >>"$log" 2>&1
   mkdir -p "$INCUS_DIR/lxcfs"
   if ! mountpoint -q "$INCUS_DIR/lxcfs"; then
-    setsid "$prefix/bin/lxcfs" "$INCUS_DIR/lxcfs" 8>&- 9>&- >>"$log" 2>&1 &
+    (umask 022; exec setsid "$prefix/bin/lxcfs" "$INCUS_DIR/lxcfs" 8>&- 9>&-) >>"$log" 2>&1 &
     record_pid "$lxcfs_pidfile" "$!"
   elif ! owned_pid "$lxcfs_pidfile" "$prefix/bin/lxcfs"; then
     echo "Existing lxcfs mount without verified ownership"; return 1
   fi
-  setsid "$daemon" --group incus-admin 8>&- 9>&- >>"$log" 2>&1 &
+  # Match upstream daemon service umask (0022) for Incus-owned directories.
+  # Provider state/lease/config files keep the enclosing 0077 umask.
+  (umask 022; exec setsid "$daemon" --group incus-admin 8>&- 9>&-) >>"$log" 2>&1 &
   record_pid "$pidfile" "$!"
   local ready=false
   for _ in $(seq 1 30); do

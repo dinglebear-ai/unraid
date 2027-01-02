@@ -35,6 +35,10 @@ if [[ -z "$fixture" ]]; then
     *) fail "Managed runtime requires a supported physical filesystem, not a user-share mount" ;;
   esac
 fi
+if [[ -z "$fixture" ]]; then
+  "$(dirname "$0")/verify-private-exports" "$runtime_root" ||
+    fail "Private managed runtime storage is covered by a share export"
+fi
 # Container root is id-mapped; the underlying mount must already be searchable
 # by others. Do not change the mount's ownership, permissions, ACL or exports.
 parent_mode="$(stat -c %a "$mount_parent")"

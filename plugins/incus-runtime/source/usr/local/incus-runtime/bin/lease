@@ -121,6 +121,14 @@ verify_runtime() {
 # archive and matching embedded build-id prove it. A manually managed external
 # daemon without that evidence is reusable but not eligible for automatic
 # classic reinstall at boot.
+verify_managed_exports() {
+  # The unmanaged external runtime's export policy belongs to its operator.
+  if [[ "$mode" == managed && -z "$root" ]]; then
+    "$provider/defaults/verify-private-exports" "$(dirname "$dir")" ||
+      die "Managed runtime storage must not be exposed by SMB/NFS"
+  fi
+}
+
 classic_identity() {
   classic_package=""; classic_sha256=""; classic_build_id=""
   local log name archive installed_build embedded_build
@@ -374,6 +382,7 @@ case "$action" in
       [[ ! -f "$managed" ]] || die "Managed runtime cannot be treated as external"
     fi
     verify_runtime
+    verify_managed_exports
     classic_package=""; classic_sha256=""; classic_build_id=""
     if [[ -f "$state/leases/$owner.json" ]]; then
       assert_lease_identity
@@ -395,7 +404,7 @@ case "$action" in
     verify_runtime
     # Do not attach a lease to changed resources or another daemon.
     assert_lease_identity
-    if [[ "$mode" == managed ]]; then load_managed_artifact; assert_managed_identity; fi
+    if [[ "$mode" == managed ]]; then load_managed_artifact; assert_managed_identity; verify_managed_exports; fi
     jq --arg version "$version" --arg storage_pool "$pool" --arg network "$network" '.version=$version | .storage_pool=$storage_pool | .network=$network' "$state/leases/$owner.json"
     ;;
   release)

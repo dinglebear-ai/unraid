@@ -70,6 +70,23 @@ provider-owned hidden directory and its state/pool ancestors get search-only
 the mount parent or another share's permissions or ACLs. Existing state is
 not silently relocated or adopted. The standalone candidate uses dir storage.
 
+The provider starts only the Incus daemon and lxcfs child processes with the
+upstream default 0022 umask, so Incus-created traversal directories retain
+the modes requested by Incus itself. The enclosing provider process keeps
+0077 for lease, configuration and ownership metadata. The provider does not
+repair arbitrary existing directory permissions.
+
+Although a hidden physical directory may be visible locally through shfs,
+it must not be exported over SMB or NFS. The read-only export guard inspects
+effective Samba and NFS export paths and configured NFS exports, rejects an
+explicit registration of the hidden share, and refuses an export covering
+the physical path or either shfs alias, including their parents and
+descendants. Managed preparation, start, acquire and status recheck this
+constraint. No share configuration is changed. Do not manually export a
+covering path while the runtime is active; release remains available to
+stop a managed runtime if an operator later changes export settings.
+
+
 ## Pinned clean-runtime path (investigated, not yet complete)
 
 The [official 7.0.0 release](https://github.com/lxc/incus/releases/tag/v7.0.0)
@@ -141,8 +158,13 @@ restore failure. No release manifest is shipped by the candidate builder.
 
 ## Tests
 
-Run bash tests/storage-fixtures.sh and bash tests/lease-fixtures.sh on Linux as
-an unprivileged user. Storage fixtures exercise actual provider path preparation,
+Run bash tests/storage-fixtures.sh, bash tests/export-fixtures.sh,
+bash tests/daemon-umask-fixtures.sh and bash tests/lease-fixtures.sh on Linux
+as an unprivileged user. The daemon fixture uses the actual launch expressions
+with fake executables, verifies child umask 0022 and closed inherited locks,
+and verifies the enclosing umask is unchanged. Export fixtures cover absent
+and unrelated exports, covering physical/shfs paths, dynamic paths, symlink
+aliases and explicit share registration. Storage fixtures exercise actual provider path preparation,
 rejecting user shares, symbolic links, non-searchable mounts, unowned directories
 and missing owned children while checking parent permissions stay unchanged. It verifies
 external classic package provenance and repeated acquire consistency, managed
