@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.12.0](https://github.com/dinglebear-ai/unraid/compare/v2.11.0...v2.12.0) (2027-01-02)
+
+
+### Features
+
+* add a logo, tool icons and store pictures ([#603](https://github.com/dinglebear-ai/unraid/issues/603)) ([443edb1](https://github.com/dinglebear-ai/unraid/commit/443edb15414b8d0bd43645b8338eb7462f4c2e35))
+
+
+### Bug Fixes
+
+* make the certificate settings and just dev work in the Python server ([#612](https://github.com/dinglebear-ai/unraid/issues/612)) ([fb750e8](https://github.com/dinglebear-ai/unraid/commit/fb750e8da6443057fe0231dcf6fc9b7c0a672029))
+
+
+### Documentation
+
+* rewrite the docs for people who build it in plain words ([#613](https://github.com/dinglebear-ai/unraid/issues/613)) ([b3e137a](https://github.com/dinglebear-ai/unraid/commit/b3e137ab671ed068e10b4fc5e52743e2663165d2))
+* rewrite the Python server's guides in plain words ([#611](https://github.com/dinglebear-ai/unraid/issues/611)) ([414e703](https://github.com/dinglebear-ai/unraid/commit/414e70368f7d923286e483d00c426547e19dab2a))
+
 ## [2.11.0](https://github.com/dinglebear-ai/unraid/compare/v2.10.4...v2.11.0) (2027-01-01)
 
 
