@@ -6,7 +6,9 @@ It supports legacy and atomic MCP projections plus the `runraid` CLI. Legacy mod
 array health, disks, Docker containers and logs, VMs, shares, notifications,
 system metrics, UPS, logs, network settings, plugins, parity history, rclone,
 remote access, and Unraid Connect through stdio MCP, Streamable HTTP MCP, or
-direct shell commands.
+direct shell commands. The MCP initialize response identifies the Rust server
+and explains the active projection, target selection, scopes, and destructive
+confirmation requirements.
 
 **30-second path:** install CRGX, set `UNRAID_API_URL` and `UNRAID_API_KEY`,
 then run `crgx unraid-rmcp -- server --json` -> start loopback HTTP with
@@ -250,6 +252,17 @@ as action arguments.
 | Web UI | Not shipped | N/A | Unraid owns the web UI. |
 
 ## MCP Tool Reference
+
+Both MCP projections advertise action-specific output schemas. Successful calls
+retain the original JSON text block and provide structured content with
+`action`, `truncated`, and `result` (the unchanged JSON payload). The legacy
+tool discriminates the schema by the enabled action. The documented root and
+selected nested fields describe the supported response fragments; additional
+upstream fields remain allowed. When the existing text-size limit is exceeded,
+the structured response sets `truncated: true` and `result: null`, with
+`original_bytes` and `limit_bytes`; it does not expose the oversized payload.
+Error and confirmation handling is unchanged.
+
 
 MCP projection is configurable with `UNRAID_RMCP_PROJECTION` (or `mcp.projection`):
 

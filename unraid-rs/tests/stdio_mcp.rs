@@ -181,6 +181,14 @@ async fn stdio_child_process_lists_tools_and_calls_queries() {
         )
         .await
         .unwrap();
+    let structured = status
+        .structured_content
+        .as_ref()
+        .expect("structured result");
+    assert_eq!(structured["action"], "status");
+    assert_eq!(structured["truncated"], false);
+    assert_eq!(structured["result"], text_content_json(&status));
+    assert!(tools.tools[0].output_schema.is_some());
     let status = text_content_json(&status);
     assert_eq!(status["status"], "ok");
 
@@ -541,6 +549,10 @@ async fn stdio_atomic_projection_lists_focused_tools_and_calls_status() {
             .is_none()
     );
     assert_eq!(docker_logs["inputSchema"]["required"], json!(["id"]));
+    assert_eq!(
+        docker_logs["outputSchema"]["oneOf"][0]["properties"]["action"]["const"],
+        "docker_logs"
+    );
     assert_eq!(docker_logs["annotations"]["readOnlyHint"], true);
     assert_eq!(docker_logs["annotations"]["destructiveHint"], false);
 
@@ -874,4 +886,40 @@ async fn ordinary_mutation_does_not_elicit() {
     );
 
     cancel_and_drain(service, stderr).await;
+}
+
+#[tokio::test]
+async fn stdio_initialize_identity_and_instructions_track_projection() {
+    let registry: serde_json::Value = serde_json::from_str(include_str!("../server.json")).unwrap();
+
+    for (projection, expected) in [
+        ("legacy", "listed unraid(action, ...)"),
+        ("atomic", "listed unraid_<action>"),
+        ("both", "compatibility router is also available"),
+    ] {
+        let (service, stderr) = stdio_client_with_env(&[("UNRAID_RMCP_PROJECTION", projection)])
+            .await
+            .unwrap();
+        let info = service.peer_info().unwrap();
+        let identity = serde_json::to_value(info.server_info.as_ref().unwrap()).unwrap();
+
+        for key in ["title", "description", "websiteUrl", "version"] {
+            assert_eq!(identity[key], registry[key], "{projection}: {key}");
+        }
+        let instructions = info.instructions.as_ref().unwrap();
+        assert!(
+            instructions.contains(expected),
+            "{projection}: {instructions}"
+        );
+        for text in [
+            "unraid://schema/mcp-tool",
+            "unraid:read",
+            "unraid:admin",
+            "unraid:host",
+            "form elicitation",
+        ] {
+            assert!(instructions.contains(text), "missing {text}");
+        }
+        cancel_and_drain(service, stderr).await;
+    }
 }

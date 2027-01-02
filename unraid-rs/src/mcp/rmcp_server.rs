@@ -30,12 +30,22 @@ use super::{
     schemas::{ACTIONS, atomic_action_from_tool_name, projected_tool_definitions},
     server_selection::{add_server_argument, take_target},
     tool_filter::{ensure_tool_call_enabled, tool_is_enabled},
-    tools::{execute_tool_on, serialize_response},
+    tools::execute_tool_on,
 };
 
 const READ_SCOPE: &str = "unraid:read";
 const WRITE_SCOPE: &str = "unraid:admin";
 const DENY_SCOPE: &str = "unraid:__deny__";
+
+const MCP_COMMON_INSTRUCTIONS: &str = concat!(
+    "Discover the active projection and enabled actions with tools/list and unraid://schema/mcp-tool. ",
+    "Inspect the target server and resource identifiers before any change. ",
+    "Scoped reads require unraid:read (or unraid:admin); ordinary writes require unraid:admin. ",
+    "Host helper actions separately require unraid:host and an enabled helper. ",
+    "Destructive actions require user approval through MCP form elicitation; decline or unsupported confirmation stops dispatch. ",
+    "When using a configured multi-server fleet, select the intended server explicitly. ",
+    "Unraid upstream API credentials are configured server-side, not passed in tool arguments.",
+);
 
 #[derive(Clone)]
 pub struct UnraidRmcpServer {
@@ -201,8 +211,12 @@ impl ServerHandler for UnraidRmcpServer {
             Ok(result) => {
                 let elapsed = started.elapsed().as_millis();
                 tracing::info!(tool = %tool_name, elapsed_ms = elapsed, "MCP tool execution completed");
-                match serialize_response(result) {
-                    Ok(text) => Ok(CallToolResult::success(vec![ContentBlock::text(text)]).into()),
+                match super::output::serialize(&action, result) {
+                    Ok((text, structured)) => {
+                        let mut response = CallToolResult::success(vec![ContentBlock::text(text)]);
+                        response.structured_content = Some(structured);
+                        Ok(response.into())
+                    }
                     Err(e) => {
                         self.state.counters.inc_errors();
                         Ok(CallToolResult::error(vec![ContentBlock::text(format!(
@@ -321,10 +335,26 @@ impl ServerHandler for UnraidRmcpServer {
                 .enable_prompts()
                 .build(),
         )
-        .with_server_info(Implementation::new(
-            self.state.config.server_name.clone(),
-            env!("CARGO_PKG_VERSION"),
-        ))
+        .with_server_info(
+            Implementation::new(
+                self.state.config.server_name.clone(),
+                env!("CARGO_PKG_VERSION"),
+            )
+            .with_title("Unraid RMCP")
+            .with_description(env!("CARGO_PKG_DESCRIPTION"))
+            .with_website_url("https://github.com/dinglebear-ai/unraid"),
+        )
+        .with_instructions(match self.state.config.projection {
+            McpProjectionMode::Legacy => format!(
+                "Use the listed unraid(action, ...) tool when enabled; unraid(action='help') describes enabled actions if help is enabled. {MCP_COMMON_INSTRUCTIONS}"
+            ),
+            McpProjectionMode::Atomic => format!(
+                "Use listed unraid_<action> tools with their own schemas; unraid_help describes enabled actions when listed. {MCP_COMMON_INSTRUCTIONS}"
+            ),
+            McpProjectionMode::Both => format!(
+                "Prefer listed unraid_<action> tools with their own schemas. The unraid(action, ...) compatibility router is also available when enabled. {MCP_COMMON_INSTRUCTIONS}"
+            ),
+        })
     }
 }
 
@@ -397,6 +427,9 @@ fn rmcp_tool_from_json(value: Value) -> Result<Tool, ErrorData> {
     );
     if let Some(annotations) = annotations {
         tool = tool.annotate(annotations);
+    }
+    if let Some(schema) = value.get("outputSchema").and_then(Value::as_object) {
+        tool = tool.with_raw_output_schema(Arc::new(schema.clone()));
     }
     Ok(tool)
 }

@@ -218,7 +218,16 @@ def create_app(*, auth_provider: Any | None = None) -> FastMCP:
     """Construct a fully registered server without relying on a prebuilt app global."""
     app = FastMCP(
         name="Unraid MCP Server",
-        instructions="Provides tools to interact with an Unraid server's GraphQL API.",
+        instructions=(
+            "GraphQL-backed MCP server for Unraid system inspection, management, and live telemetry. "
+            "Use the listed unraid tool with action and subaction; unraid(action='help') "
+            "describes available operations and parameters. Inspect the target and identifiers before "
+            "requesting changes. Destructive subactions require explicit user approval through "
+            "elicitation or the non-interactive confirm=True field only after explicit approval. "
+            "Never affirm confirmation on the user's behalf. Unraid API credentials are configured server-side, "
+            "not provided as tool arguments. Subscription resources expose live telemetry."
+        ),
+        website_url="https://github.com/dinglebear-ai/unraid",
         version=VERSION,
         lifespan=lifespan,
         auth=auth_provider,

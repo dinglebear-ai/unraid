@@ -4,7 +4,11 @@
 
 [![PyPI](https://img.shields.io/pypi/v/unraid-mcp)](https://pypi.org/project/unraid-mcp/) [![ghcr.io](https://img.shields.io/badge/ghcr.io-dinglebear--ai%2Funraid--mcp-blue?logo=docker)](https://github.com/dinglebear-ai/unraid/pkgs/container/unraid-mcp)
 
-GraphQL-backed MCP server for Unraid. Exposes a unified `unraid` tool for system inspection, management operations, live telemetry, and destructive actions gated by explicit confirmation.
+GraphQL-backed MCP server for Unraid. Exposes a unified `unraid` tool for system inspection, management operations, live telemetry, and destructive actions gated by explicit confirmation. The initialize response advertises the server
+name, project website, and instructions for the consolidated action/subaction
+interface, discovery via help, and confirmation. The current FastMCP/Python MCP
+SDK exposes identity as name and instructions rather than separate initialize
+title and description fields.
 
 ## Installation
 
@@ -17,6 +21,14 @@ The Python runtime supports Python 3.12 and later; CI exercises both 3.12 and
 3.13. The tested dependency graph is recorded in `uv.lock`. For source
 checkouts use `uv sync --locked --group dev` so that the verified FastMCP 3.4.x
 compatibility range and its authentication adapters are retained.
+
+The consolidated MCP tool advertises a response schema by action and subaction.
+The original text content and FastMCP `result` wrapper are unchanged; structured
+content also includes the selected `action`, `subaction` and response-level
+`truncated` flag. On oversized responses, `result` contains the existing
+parseable truncation marker rather than the oversized payload. Use the tool's
+list parameters to page or narrow results. GraphQL fields not guaranteed across
+Unraid versions remain extensible.
 
 ### Claude Code (plugin + marketplace)
 
