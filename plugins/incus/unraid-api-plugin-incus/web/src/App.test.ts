@@ -38,6 +38,19 @@ describe("App", () => {
     wrapper.unmount();
   });
 
+  it("groups fleet metrics and retains the CPU explanation without duplicating daemon status", async () => {
+    const wrapper = mount(App);
+    await flushPromises();
+    expect(wrapper.get(".incus-fleet-metrics").findAll("dt").map((node) => node.text())).toEqual([
+      "Total containers", "Running", "Stopped", "Memory in use", "Total CPU (live)",
+    ]);
+    expect(wrapper.text().match(/Reachable/g)).toHaveLength(1);
+    const summary = wrapper.findAll("summary").find((node) => node.text() === "How live CPU is calculated");
+    expect(summary?.exists()).toBe(true);
+    expect(summary?.element.parentElement?.textContent).toContain("polls every 5 seconds");
+    wrapper.unmount();
+  });
+
   it("invalidates an in-flight package search as soon as the query is cleared", async () => {
     vi.useFakeTimers();
     let resolveSearch!: (value: unknown) => void;

@@ -1053,6 +1053,8 @@
     gap: 6px;
   }
 
+  .uc-inspector-title, .uc-collapsible-label { display: inline-flex; align-items: center; gap: 6px; }
+
   .uc-setting-select {
     width: 100% !important;
     min-width: 190px;
@@ -2142,11 +2144,12 @@
     --aurora-panel-strong-top: var(--white, #ffffff);
     --aurora-control-surface: var(--white, #ffffff);
     --aurora-hover-bg: var(--gray-150, #e8e8e8);
+    --aurora-selected-bg: color-mix(in srgb, var(--orange-100, #ffdfb9) 24%, var(--white, #ffffff));
     --aurora-surface-raised: var(--white, #ffffff);
     --aurora-border-default: var(--gray-200, #d3d3d3);
     --aurora-border-strong: var(--gray-300, #cccccc);
     --aurora-text-primary: var(--black, #1d1b1b);
-    --aurora-text-muted: var(--gray-500, #808080);
+    --aurora-text-muted: var(--gray-700, #595959);
     --aurora-accent-primary: var(--orange-500, #ff8c2f);
     --aurora-accent-strong: var(--orange-800, #f15a2c);
     --aurora-accent-deep: var(--orange-900, #d63301);
@@ -2209,7 +2212,7 @@
     --aurora-control-surface: var(--gray-700, #303030);
     --aurora-hover-bg: var(--gray-600, #404040);
     --aurora-border-default: var(--gray-700, #303030);
-    padding-block: 5px !important;
+    padding-block: 9px !important;
     color: var(--white, #ffffff);
     border-top: 3px solid var(--orange-500, #ff8c2f);
     border-bottom: 1px solid var(--gray-700, #303030);
@@ -2219,7 +2222,7 @@
 
   .uc-theme-unraid .uc-header-popover {
     --aurora-text-primary: var(--black, #1d1b1b);
-    --aurora-text-muted: var(--gray-500, #808080);
+    --aurora-text-muted: var(--gray-700, #595959);
     --aurora-control-surface: var(--white, #ffffff);
     --aurora-hover-bg: var(--gray-150, #e8e8e8);
     --aurora-border-default: var(--gray-200, #d3d3d3);
@@ -2282,21 +2285,56 @@
     color: color-mix(in srgb, var(--orange-900, #d63301) 85%, var(--black, #1d1b1b));
   }
 
-  .uc-theme-unraid .uc-quick-start {
-    min-height: 100px !important;
-    border-color: var(--gray-200, #d3d3d3) !important;
-    border-radius: 6px !important;
-    background: var(--white, #ffffff) !important;
-    box-shadow: 0 1px 2px var(--black-opacity-10, rgba(0, 0, 0, 0.1)) !important;
+  /* Native theme: a compact list of actions rather than three cramped cards. */
+  .uc-theme-unraid .uc-quick-starts {
+    grid-template-columns: 1fr;
+    width: min(100%, 420px);
+    gap: 0;
+    border: 1px solid var(--gray-200, #d3d3d3);
+    border-radius: 7px;
+    background: var(--white, #ffffff);
   }
 
+  .uc-theme-unraid .uc-quick-start {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto;
+    align-items: center;
+    justify-items: start;
+    min-height: 60px !important;
+    column-gap: 12px !important;
+    row-gap: 4px !important;
+    padding: 10px 12px !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--gray-200, #d3d3d3) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    white-space: normal;
+    transform: none !important;
+  }
+
+  .uc-theme-unraid .uc-quick-start:first-child { border-radius: 7px 7px 0 0 !important; }
+  .uc-theme-unraid .uc-quick-start:last-child { border-bottom: 0 !important; border-radius: 0 0 7px 7px !important; }
+
   .uc-theme-unraid .uc-quick-start:hover {
-    border-color: var(--orange-500, #ff8c2f) !important;
-    box-shadow: 0 2px 5px var(--black-opacity-10, rgba(0, 0, 0, 0.1)) !important;
+    background: var(--aurora-hover-bg) !important;
+    box-shadow: none !important;
+  }
+
+  .uc-theme-unraid .uc-quick-start:focus-visible {
+    outline: 2px solid var(--orange-900, #d63301);
+    outline-offset: -3px;
+    box-shadow: none !important;
+  }
+
+  .uc-theme-unraid .uc-quick-start-copy,
+  .uc-theme-unraid .uc-quick-start-description {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .uc-theme-unraid .uc-quick-start-icon {
-    color: var(--orange-800, #f15a2c);
+    color: var(--orange-900, #d63301);
     border-color: var(--orange-100, #ffdfb9);
     border-radius: 5px;
     background: color-mix(in srgb, var(--orange-100, #ffdfb9) 55%, var(--white, #ffffff));
@@ -2376,7 +2414,7 @@
 
   .uc-theme-unraid .uc-prompt > div > div[aria-busy]:focus-within {
     border-color: var(--orange-500, #ff8c2f) !important;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--orange-500, #ff8c2f) 24%, transparent) !important;
+    box-shadow: 0 0 0 1px var(--orange-900, #d63301) !important;
   }
 
   .uc-theme-unraid .aurora-btn {
@@ -2419,6 +2457,120 @@
       var(--orange-500, #ff8c2f)
     ) !important;
     box-shadow: 0 10px 24px var(--black-opacity-20, rgba(0, 0, 0, 0.2)) !important;
+  }
+
+  /* Native dark follows the host's black/gray themes. Keep palette
+   * aliases local to the chathead so the underlying WebGUI is untouched. */
+  .uc-root.uc-theme-unraid.dark,
+  .uc-root.uc-theme-unraid.dark .uc-theme-unraid {
+    color-scheme: dark;
+    --aurora-page-bg: #202020;
+    --aurora-nav-bg: #171717;
+    --aurora-panel-medium: #111111;
+    --aurora-panel-strong: #171717;
+    --aurora-panel-medium-top: #171717;
+    --aurora-panel-strong-top: #1c1c1c;
+    --aurora-control-surface: #242424;
+    --aurora-hover-bg: #303030;
+    --aurora-selected-bg: #342418;
+    --aurora-surface-raised: #242424;
+    --aurora-border-default: #3b3b3b;
+    --aurora-border-strong: #646464;
+    --aurora-text-primary: #f2f2f2;
+    --aurora-text-muted: #b8b8b8;
+    --aurora-accent-primary: #ff8c42;
+    --aurora-accent-strong: #ffa365;
+    --aurora-accent-deep: #ffac76;
+    --aurora-accent-lift: #ffac76;
+    --aurora-accent-button: #e56521;
+    --aurora-accent-primary-surface: #342418;
+    --aurora-accent-primary-border: #764427;
+    --aurora-accent-primary-foreground: #ffb183;
+    --aurora-accent-pink: #ff9860;
+    --aurora-accent-pink-strong: #ffb183;
+    --aurora-accent-pink-deep: #ffad80;
+    --aurora-success: #96d078;
+    --aurora-warn: #f8c074;
+    --aurora-error: #ff8e89;
+    --aurora-error-lift: #ffb1ad;
+    --aurora-info: #8dbcf3;
+    --aurora-neutral: #b8b8b8;
+    --muted: #303030;
+    --aurora-highlight-medium: none;
+    --aurora-highlight-strong: none;
+  }
+
+  .uc-root.uc-theme-unraid.dark .uc-sheet {
+    border-color: var(--aurora-border-strong) !important;
+    background: var(--aurora-panel-medium) !important;
+  }
+  .uc-root.uc-theme-unraid.dark .uc-header {
+    --aurora-text-primary: #f2f2f2;
+    --aurora-text-muted: #b8b8b8;
+    --aurora-control-surface: #242424;
+    --aurora-hover-bg: #303030;
+    --aurora-border-default: #3b3b3b;
+    color: #f2f2f2;
+    border-bottom-color: #3b3b3b;
+    background: #171717;
+  }
+  .uc-root.uc-theme-unraid.dark .uc-header-popover {
+    --aurora-text-primary: #f2f2f2;
+    --aurora-text-muted: #b8b8b8;
+    --aurora-control-surface: #242424;
+    --aurora-hover-bg: #303030;
+    --aurora-border-default: #3b3b3b;
+    --aurora-border-strong: #646464;
+    --uc-permission-text: #f2f2f2;
+    --uc-permission-muted: #b8b8b8;
+  }
+  .uc-root.uc-theme-unraid.dark .uc-conversation-shell,
+  .uc-root.uc-theme-unraid.dark .uc-conversation {
+    background: var(--aurora-page-bg);
+  }
+  .uc-root.uc-theme-unraid.dark .uc-empty-eyebrow { color: var(--aurora-accent-strong); }
+  .uc-root.uc-theme-unraid.dark .uc-quick-starts,
+  .uc-root.uc-theme-unraid.dark .uc-message-assistant {
+    border-color: var(--aurora-border-default) !important;
+    background: var(--aurora-panel-medium) !important;
+  }
+  .uc-root.uc-theme-unraid.dark .uc-quick-start {
+    border-bottom-color: var(--aurora-border-default) !important;
+  }
+  .uc-root.uc-theme-unraid.dark .uc-quick-start-icon {
+    color: var(--aurora-accent-strong);
+    border-color: #764427;
+    background: #342418;
+  }
+  .uc-root.uc-theme-unraid.dark .uc-message-user {
+    border-color: #764427 !important;
+    background: #342418 !important;
+  }
+  .uc-root.uc-theme-unraid.dark .uc-approval-card {
+    color: #f9e5ba;
+    border-color: #86622c;
+    background: #352b17;
+  }
+  .uc-root.uc-theme-unraid.dark .uc-approval-eyebrow { color: #f8c074; }
+  .uc-root.uc-theme-unraid.dark .uc-approval-card > code {
+    border-color: #86622c;
+    background: #211b10;
+  }
+  .uc-root.uc-theme-unraid.dark .uc-approval-actions .aurora-btn--neutral {
+    color: #f9e5ba;
+    border-color: #f9e5ba;
+  }
+  .uc-root.uc-theme-unraid.dark .uc-footer {
+    border-color: var(--aurora-border-default);
+    background: var(--aurora-panel-medium);
+    box-shadow: 0 -1px 0 var(--aurora-border-default);
+  }
+  .uc-root.uc-theme-unraid.dark .uc-prompt > div > div[aria-busy] {
+    border-color: var(--aurora-border-strong) !important;
+    background: var(--aurora-control-surface) !important;
+  }
+  .uc-root.uc-theme-unraid.dark .uc-prompt > div > div[aria-busy]:focus-within {
+    border-color: var(--aurora-accent-primary) !important;
   }
 
   @media (max-width: 560px) {
@@ -2476,7 +2628,7 @@
 
     .uc-quick-start,
     .uc-theme-unraid .uc-quick-start {
-      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-columns: auto minmax(0, 1fr) auto;
       grid-template-rows: auto;
       align-items: center;
       min-height: 72px !important;
@@ -2822,5 +2974,20 @@
       animation: none !important;
       transition: none !important;
     }
+  }
+}
+
+/* The sheet title names the product; retain its supporting description in the
+   accessibility tree when mobile controls leave insufficient visual space. */
+@media (max-width: 480px) {
+  .uc-theme-unraid .uc-brand-subtitle {
+    position: absolute;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
   }
 }

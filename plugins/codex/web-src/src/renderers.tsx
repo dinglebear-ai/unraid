@@ -1,6 +1,9 @@
 import * as React from "react"
 import {
   Activity,
+  Target,
+  Server,
+  Gauge,
   BookOpenCheck,
   Check,
   ChevronRight,
@@ -764,7 +767,7 @@ export function SessionContextRenderer({
         <Collapsible
           title={
             <span className="uc-collapsible-title">
-              Goal
+              <span className="uc-collapsible-label"><Target size={16} strokeWidth={1.7} aria-hidden /> Goal</span>
               <Badge tone={state.goal.status === "blocked" ? "warn" : "info"} size="sm">
                 {state.goal.status}
               </Badge>
@@ -794,7 +797,7 @@ export function SessionContextRenderer({
       <Collapsible
         title={
           <span className="uc-collapsible-title">
-            Runtime
+            <span className="uc-collapsible-label"><Server size={16} strokeWidth={1.7} aria-hidden /> Runtime</span>
             <Badge tone="neutral" size="sm">
               {state.models.length} models
             </Badge>
@@ -876,7 +879,7 @@ export function SessionContextRenderer({
       </Collapsible>
 
       {rateWindow ? (
-        <Collapsible title="Account Usage">
+        <Collapsible title={<span className="uc-collapsible-title"><span className="uc-collapsible-label"><Gauge size={16} strokeWidth={1.7} aria-hidden /> Account Usage</span></span>}>
           <Progress
             value={rateWindow.usedPercent}
             showLabel
@@ -889,7 +892,7 @@ export function SessionContextRenderer({
       <Collapsible
         title={
           <span className="uc-collapsible-title">
-            Diagnostics
+            <span className="uc-collapsible-label"><Activity size={16} strokeWidth={1.7} aria-hidden /> Diagnostics</span>
             <Badge
               tone={
                 state.events.some(isDiagnosticIssueEvent)

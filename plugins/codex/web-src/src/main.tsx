@@ -1,6 +1,6 @@
 import React from "react"
 import { createRoot } from "react-dom/client"
-import { App, readChatTheme } from "@/App"
+import { App, readChatTheme, syncNativeTheme } from "@/App"
 import { PortalContainerContext } from "@/lib/aurora/portal-container"
 import { isEditableShortcutTarget, matchesCodexShortcut } from "@/shortcut"
 import "./index.css"
@@ -31,6 +31,7 @@ class UnraidCodexChathead extends HTMLElement {
     const theme = readChatTheme()
     mount.className = `uc-root light uc-theme-${theme}`
     mount.dataset.chatTheme = theme
+    syncNativeTheme(mount, theme)
     shadow.append(stylesheet, mount)
     createRoot(mount).render(
       <PortalContainerContext.Provider value={mount}>

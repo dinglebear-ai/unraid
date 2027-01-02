@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PluginIcon from "./components/PluginIcon.vue";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { Badge, Button, HelpText, Input, Label, Select, Switch } from "./components/ui";
 import { SECTIONS, type FieldDef, type Section } from "./fields";
@@ -446,7 +447,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="unapi @container w-full text-foreground flex flex-col gap-3 pb-4">
+  <div class="unapi mcp-workspace @container w-full min-w-0 text-foreground flex flex-col gap-3 pb-4">
+    <header class="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+      <div class="min-w-0">
+        <h2 class="flex items-center gap-2 text-xl font-semibold leading-tight"><PluginIcon name="gateway" class="text-muted-foreground" />Unraid MCP</h2>
+        <p class="mt-1 text-sm text-muted-foreground">Manage the local MCP server, its connection and runtime settings.</p>
+      </div>
+      <Badge v-if="!loading" :variant="service.running ? 'green' : 'gray'">{{ service.running ? "Running" : "Stopped" }}</Badge>
+    </header>
     <!-- Tab bar -->
     <div role="tablist" aria-label="Unraid MCP sections" class="flex items-center gap-1 border-b border-border">
       <button
@@ -456,12 +464,14 @@ onBeforeUnmount(() => {
         type="button"
         role="tab"
         :aria-selected="tab === t"
+        :aria-controls="`panel-${t}`"
         :tabindex="tab === t ? 0 : -1"
         class="px-4 py-2 text-sm font-medium capitalize border-b-2 -mb-px transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-t-sm flex items-center gap-1.5"
         :class="tab === t ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'"
         @click="switchTab(t)"
         @keydown="onTabKey($event, t)"
       >
+        <PluginIcon :name="t === 'dashboard' ? 'dashboard' : 'settings'" />
         {{ t }}
         <span v-if="t === 'settings' && dirty" class="h-1.5 w-1.5 rounded-full bg-primary" title="Unsaved changes"></span>
       </button>
@@ -477,22 +487,18 @@ onBeforeUnmount(() => {
     <div v-if="loading" class="text-sm text-muted-foreground">Loading…</div>
 
     <!-- ── DASHBOARD (status cards + live log, one viewport) ─────── -->
-    <template v-else-if="tab === 'dashboard'">
+    <div v-else-if="tab === 'dashboard'" id="panel-dashboard" role="tabpanel" aria-labelledby="tab-dashboard" tabindex="0">
       <div
-        class="flex flex-col @min-[900px]:flex-row gap-3"
-        style="height: calc(100vh - 150px); min-height: 420px"
+        class="mcp-dashboard grid min-w-0 gap-3 @min-[900px]:grid-cols-[minmax(300px,360px)_minmax(0,1fr)]"
       >
         <!-- LEFT: status cards (scroll internally if short viewport) -->
-        <div class="flex flex-col gap-3 overflow-auto @min-[900px]:w-[430px] @min-[900px]:shrink-0">
+        <div class="flex min-w-0 flex-col gap-3">
           <section class="rounded-lg border border-border bg-card p-4 flex flex-col gap-3">
-            <div class="flex items-center gap-2">
-              <h3 class="text-base font-semibold">Server</h3>
-              <Badge :variant="service.running ? 'green' : 'gray'" size="sm">
-                {{ service.running ? "Running" : "Stopped" }}
-              </Badge>
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="flex items-center gap-2 text-base font-semibold"><PluginIcon name="activity" class="text-muted-foreground" />Server controls</h3>
               <Badge v-if="boolVal('UNRAID_MCP_TAILSCALE_SERVE') && tailscale.available" variant="orange" size="sm">tailnet</Badge>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
                 variant="outline"
@@ -506,6 +512,7 @@ onBeforeUnmount(() => {
               <div class="ms-auto flex items-center gap-1.5" :title="service.enabled ? 'Starts with the array' : 'Does not start with the array'">
                 <Switch
                   :model-value="service.enabled"
+                  aria-label="Autostart MCP server with the array"
                   :disabled="busy || (!service.enabled && !runtimeReady)"
                   @update:model-value="svc($event ? 'enable' : 'disable')"
                 />
@@ -518,19 +525,19 @@ onBeforeUnmount(() => {
           </section>
 
           <section class="rounded-lg border border-border bg-card p-4 flex flex-col gap-2">
-            <h3 class="text-base font-semibold">Connection</h3>
+            <h3 class="flex items-center gap-2 text-base font-semibold"><PluginIcon name="network" class="text-muted-foreground" />Connection</h3>
             <button
               v-if="endpoint"
               type="button"
-              class="flex items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-sm text-muted-foreground hover:text-foreground hover:border-primary/60 transition-colors w-full"
+              class="flex min-w-0 items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-sm text-foreground hover:text-foreground hover:border-primary/60 transition-colors w-full"
               :title="copied ? 'Copied' : 'Copy endpoint'"
               @click="copyEndpoint"
             >
-              <span class="truncate flex-1 text-start">{{ endpoint }}</span>
+              <span class="min-w-0 break-all flex-1 text-start">{{ endpoint }}</span>
               <span class="text-xs uppercase tracking-wide shrink-0" :class="copied ? 'text-unraid-green-500' : 'text-primary'">{{ copied ? "copied" : "copy" }}</span>
             </button>
-            <div v-if="endpoint" class="flex items-center gap-2">
-              <Button size="sm" variant="outline" @click="copyConfig">
+            <div v-if="endpoint" class="flex flex-col items-start gap-2">
+              <Button size="sm" variant="outline" class="max-w-full" @click="copyConfig">
                 {{ copiedConfig ? "Config copied" : "Copy MCP client config" }}
               </Button>
               <span class="text-xs text-muted-foreground">{{ clientConfigHint }}</span>
@@ -541,7 +548,7 @@ onBeforeUnmount(() => {
           </section>
 
           <section class="rounded-lg border border-border bg-card p-4 flex flex-col gap-3">
-            <h3 class="text-base font-semibold">Resources</h3>
+            <h3 class="flex items-center gap-2 text-base font-semibold"><PluginIcon name="storage" class="text-muted-foreground" />Resources</h3>
             <div class="grid grid-cols-3 gap-2">
               <div class="rounded-md bg-background border border-border p-2 text-center flex flex-col gap-1">
                 <div class="text-lg font-semibold tabular-nums">{{ service.running ? proc.cpu.toFixed(1) + "%" : "—" }}</div>
@@ -569,19 +576,19 @@ onBeforeUnmount(() => {
           </section>
 
           <section class="rounded-lg border border-border bg-card p-4 flex flex-col gap-2">
-            <div class="flex items-center gap-2">
-              <h3 class="text-base font-semibold">Version</h3>
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="flex items-center gap-2 text-base font-semibold"><PluginIcon name="version" class="text-muted-foreground" />Version</h3>
               <span class="font-mono text-sm">{{ version.installed }}</span>
               <Badge v-if="version.overlay" variant="gray" size="sm">updated</Badge>
               <Badge v-if="updateAvailable" variant="orange" size="sm">update available</Badge>
+              <Button size="sm" variant="outline" class="ml-auto" :disabled="checkingUpdate || updating" @click="doCheckUpdate">
+                {{ checkingUpdate ? "Checking…" : "Check for updates" }}
+              </Button>
             </div>
             <p v-if="latestVersion" class="text-xs text-muted-foreground">
               latest release <span class="font-mono text-foreground">{{ rustVersion(latestVersion) }}</span>
             </p>
-            <div class="flex items-center gap-2">
-              <Button size="sm" variant="ghost" class="px-2" :disabled="checkingUpdate || updating" @click="doCheckUpdate">
-                {{ checkingUpdate ? "Checking…" : "Check" }}
-              </Button>
+            <div v-if="updateAvailable || version.overlay" class="flex flex-wrap items-center gap-2">
               <Button v-if="updateAvailable" size="sm" :disabled="updating" @click="doUpdate">
                 {{ updating ? "Updating…" : `Update to ${rustVersion(latestVersion)}` }}
               </Button>
@@ -591,12 +598,12 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- RIGHT: live log fills the remaining width + full height -->
-        <LogView class="flex-1 min-w-0 min-h-0" />
+        <LogView class="min-w-0" />
       </div>
-    </template>
+    </div>
 
     <!-- ── SETTINGS ──────────────────────────────────────────────── -->
-    <template v-else>
+    <div v-else id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" tabindex="0" class="flex min-w-0 flex-col gap-3">
       <div
         v-if="apiKeyMissing"
         class="rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-sm"
@@ -607,9 +614,10 @@ onBeforeUnmount(() => {
         and paste it below.
       </div>
 
-      <div class="flex items-center justify-end gap-3">
-        <span v-if="savedFlash" class="text-sm text-unraid-green-500">Saved — restarted</span>
-        <span v-else-if="dirty" class="text-sm text-muted-foreground">Unsaved changes</span>
+      <div class="flex flex-wrap items-center justify-end gap-3 rounded-lg border border-border bg-card px-3 py-2">
+        <p class="mr-auto text-sm font-semibold">Configuration</p>
+        <span role="status" v-if="savedFlash" class="text-sm text-unraid-green-500">Saved — restarted</span>
+        <span role="status" v-else-if="dirty" class="text-sm text-muted-foreground">Unsaved changes</span>
         <Button size="sm" :disabled="saving || !dirty || hasErrors" @click="apply">
           {{ saving ? "Applying…" : "Apply" }}
         </Button>
@@ -629,10 +637,10 @@ onBeforeUnmount(() => {
               v-if="section.collapsed"
               class="cursor-pointer select-none text-[11px] font-semibold tracking-[0.08em] uppercase text-muted-foreground marker:text-primary"
             >
-              {{ section.title }}
+              <PluginIcon :name="({ 'Unraid API': 'network', 'MCP server': 'gateway', Authentication: 'shield', 'Tool exposure': 'layers', 'Host helper': 'console', 'Google OAuth': 'key' } as Record<string, string>)[section.title]" /> {{ section.title }}
             </summary>
             <h3 v-else class="text-[11px] font-semibold tracking-[0.08em] uppercase text-muted-foreground">
-              {{ section.title }}
+              <PluginIcon :name="({ 'Unraid API': 'network', 'MCP server': 'gateway', Authentication: 'shield', 'Tool exposure': 'layers', 'Host helper': 'console', 'Google OAuth': 'key' } as Record<string, string>)[section.title]" /> {{ section.title }}
             </h3>
 
             <!-- Gated section (Google OAuth): compact until enabled. -->
@@ -723,6 +731,6 @@ onBeforeUnmount(() => {
         Also in <span class="font-mono">/boot/config/plugins/unraid-mcp/.env</span> (preserved on save):
         <span class="font-mono">{{ Object.keys(payload.extra).join(", ") }}</span>
       </p>
-    </template>
+    </div>
   </div>
 </template>

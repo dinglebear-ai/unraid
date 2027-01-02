@@ -46,7 +46,7 @@ async function waitFor(predicate, message, timeoutMs = 10_000) {
 
 async function main() {
   await waitForServer()
-  browser = await chromium.launch({ headless: true })
+  browser = await chromium.launch({ headless: true, executablePath: process.env.CODEX_BROWSER_EXECUTABLE || undefined })
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } })
   const consoleErrors = []
   page.on("console", (message) => {
@@ -89,6 +89,24 @@ async function main() {
   assert.equal(await host.locator(".uc-sheet").count(), 1)
 
   await host.locator('[aria-label="Inspect session"]').click()
+  // Native choice follows explicit host theme changes, whereas Aurora stays light.
+  const themeSelect = host.locator('[aria-label="Chat theme"]')
+  await themeSelect.click()
+  await host.getByRole("option", { name: "Unraid (follow host)", exact: true }).click()
+  const mount = host.locator(".uc-root")
+  await page.evaluate(() => { document.documentElement.dataset.theme = "black" })
+  await waitFor(async () => (await mount.getAttribute("class")).includes(" dark"), "native dark did not follow host")
+  await waitFor(async () => await host.locator(".uc-sheet").evaluate(el => getComputedStyle(el).backgroundColor) === "rgb(17, 17, 17)", "native dark sheet did not render dark")
+  assert.equal(await host.locator(".uc-sheet").evaluate(el => getComputedStyle(el).getPropertyValue("--aurora-text-primary").trim()), "#f2f2f2")
+  await page.evaluate(() => { document.documentElement.dataset.theme = "white" })
+  await waitFor(async () => (await mount.getAttribute("class")).includes(" light"), "native light did not follow host")
+  await page.evaluate(() => { document.documentElement.dataset.theme = "gray" })
+  await waitFor(async () => (await mount.getAttribute("class")).includes(" dark"), "native gray did not follow host")
+  await themeSelect.click()
+  await host.getByRole("option", { name: "Aurora Light", exact: true }).click()
+  await waitFor(async () => (await mount.getAttribute("class")).includes(" light"), "Aurora preference did not stay light on dark host")
+  await page.evaluate(() => { delete document.documentElement.dataset.theme })
+
   const shortcutSelect = host.locator('[aria-label="Codex launcher shortcut"]')
   await shortcutSelect.waitFor()
   await shortcutSelect.click()

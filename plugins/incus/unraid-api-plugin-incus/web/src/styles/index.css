@@ -3,3 +3,22 @@
 @import "./unraid-theme.css";
 @import "./theme-variants.css";
 @import "./base-utilities.css";
+
+/* Plugin-specific refinement; vendored host theme tokens stay untouched. */
+.incus-workspace :is(button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--color-primary-500);
+  outline-offset: 2px;
+}
+.incus-workspace .incus-fleet-metrics > div:not(:last-child) { border-inline-end: 1px solid var(--color-border); }
+.incus-workspace .incus-container-row:hover { background: color-mix(in srgb, var(--color-muted) 18%, transparent); }
+.incus-workspace .incus-danger { color: var(--color-unraid-red-700) !important; border-color: color-mix(in srgb, var(--color-unraid-red-700) 38%, var(--color-border)) !important; }
+.dark .incus-workspace .incus-danger { color: var(--color-unraid-red-300) !important; }
+.incus-workspace .incus-danger:hover { background: color-mix(in srgb, var(--color-destructive) 9%, transparent); }
+@media (max-width: 639px) {
+  .incus-workspace .incus-fleet-metrics > div { border-block-end: 1px solid var(--color-border); }
+  .incus-workspace .incus-fleet-metrics > div:nth-child(even) { border-inline-end: none; }
+  .incus-workspace .incus-fleet-metrics > div:last-child { grid-column: 1 / -1; border-block-end: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .incus-workspace *, .incus-workspace *::before, .incus-workspace *::after { transition: none !important; }
+}

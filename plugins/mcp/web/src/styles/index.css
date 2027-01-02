@@ -3,3 +3,28 @@
 @import "./unraid-theme.css";
 @import "./theme-variants.css";
 @import "./base-utilities.css";
+
+/* Local workspace refinements; use the host palette except in the terminal. */
+.mcp-workspace :is(button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--color-primary-500);
+  outline-offset: 2px;
+}
+.mcp-workspace .mcp-dashboard { align-items: start; }
+.mcp-workspace .mcp-log {
+  background: #07131c;
+  color: #e6f4fb;
+  border-color: #1d3d4e;
+  min-height: 34rem;
+  height: clamp(34rem, calc(100vh - 225px), 90rem);
+  color-scheme: dark;
+}
+.mcp-workspace .mcp-log-path { color: #9bb0bc; }
+.mcp-workspace .mcp-log-toolbar { border-block: 1px solid #1d3d4e; padding-block: 0.8rem; }
+.mcp-workspace .mcp-log-refresh { color: #e6f4fb !important; border: 1px solid #38596a !important; background-color: #10232e !important; }
+.mcp-workspace .mcp-log-refresh:hover { background: #142a37 !important; }
+.mcp-workspace .mcp-log-refresh:disabled { opacity: .65; }
+.mcp-workspace .mcp-log-toolbar input::placeholder { color: #9bb0bc !important; }
+.mcp-workspace .mcp-log-pane:focus-visible { outline: 2px solid #75cdef; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .mcp-workspace *, .mcp-workspace *::before, .mcp-workspace *::after { transition: none !important; }
+}
