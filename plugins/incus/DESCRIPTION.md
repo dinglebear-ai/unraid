@@ -1,36 +1,36 @@
-# Incus Dev Containers — Community Applications copy
+# Store text for Incus Dev Containers
 
 ## One-liner
 
-Run coding agents and stdio MCP workspaces in Incus system containers with Internet access and default LAN blocking.
+Give coding agents their own Linux containers on Unraid, with internet access and your home network blocked by default.
 
 ## Plugin overview
 
-Install and manage Incus system containers for coding agents and stdio MCP workspaces on Unraid. Containers use a dedicated IPv4 NAT bridge that blocks common LAN, link-local, and Tailscale ranges while preserving public Internet access. This is deny-list containment, not a complete security boundary: review allow-holes and bind mounts, test your actual networks, and add stronger controls before running hostile workloads.
+Run Claude Code, Codex and other coding agents in Linux containers of their own on your Unraid server. They can use the internet, but by default they can't reach common home network, link-local and Tailscale addresses. That is a list of blocked addresses, not a wall that stops everything: check your exceptions and shared folders, test it with the addresses of your own devices, and add stronger protection before you run anything you don't trust.
 
-> **Security:** The plugin installs and controls a host-level Incus daemon, creates network and firewall policy, and can bind-mount persistent host paths into containers. Explicit allow-holes and writable bind mounts reduce isolation. The default IPv4 deny-list cannot prove that every private service is unreachable, and IPv6 is disabled until equivalent policy exists.
+> **Security:** The plugin runs Incus on your server as root, changes network and firewall rules, and can share folders with containers. Every exception, and every folder a container can write to, opens it a little more. The default block covers a list of IPv4 addresses, so it can't promise that everything private is out of reach. IPv6 is off until there is an equal block for it.
 
 ## Draft forum support-thread post
 
 ```bbcode
-[b]Incus Dev Containers[/b] runs coding agents and stdio MCP workspaces in Incus system containers on Unraid.
+[b]Incus Dev Containers[/b] gives coding agents and MCP servers their own Linux containers on Unraid.
 
 [b]What you get[/b]
 [list]
-[*]A private-prefixed Incus runtime with lifecycle integration for Unraid
-[*]A settings UI for building images, launching containers, managing resources, and opening terminal sessions
-[*]A dedicated IPv4 NAT bridge whose default ACL blocks common LAN, link-local, and Tailscale ranges while retaining public Internet access
+[*]Incus, a program that runs whole Linux systems in containers. It keeps to its own folder and starts and stops with the array.
+[*]A settings page to build images, start containers, set their limits and open a terminal
+[*]A network of their own that reaches the internet, and by default not your home network, link-local or Tailscale addresses
 [/list]
 
-[b]Requirements[/b]
+[b]What you need[/b]
 [list]
-[*]An x86_64 Unraid host with glibc 2.38 or newer and user namespaces
-[*]Persistent storage for the Incus data directory and container workspaces
-[*]A Node.js 22-compatible unraid-api runtime for the full settings, builder, terminal, and dashboard integration
+[*]An x86-64 Unraid server with glibc 2.38 or newer and user namespaces
+[*]Real storage for Incus's data and the containers' files
+[*]An unraid-api that runs on Node.js 22, for the settings page, the image builder, the terminal and the dashboard box
 [/list]
 
-[b]Security — read before use[/b]
-This plugin controls a host-level Incus daemon, firewall policy, and optional host bind mounts. Its default IPv4 policy is deny-list containment, not a complete security boundary. Review every allow-hole and bind mount, test access to your actual NAS, router, tailnet, and internal services, and add stronger controls before running hostile workloads. IPv6 is disabled until equivalent isolation policy exists.
+[b]Security: read this first[/b]
+This plugin runs Incus on your server as root, changes firewall rules, and can share folders with containers. By default it blocks a list of IPv4 addresses. That is not a wall that stops everything. Check every exception and shared folder, test it with your own NAS, router, Tailscale devices and services, and add stronger protection before you run anything you don't trust. IPv6 is off until there is an equal block for it.
 
 [b]Source &amp; issues:[/b] https://github.com/dinglebear-ai/unraid
 ```
@@ -42,7 +42,7 @@ This plugin controls a host-level Incus daemon, firewall policy, and optional ho
 ## Support and listing screenshots
 
 - Support: https://github.com/dinglebear-ai/unraid/issues
-- No listing screenshots are included in this draft. Capture sanitized settings, builder, and container-management views before portal submission.
+- There are no screenshots yet. Before you submit it, take some of the settings, the builder and the containers, with nothing private in them.
 
 ## Preparation status
 

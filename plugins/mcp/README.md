@@ -1,126 +1,91 @@
-# unraid-mcp — native Unraid plugin
+# Unraid MCP plugin
 
-Packages the Rust `runraid` MCP server as a classic Unraid plugin (`.plg` plus
-Slackware `.txz`) with bearer/OAuth authentication, a webGUI settings page,
-automatic credential bootstrap, service controls, and log rotation.
+Lets Claude, Codex and other AI apps see and manage your Unraid server. It runs
+[runraid](../../unraid-rs/README.md), an MCP server, on your Unraid box, and adds a settings page
+for it. An MCP server is a program that gives your AI app new tools.
 
-## Install on Unraid
+It sets up its own API key and password when you install it, starts with the array, keeps its logs
+small, and can update itself when you ask it to.
 
-Requires Unraid **7.0.0 or newer** on x86-64. In the Unraid webGUI, open
-**Plugins → Install Plugin**, paste this published manifest URL, and install:
+## Install it
 
-```text
-https://github.com/dinglebear-ai/unraid/releases/download/unraid-plugin-latest/unraid-mcp.plg
+You need Unraid **7.0.0 or newer** on an Intel or AMD computer (x86-64).
+
+1. In the Unraid web page, open **Plugins > Install Plugin**.
+2. Paste this address and install:
+
+   ```text
+   https://github.com/dinglebear-ai/unraid/releases/download/unraid-plugin-latest/unraid-mcp.plg
+   ```
+
+3. Open **Settings > Unraid MCP**. The installer makes an Unraid API key with the admin role and
+   fills it in. If the **API key** field is empty, it couldn't, so create a key under **Settings >
+   Management Access > API Keys** and paste it in.
+4. Turn the server on. It stays off until you do.
+5. Connect your AI app with the port and the token from that page.
+   [Connect your AI app](../../unraid-rs/README.md#connect-your-ai-app) shows how.
+
+The plugin may also be in the **Apps** tab. If you don't find it there, use the address above.
+
+Don't install the `unraid-mcp.plg` file from this folder. It is a template that the build fills in,
+so it has no real version or checksums. The address above has the finished one.
+
+### If the install fails
+
+Open an [issue](https://github.com/dinglebear-ai/unraid/issues) with the address you used, your
+Unraid version and everything the installer printed. Take out API keys and tokens first. Say which
+step failed and copy the exact message: a failed download, a wrong checksum and a server that won't
+start have different causes.
+
+## Choose what apps can do
+
+On the settings page you can:
+
+- turn actions on or off, with **Enabled tools** and **Disabled tools**
+  (`UNRAID_RMCP_ENABLED_TOOLS` and `UNRAID_RMCP_DISABLED_TOOLS`). An action on both lists is off.
+- choose with **Tool projection** (`UNRAID_RMCP_PROJECTION`) whether apps see one tool (`legacy`,
+  the default), a tool named `unraid_<action>` for each action (`atomic`), or `both`. The same
+  actions, sign-in and confirmations apply to all three.
+- switch on the [host helper](../../unraid-rs/README.md#host-helper), for things that Unraid's API
+  can't do.
+
+If the server doesn't start with your new settings, the page puts the old ones back and starts it
+again.
+
+## Updates
+
+Updates are only looked for when you click **Check**. If there is one, **Update to** and its version
+appear. That button downloads the new program and checks it in
+three ways before it uses it:
+
+1. It matches the `.sha256` file beside it, so the download isn't damaged or cut short.
+2. **GitHub has a build record for it**, which says that this repo's `rust-release.yml` built exactly
+   this file.
+3. The program itself reports the version it was released as.
+
+The second check matters because the program and its checksum are uploaded together. Someone who can
+swap one can swap both. The build records are kept apart, by GitHub, and only the signed-in build can
+add one, so a swapped file has none.
+
+It is **not** a full check of the signature, which needs `cosign` or `gh`, and Unraid has neither. It
+guards against a swapped download, not against someone who breaks into GitHub's own records.
+
+If the new program doesn't start and report that it is healthy, the page goes back to the old one.
+**Revert to bundled** goes back to the version that came with the plugin.
+
+Releases from before these build records existed are refused. Install one only if you have checked it
+in another way:
+
+```bash
+UNRAID_MCP_SKIP_ATTESTATION=true /usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-update.sh update <version>
 ```
 
-Use the release asset above. The `unraid-mcp.plg` file in this source directory
-is a **build template**, including unresolved version and checksum placeholders;
-its raw GitHub URL cannot install the packaged plugin. The published manifest
-contains concrete values and downloads the matching versioned `.txz` release
-asset automatically.
-
-After installation, open **Settings → Unraid MCP**, check the API connection
-settings, and enable the service. A fresh installation leaves the service
-disabled until you enable it. Use the configured port and authentication details
-when connecting your MCP client.
-
-This repository includes Community Applications metadata, but that alone does
-not establish approval or availability in its live catalog. If the plugin does
-not appear in Apps, use the published manifest URL above.
-
-If installation fails, include the exact manifest URL, your Unraid version,
-and the complete installer output in a [support issue](https://github.com/dinglebear-ai/unraid/issues).
-Remove API keys and tokens before posting. A download failure, checksum failure,
-and service startup failure need different investigation; include the failing
-URL or error message rather than only reporting that installation failed.
-
-## Package layout
-
-- `unraid-mcp.plg` is the manifest template. The package build substitutes the
-  version and checksums. The plugin version is a fixed-width epoch-3 string
-  derived from the runraid semver by `scripts/plugin-version.sh`
-  (`0.3.1` → `3.000.003.001`) so it sorts after every legacy Python-lane
-  `2.x` release under Unraid's raw-string version comparison.
-- `source/usr/local/emhttp/plugins/unraid-mcp/` contains the webGUI, service
-  scripts, updater, and array lifecycle hooks.
-- `usr/local/unraid-mcp/bin/runraid` is staged at build time from the matching
-  `unraid-rs-vX.Y.Z` release binary. No Python interpreter is bundled.
-- `web/` is the Vite/Vue settings application.
-
-## Runtime model
-
-Persistent state lives under `/boot/config/plugins/unraid-mcp/` for the `.env`,
-the service-enable flag and the host helper's switches. OAuth state lives in
-`/mnt/user/appdata/unraid-mcp/state/`, which `UNRAID_HOME` points at, and
-self-updated binaries in `bin/` beside it. The service
-refuses to create or modify that tree unless `/mnt/user` is actually mounted,
-and ignores overlay binaries that are symlinks or are not root-owned regular
-executables. The RAM-rootfs runtime is restored by Unraid on every boot.
-
-`rc.unraid-mcp` starts `runraid serve`, preferring a safe persistent overlay
-binary when one has been installed through the settings page. Startup is not
-reported successful until the public `/health` endpoint responds. Tailscale
-Serve state remembers the published port so stop/restart also cleans stale
-routes after a port change or an unexpected server exit.
-
-### Which user runs what
-
-The MCP server faces the network, so it runs as user and group 40010, which has no
-account, no capabilities and no files outside its `state/` folder. Earlier releases
-ran it as root. The first start after an upgrade copies `auth.db`, `auth-jwt.pem`
-and `.env` from the parent folder into `state/` and leaves the originals, so going
-back to an older release still works. A port below 1024 adds only the right to bind
-it, and a configured CA bundle is copied to `/var/run/unraid-mcp/` because the flash
-drive is closed to other users. If that user can't use the binary or `state/`, the
-server logs a warning and starts as root as before, and host actions stay off.
-
-`rc.unraid-mcp-helper` runs the [host helper](../../unraid-rs/README.md#host-helper)
-while its switch is on. The helper is root with one capability, reading any folder, plus
-what each feature that is switched on needs (`rights()` in that script).
-It always runs the packaged binary, never the self-updated one, because appdata is
-within reach of containers and shares. Its log is
-`/var/log/unraid-mcp/host-helper.log`.
-
-The updater downloads the `runraid-linux-x86_64` asset and its SHA-256 file from
-a Rust component release, verifies both the digest and reported version, then
-atomically replaces the overlay. Public CLI `update` and `reset` commands commit
-their change immediately. The settings controller uses internal staged commands
-to snapshot the prior overlay; if the new runtime fails its health-checked
-startup, it rolls back the binary and restores the previous service. Reset
-returns to the plugin-bundled binary. Update checks occur only after an explicit
-click.
-
-Existing Python-era `UNRAID_MCP_*` settings are translated at launch and surfaced
-through the new Rust settings UI. Saving a migrated field removes its old key.
-Live settings changes are transactional: if runraid rejects the health-checked
-restart, the previous env and service are restored automatically.
-The settings page exposes `UNRAID_RMCP_PROJECTION` with `legacy` (default), `atomic`, and `both` modes. Atomic mode publishes focused `unraid_<action>` tools while preserving the same selector, auth, confirmation, and dispatcher paths. It also exposes `UNRAID_RMCP_ENABLED_TOOLS` and `UNRAID_RMCP_DISABLED_TOOLS` for granular action allow/deny policies; deny selectors win.
-
-## Upgrading from the Python plugin
-
-- **Port**: upgraded boxes keep their existing port (the Python default was
-  6970); only fresh installs get the Rust default 40010. Check firewall rules
-  and MCP client URLs against whichever port your `.env` actually carries.
-- **OAuth**: the Python server auto-enabled Google OAuth when client
-  credentials were present. runraid does not — after upgrading, set
-  `UNRAID_RMCP_AUTH_MODE=oauth` **and** `UNRAID_RMCP_AUTH_ADMIN_EMAIL` in
-  Settings, or the server stays on bearer auth (a warning is logged).
-- **Rollback**: the old Python server does not understand the `UNRAID_RMCP_*`
-  keys this plugin writes. To roll back to the old Python `.plg`, delete
-  `/boot/config/plugins/unraid-mcp/.env` first and let the Python plugin
-  re-bootstrap its config.
-- **Private CA / TLS**: the Python server overloaded `UNRAID_VERIFY_SSL` as
-  either a boolean *or* a path to a CA bundle. runraid splits those: booleans map
-  to `UNRAID_API_SKIP_TLS_VERIFY`, and a readable bundle path migrates to
-  `UNRAID_API_CA_BUNDLE` ("CA bundle path" in Settings), which keeps verification
-  **on** while trusting your CA. If the old value is neither a boolean nor a
-  readable file it cannot be migrated, and the service log says so at startup —
-  set the bundle path yourself rather than disabling verification.
+Run this way, in a terminal, `update` and `reset` take effect at once.
 
 ## Several Unraid servers
 
 The settings page only knows the box it runs on. To manage others as well, add them to
-`/boot/config/plugins/unraid-mcp/.env` by hand and restart the service. The page keeps
+`/boot/config/plugins/unraid-mcp/.env` by hand and restart the server. The page keeps
 lines it doesn't manage, and never shows the keys.
 
 ```bash
@@ -130,10 +95,10 @@ UNRAID_SERVER_SHART_API_URL='https://shart.example/graphql'
 UNRAID_SERVER_SHART_API_KEY='...'
 ```
 
-[Several Unraid Servers](../../unraid-rs/README.md#several-unraid-servers) has the rules.
+[Several Unraid servers](../../unraid-rs/README.md#several-unraid-servers) has the rules.
 
 To use the [host helper on another box](../../unraid-rs/README.md#helpers-on-other-boxes),
-install this plugin there too. Then, with the service here started at least once, run
+install this plugin there too. Then, with the server here started at least once, run
 this on the box with the server:
 
 ```bash
@@ -144,37 +109,84 @@ It prints a link to the other box's settings page. Letting the server in there, 
 **Other servers**, adds one limited line to `/boot/config/ssh/root/authorized_keys` and
 leaves the other keys alone. Removing the plugin takes such lines out.
 
-## Update integrity
+## Coming from the Python plugin
 
-`Update` in Settings downloads the release binary and checks it three ways
-before installing:
+Older versions of this plugin ran the Python server. Your settings are carried over: old
+`UNRAID_MCP_*` names still work, show up on the new page, and are replaced when you save them. Check
+these:
 
-1. the co-uploaded `.sha256` (catches a corrupted or truncated download),
-2. **GitHub build provenance** — the binary's digest must have an attestation in
-   GitHub's attestation store naming this repo and `rust-release.yml` as its
-   builder, and
-3. the binary's own `--version` must match the tag.
+- **Port.** You keep the port you had, which was 6970 unless you changed it. Only new installs use
+  40010. Look at the port in your `.env` if a firewall rule or an app's address doesn't match.
+- **Google sign-in.** The Python server turned it on by itself once it had a Google client ID and
+  secret. This one doesn't. Set `UNRAID_RMCP_AUTH_MODE=oauth` **and** `UNRAID_RMCP_AUTH_ADMIN_EMAIL`
+  on the settings page. Until then it uses the token, and says so in the log.
+- **Your own certificate.** `UNRAID_VERIFY_SSL` used to be either yes or no, or a path to a file with
+  certificates. Those are 2 settings now. Yes or no becomes `UNRAID_API_SKIP_TLS_VERIFY`. A path to a
+  file it can read becomes `UNRAID_API_CA_BUNDLE` (**CA bundle path** on the page), which trusts your
+  certificate and **keeps the check on**. Anything else can't be carried over, and the log says so at
+  startup. Set the path yourself then, and don't turn the check off.
+- **Going back.** The old Python server doesn't understand the `UNRAID_RMCP_*` names. Before you
+  install the old `.plg` again, delete `/boot/config/plugins/unraid-mcp/.env` and let it make a new
+  one.
 
-Step 2 matters because step 1 alone proves nothing about authenticity: the
-binary and its checksum are uploaded by the same job to the same release, so
-anyone able to replace one can replace both. Attestations live in a separate,
-GitHub-controlled store, are keyed by digest, and are minted by the
-OIDC-authenticated workflow run, so swapped release assets cannot produce a
-matching record.
+## Where things are kept
 
-What this is **not**: the check confirms a provenance record exists and names
-the expected builder — it does not verify the Sigstore signature chain, which
-would require `cosign` or `gh` (neither ships with Unraid). It closes the
-swapped-asset hole, not a compromise of GitHub's attestation store itself.
+| What | Where |
+|---|---|
+| Settings, whether the server is on, and the host helper's switches | `/boot/config/plugins/unraid-mcp/` |
+| Sign-in data (`UNRAID_HOME` points here) | `/mnt/user/appdata/unraid-mcp/state/` |
+| A version you updated to | `/mnt/user/appdata/unraid-mcp/bin/` |
+| The version that came with the plugin | `/usr/local/unraid-mcp/bin/runraid`. Unraid puts it back at every boot. |
+| The host helper's log | `/var/log/unraid-mcp/host-helper.log` |
 
-Releases published before provenance existed have no attestation and will be
-refused. Install one only if you have verified it another way:
+The server doesn't touch the appdata folder unless `/mnt/user` is really there. It also ignores an
+updated program that is a link, or that doesn't belong to root.
 
-```bash
-UNRAID_MCP_SKIP_ATTESTATION=true unraid-mcp-update.sh update <version>
-```
+### Which user runs what
 
-## Build
+The MCP server can be reached from your network, so it doesn't run as root. It runs as user and group
+40010, which has no account, no special rights and no files outside its `state/` folder.
+
+- **After an upgrade from a version that ran as root**, the first start copies `auth.db`,
+  `auth-jwt.pem` and `.env` from the folder above into `state/`. The originals stay, so going back to
+  an older version still works.
+- **A port below 1024** adds only the right to use that port.
+- **A certificate file you set** is copied to `/var/run/unraid-mcp/`, because other users can't read
+  the flash drive.
+- **If that user can't use the program or `state/`**, the server writes a warning to the log and
+  starts as root, as it used to. Host helper actions then stay off.
+
+`rc.unraid-mcp-helper` runs the [host helper](../../unraid-rs/README.md#host-helper)
+while its switch is on. The helper is root, but with only one of root's rights, reading any folder,
+plus what each feature you switch on needs (`rights()` in that script). It always runs the program
+that came with the plugin, never an updated one, because containers and shares can reach appdata.
+
+## For people who build it
+
+### What's in this folder
+
+- `unraid-mcp.plg` is the template. The build fills in the version and the checksums. The plugin's
+  version comes from runraid's, through `scripts/plugin-version.sh` (`0.3.1` becomes
+  `3.000.003.001`). Unraid compares versions as plain text, and this way every new one sorts after
+  the old Python versions, `2.x`.
+- `source/usr/local/emhttp/plugins/unraid-mcp/` has the settings page, the scripts that start, stop
+  and update the server, and the hooks for when the array starts and stops.
+- `web/` is the settings page's app, in Vite and Vue.
+- `usr/local/unraid-mcp/bin/runraid` is added by the build, from the matching `unraid-rs-vX.Y.Z`
+  release. There is no Python in the package.
+
+### How it starts
+
+`rc.unraid-mcp` starts `runraid serve`. It picks the updated program if there is one it can trust, and
+the one from the plugin if not. It reports success only after `/health` answers. If you use Tailscale
+Serve, it remembers the port it opened, so a stop or restart also removes the old route after you
+change the port or the server quits by itself.
+
+An update is a `runraid-linux-x86_64` file and its SHA-256 from a Rust release. The new file replaces
+the old one in a single step. The settings page keeps a copy of the old one until the new one is
+healthy.
+
+### Build it
 
 ```bash
 cd unraid-rs
@@ -183,16 +195,21 @@ cd ../plugins/mcp
 ./scripts/build-txz.sh 0.4.1 ../../unraid-rs/target/x86_64-unknown-linux-gnu/release/runraid
 ```
 
-The builder verifies `runraid --version`, builds the web bundle, creates a
-deterministic root-owned archive, checks the generated manifest, confirms the
-embedded x86-64 ELF binary, rejects any retired Python runtime tree, and rejects
-binaries requiring newer than glibc 2.40 (the library shipped by the minimum
-supported Unraid 7.0.0).
+Use the version that `runraid --version` prints in place of `0.4.1`.
 
-## Release and Community Applications
+The build stops if:
 
-The `rust-release` workflow builds the binary and plugin from the same
-`unraid-rs-vX.Y.Z` source using the repository-pinned Rust 1.97.1 toolchain. It attaches the versioned `.txz` and `.plg` to that
-release and refreshes the rolling `unraid-plugin-latest` release asset consumed
-by Community Applications. The package manifest itself points back to the
-versioned Rust release, so installs remain immutable and checksum-pinned.
+- `runraid --version` doesn't match the version you gave
+- the finished `.plg` isn't right
+- the program isn't an x86-64 one
+- an old Python folder is left in the package
+- the program needs a newer glibc than 2.40, the one in Unraid 7.0.0
+
+The same input always gives the same package, with every file owned by root.
+
+### Release it
+
+The `rust-release` workflow builds the program and the plugin from the same `unraid-rs-vX.Y.Z` tag,
+with Rust 1.99.1. It adds the `.txz` and `.plg` to that release, and updates the
+`unraid-plugin-latest` release that Community Applications reads. The `.plg` always points at the
+release with its own version and checks its checksum, so an install never changes afterwards.
