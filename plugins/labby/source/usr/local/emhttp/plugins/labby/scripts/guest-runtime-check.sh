@@ -13,3 +13,5 @@ export HOME=/home/labby
 /usr/sbin/runuser -u labby -- env HOME="$HOME" PATH="$PATH" python3 -c 'import venv' >/dev/null
 /usr/sbin/runuser -u labby -- env HOME="$HOME" PATH="$PATH" ssh -V >/dev/null 2>&1
 /usr/sbin/runuser -u labby -- env HOME="$HOME" PATH="$PATH" ffmpeg -version >/dev/null
+
+/usr/sbin/runuser -u labby -- env HOME="$HOME" PATH="$PATH" /usr/bin/bwrap --version >/dev/null

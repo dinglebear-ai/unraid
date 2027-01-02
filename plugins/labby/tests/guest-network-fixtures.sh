@@ -49,3 +49,11 @@ setup_state=configured
 ! labby_network_prepare managed "$state" "$etc" "$run"
 [[ ! -e "$target" ]]
 echo "Guest DHCP readiness fixtures passed"
+
+# Release U7 kernel lacks Landlock enforcement. Preserve isolation by requiring
+# the documented bubblewrap backend, not by permitting unsandboxed stdio.
+grep -qx 'Environment=LABBY_STDIO_SANDBOX_REQUIRED=1' "$base/guest-install.sh"
+grep -qx 'Environment=LABBY_STDIO_SANDBOX_BACKEND=bubblewrap' "$base/guest-install.sh"
+grep -q 'ffmpeg bubblewrap' "$base/guest-install.sh"
+grep -q '/usr/bin/bwrap --version' "$base/guest-runtime-check.sh"
+echo "Guest isolation contract passed"

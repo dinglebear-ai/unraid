@@ -25,7 +25,7 @@ labby_network_prepare "$mode" /home/labby/.labby /etc /run
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any update
 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -o DPkg::Lock::Timeout=120 --no-install-recommends -y \
-    python3 python3-venv python-is-python3 ca-certificates openssh-client ffmpeg
+    python3 python3-venv python-is-python3 ca-certificates openssh-client ffmpeg bubblewrap
 # Install only the two pinned upstream runtime archives into guest-local
 # versioned directories. Validate the bytes again in the guest.
 printf '%s  %s\n' "$node_sha" /run/labby-install/node.tar.xz | sha256sum -c -
@@ -102,6 +102,7 @@ Group=labby
 WorkingDirectory=/home/labby
 Environment=HOME=/home/labby
 Environment=LABBY_STDIO_SANDBOX_REQUIRED=1
+Environment=LABBY_STDIO_SANDBOX_BACKEND=bubblewrap
 Environment=LABBY_HOME=/home/labby/.labby
 Environment=LABBY_LOG_DIR=/home/labby/.labby/logs
 Environment=XDG_CACHE_HOME=/home/labby/.cache
