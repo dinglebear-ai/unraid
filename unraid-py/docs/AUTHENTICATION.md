@@ -1,42 +1,41 @@
-# Authentication Setup Guide
+# Who can use it
 
-The unraid-mcp server supports two **mutually exclusive** HTTP auth modes for the
-`streamable-http` / `sse` transports:
+Anyone who can use this server can do to your Unraid server what your API key allows. So decide who gets in.
 
-1. **Static Bearer token** (default) — you generate a token once and put it in both
-   the server config and the MCP client config. No OAuth flow. Covered below.
-2. **Google OAuth** (optional) — delegate authentication to Google's login. Enabled
-   by setting Google credentials; see [Google OAuth](#google-oauth-optional) below.
+| How your app connects | What protects it |
+|---|---|
+| The app starts the server itself (`stdio`), as the Claude Code and Codex plugins do | Nothing to set up. Only programs on your computer can reach it |
+| Over the network, with [a token](#use-a-token) | A password that every app sends. This is what you get if you change nothing |
+| Over the network, with [Google sign-in](#google-oauth-optional) | You sign in with Google, and only people on your list get in. You need this for claude.ai |
+| Over the network, through [your own reverse proxy](#let-a-reverse-proxy-check-people) | The proxy checks people before they reach the server |
 
-`stdio` transport (the Claude Code plugin default) runs as a local subprocess
-and does **not** require a token.
+You can use a token and Google sign-in together. Your own proxy goes without either.
 
----
+## Use a token
 
-## Quick start
-
-### 1. Generate a token
+**1. Make one.**
 
 ```bash
 openssl rand -hex 32
-# example output: a3f8c2d1e4b7...
 ```
 
-### 2. Set the token on the server
+Or leave this out. The first time the server starts on the network without a token, it makes one and saves it in
+`~/.unraid-mcp/.env`. The Docker image doesn't do that, so there you have to set one.
 
-Add it to `~/.unraid-mcp/.env` (preferred) or the project `.env`:
+**2. Give it to the server** in `~/.unraid-mcp/.env`, then restart:
 
-```env
-UNRAID_MCP_BEARER_TOKEN=a3f8c2d1e4b7...
+```bash
+UNRAID_MCP_BEARER_TOKEN=your-token
 ```
 
-(The server also auto-generates this token on first HTTP startup if it is absent —
-see [SETUP.md](SETUP.md). `unraid(action="health", subaction="setup")` reports
-credential status but does not set the bearer token.)
+**3. Give it to your app.** In Claude Code:
 
-### 3. Configure your MCP client
+```bash
+claude mcp add --transport http unraid http://your-server:6970/mcp \
+  --header "Authorization: Bearer your-token"
+```
 
-#### Claude Code (`~/.claude/claude.json` or `claude_desktop_config.json`)
+Or in a project's `.mcp.json`:
 
 ```json
 {
@@ -45,149 +44,149 @@ credential status but does not set the bearer token.)
       "type": "http",
       "url": "http://your-server:6970/mcp",
       "headers": {
-        "Authorization": "Bearer a3f8c2d1e4b7..."
+        "Authorization": "Bearer your-token"
       }
     }
   }
 }
 ```
 
-> **Important:** The value must be `Bearer <token>` (with the `Bearer ` prefix
-> and a space).  Omitting the prefix causes an immediate 401.
+The word `Bearer` and the space after it must be there. [Connect your app](mcp/CONNECT.md) covers other apps.
 
-#### Docker Compose (server side)
-
-```yaml
-environment:
-  UNRAID_MCP_BEARER_TOKEN: "a3f8c2d1e4b7..."
-  UNRAID_MCP_TRANSPORT: streamable-http
-```
-
----
-
-## Environment variables
-
-| Variable | Default | Description |
-|---|---|---|
-| `UNRAID_MCP_BEARER_TOKEN` | *(none)* | Required for HTTP transport (bearer mode). Generate with `openssl rand -hex 32`. |
-| `UNRAID_MCP_DISABLE_HTTP_AUTH` | `false` | Set `true` to disable auth entirely (testing/trusted-network only). Ignored when Google OAuth is active. |
-| `UNRAID_MCP_TRUST_PROXY` | `false` | Required when auth is disabled and `UNRAID_MCP_HOST` binds a non-loopback interface. Asserts a trusted proxy enforces auth. |
-
----
+> Over plain `http://`, anyone who can watch your network can read the token. Use HTTPS beyond your home network.
 
 ## Google OAuth (optional)
 
-Set **both** `UNRAID_MCP_GOOGLE_CLIENT_ID` and `UNRAID_MCP_GOOGLE_CLIENT_SECRET` to
-delegate HTTP authentication to Google OAuth (FastMCP's `GoogleProvider`). When
-active, the bearer-token middleware is **not** installed and clients authenticate via
-the standard OAuth browser flow. Leave these unset to keep bearer-token auth (the
-default).
+With this on, people sign in with their Google account and only those on your list get in.
 
-**Coexistence:** if `UNRAID_MCP_BEARER_TOKEN` is *also* explicitly set while OAuth is
-enabled, the static token stays valid alongside OAuth tokens (compared in constant
-time before Google verification). This lets OAuth clients (claude.ai) and
-static-token clients (Claude Code, scripts, gateways) share the same endpoint. The
-token is never auto-generated in OAuth mode — setting it is the opt-in.
+You need it for custom connectors on claude.ai, which can't send a token. Add `https://<your-host>/mcp` there and it
+takes you to Google. You don't need to fill in a client ID.
 
-### Using with claude.ai custom connectors
+### Set it up
 
-claude.ai's custom connector UI only supports OAuth 2.1 with dynamic client
-registration — it cannot send a static bearer token. Enabling Google OAuth mode makes
-the server fully claude.ai-compatible: it serves OAuth discovery metadata
-(`/.well-known/oauth-authorization-server`) and a registration endpoint, so adding
-`https://<your-host>/mcp` as a custom connector walks you through Google sign-in
-(restricted to your allowlist). No client ID needs to be entered in claude.ai's
-connector form.
+Your server needs a public address with HTTPS, such as `https://unraid-mcp.example.com`. Plain `http://` only works
+for `localhost`.
 
-### Setup
+1. In the [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an **OAuth 2.0 Client ID**
+   of type **Web application**.
+2. Under **Authorized redirect URIs**, add your address with `/auth/callback` at the end, such as
+   `https://unraid-mcp.example.com/auth/callback`. It must match exactly.
+3. Put these in `~/.unraid-mcp/.env`:
 
-1. In the [Google Cloud Console](https://console.cloud.google.com/apis/credentials),
-   create an **OAuth 2.0 Client ID** of type **Web application**.
-2. Add `<UNRAID_MCP_GOOGLE_BASE_URL>/auth/callback` as an **Authorized redirect URI**
-   (it must match exactly; HTTPS is required in production).
-3. Configure an allowed email/domain list for the Google users who may control this
-   MCP server.
-4. Set the env vars below and restart the server.
+   ```bash
+   UNRAID_MCP_GOOGLE_CLIENT_ID=123456789.apps.googleusercontent.com
+   UNRAID_MCP_GOOGLE_CLIENT_SECRET=GOCSPX-...
+   UNRAID_MCP_GOOGLE_BASE_URL=https://unraid-mcp.example.com
+   UNRAID_MCP_GOOGLE_ALLOWED_EMAILS=you@example.com
+   ```
 
-### Environment variables
+4. Restart the server.
 
-| Variable | Default | Description |
-|---|---|---|
-| `UNRAID_MCP_GOOGLE_CLIENT_ID` | *(none)* | Google OAuth Client ID. Setting id **and** secret enables OAuth. |
-| `UNRAID_MCP_GOOGLE_CLIENT_SECRET` | *(none)* | Google OAuth Client Secret (`GOCSPX-…`). |
-| `UNRAID_MCP_GOOGLE_BASE_URL` | *(none)* | **Required when enabled.** This server's public base URL; must match the Google redirect URI host. |
-| `UNRAID_MCP_GOOGLE_REQUIRED_SCOPES` | `openid` + `userinfo.email` | Comma/space-separated OAuth scopes. |
-| `UNRAID_MCP_GOOGLE_ALLOWED_EMAILS` | *(none)* | Comma/space-separated verified Google emails allowed to use this server. |
-| `UNRAID_MCP_GOOGLE_ALLOWED_DOMAINS` | *(none)* | Comma/space-separated verified email domains allowed to use this server. |
-| `UNRAID_MCP_GOOGLE_ALLOW_ANY_USER` | `false` | Explicit escape hatch for private deployments that intentionally allow any Google account. |
-| `UNRAID_MCP_GOOGLE_REDIRECT_PATH` | `/auth/callback` | OAuth callback path; must match the Google config. |
-| `UNRAID_MCP_GOOGLE_JWT_SIGNING_KEY` | *(none)* | With the encryption key, enables persistent token storage. |
-| `UNRAID_MCP_GOOGLE_ENCRYPTION_KEY` | *(none)* | Fernet key for encrypting persisted tokens at rest. |
-| `UNRAID_MCP_GOOGLE_STORAGE_DIR` | `~/.unraid-mcp/oauth-tokens` | Directory for persisted encrypted tokens. |
+Then point your app at `https://unraid-mcp.example.com/mcp`. It opens the sign-in page in your browser.
 
-### Token persistence (no Redis required)
+### Choose who gets in
 
-By default issued tokens live in memory and are cleared on restart (clients silently
-re-authenticate). To persist them across restarts, set **both**
-`UNRAID_MCP_GOOGLE_JWT_SIGNING_KEY` and `UNRAID_MCP_GOOGLE_ENCRYPTION_KEY`. Tokens are
-then written, encrypted-at-rest, to a `FileTreeStore` on disk — no Redis or other
-service is needed. Setting only one of the two keys is a fatal configuration error.
+Signing in only proves who someone is. Your list decides whether they may use the server:
 
-OAuth identity is not authorization by itself. Unless
-`UNRAID_MCP_GOOGLE_ALLOW_ANY_USER=true` is explicitly set, startup fails until at
-least one allowed email or domain is configured.
+- `UNRAID_MCP_GOOGLE_ALLOWED_EMAILS` lists people.
+- `UNRAID_MCP_GOOGLE_ALLOWED_DOMAINS` lets in everyone at a domain, such as `example.com`.
 
-Generate the encryption key:
+Put spaces or commas between several. Without a list, the server refuses to start.
+
+> `UNRAID_MCP_GOOGLE_ALLOW_ANY_USER=true` turns the list off and lets in **anyone with a Google account**. Only use it
+> where nobody else can reach the server.
+
+### Use a token beside it
+
+If you set `UNRAID_MCP_BEARER_TOKEN` too, it keeps working beside Google sign-in. That way claude.ai can sign in with
+Google while scripts and other apps send the token. The server never makes a token by itself in this case.
+
+### Stay signed in after a restart
+
+Sign-ins are forgotten when the server restarts, and apps sign in again. To keep them, set both of these:
 
 ```bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+UNRAID_MCP_GOOGLE_JWT_SIGNING_KEY=a-long-random-secret
+UNRAID_MCP_GOOGLE_ENCRYPTION_KEY=your-encryption-key
 ```
 
-The client side needs no static header — point your MCP client at the server URL with
-OAuth enabled (e.g. Claude Code uses its built-in OAuth flow), and the browser login
-handles the rest.
+`openssl rand -hex 32` makes the first. The second needs its own kind of key:
 
----
+```bash
+uv run --with cryptography python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
 
-## How it works
+Sign-ins are then saved, encrypted, in `~/.unraid-mcp/oauth-tokens`. With only one of the two set, the server doesn't
+start.
 
-1. The server starts an HTTP listener on port 6970.
-2. In Bearer-token mode, every request must include `Authorization: Bearer <token>`
-   or it gets a `401 Unauthorized` response. In Google OAuth mode, FastMCP's
-   `GoogleProvider` serves OAuth discovery and gates requests instead.
-3. `/health` (Docker healthcheck) is always allowed without a token.
-4. In Bearer-token mode, `/.well-known/oauth-protected-resource` is served without a token so MCP
-   clients can discover the auth scheme automatically (RFC 9728).  It returns
-   `{"bearer_methods_supported":["header"]}` with no `authorization_servers`,
-   telling clients to use a pre-configured Bearer token.
+### All Google settings
 
----
+| Setting | If you leave it out | What it does |
+|---|---|---|
+| `UNRAID_MCP_GOOGLE_CLIENT_ID` | Google sign-in is off | The client ID from Google. Set it together with the secret |
+| `UNRAID_MCP_GOOGLE_CLIENT_SECRET` | Google sign-in is off | The client secret from Google |
+| `UNRAID_MCP_GOOGLE_BASE_URL` | You must set it | Your server's public address |
+| `UNRAID_MCP_GOOGLE_ALLOWED_EMAILS` | You must set this or the next one | People who may use it |
+| `UNRAID_MCP_GOOGLE_ALLOWED_DOMAINS` | You must set this or the one above | Domains whose people may use it |
+| `UNRAID_MCP_GOOGLE_ALLOW_ANY_USER` | `false` | Lets in anyone with a Google account |
+| `UNRAID_MCP_GOOGLE_REQUIRED_SCOPES` | `openid https://www.googleapis.com/auth/userinfo.email` | What the server asks Google for. Leave it alone unless you know you need more |
+| `UNRAID_MCP_GOOGLE_REDIRECT_PATH` | `/auth/callback` | The end of the address you gave Google. Must match it |
+| `UNRAID_MCP_GOOGLE_JWT_SIGNING_KEY` | Sign-ins are lost on restart | Keeps sign-ins, together with the next one |
+| `UNRAID_MCP_GOOGLE_ENCRYPTION_KEY` | Sign-ins are lost on restart | Encrypts the saved sign-ins |
+| `UNRAID_MCP_GOOGLE_STORAGE_DIR` | `~/.unraid-mcp/oauth-tokens` | Where they are saved |
 
-## Troubleshooting
+## Let a reverse proxy check people
 
-### `401 Unauthorized` — "missing authorization header"
+If your own proxy already asks people to sign in, turn off the server's check:
 
-The `Authorization` header is absent.  Check:
-
-- Your MCP client config has `"headers": {"Authorization": "Bearer <token>"}`.
-- The token in the client exactly matches `UNRAID_MCP_BEARER_TOKEN` on the server.
-- No proxy between client and server is stripping the `Authorization` header.
-
-### `401 Unauthorized` — "invalid token"
-
-The header is present but the token value is wrong.  Regenerate and update
-both sides, then restart the server.
-
-### Claude Code shows "An unknown error occurred connecting to the MCP server"
-
-This was a bug fixed in v1.2.1: the `/.well-known/oauth-protected-resource`
-endpoint was not exempt from auth, so Claude Code's auth-discovery flow
-received a 401 and surfaced a generic error.  Upgrade to v1.2.1 or later.
-
-### Temporarily disable auth for testing
-
-```env
+```bash
 UNRAID_MCP_DISABLE_HTTP_AUTH=true
 ```
 
-Remove this before exposing the server outside a trusted network.
+If the server listens on more than this computer, it also needs this, or it refuses to start:
+
+```bash
+UNRAID_MCP_TRUST_PROXY=true
+```
+
+With it you confirm that the proxy checks everyone.
+
+> **Make sure nobody can go around the proxy.** With the check off, anyone who reaches the server directly can run
+> everything your API key allows. See [Behind a reverse proxy](mcp/DEPLOY.md#behind-a-reverse-proxy).
+
+You can't combine this with Google sign-in. The server doesn't start with both.
+
+## What stays open
+
+These two addresses never ask for a token, and neither shows anything private:
+
+- `/health` only says whether the server itself runs.
+- `/.well-known/oauth-protected-resource` tells apps how to sign in.
+
+`/ready` answers without a token only on the computer the server runs on.
+
+## When it doesn't let you in
+
+### `401 Unauthorized` and "Authentication required"
+
+The app sent no token. Check that its settings have `"Authorization": "Bearer your-token"`, and that no proxy in
+between removes that header.
+
+### `401 Unauthorized` and `invalid_token`
+
+The token is wrong. Compare it with `UNRAID_MCP_BEARER_TOKEN` in `~/.unraid-mcp/.env`, and restart the server if you
+changed it there.
+
+### `429` and too many failures
+
+After 60 wrong tries from one address in 60 seconds, the server turns it away for a while. Fix the token, then wait a
+minute.
+
+### The server doesn't start with Google sign-in on
+
+The message names the setting that is missing or doesn't fit. The usual reasons are a missing address or list, only
+one of the two Google keys, or `UNRAID_MCP_DISABLE_HTTP_AUTH=true` beside it.
+
+## More
+
+[Sign-in in detail](mcp/AUTH.md) has the exact headers and answers, for people who write a client.

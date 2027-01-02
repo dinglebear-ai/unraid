@@ -137,6 +137,41 @@ _VM_DESTRUCTIVE = {"force_stop", "reset"}
 _NOTIFICATION_DESTRUCTIVE = {"delete", "delete_archived"}
 ```
 
+## Which part of Unraid's API each subaction uses
+
+| Root | Used by |
+| --- | --- |
+| `info` | `system/overview`, `system/display`, health check |
+| `array` | `system/array`, `array/*` |
+| `vars` | `system/network`, `system/variables` |
+| `metrics` | `system/metrics` |
+| `services` | `system/services` |
+| `display` | `system/display_details` (safe direct root) |
+| `servers` | `system/servers`, `system/network` |
+| `network` | `system/network_access_urls` (safe direct root) |
+| `server` | `system/server_details` (safe direct root; API key omitted) |
+| `registration` | `system/registration` |
+| `online` | `system/online`, `health/test_connection` |
+| `owner` | `system/owner` |
+| `settings` | `system/settings` |
+| `flash` | `system/flash` |
+| `upsDevices` / `upsDeviceById` | `system/ups_devices`, `system/ups_device` |
+| `upsConfiguration` | `system/ups_config` |
+| `parityHistory` | `array/parity_history` |
+| `disk` / `disks` | `disk/disk_details`, `disk/disks` |
+| `shares` | `disk/shares` |
+| `logFiles` / `logFile` | `disk/log_files`, `disk/logs` |
+| `docker.containers` / `docker.networks` | `docker/*` |
+| `vms` | `vm/*` |
+| `notifications` | `notification/*` |
+| `apiKeys` / `apiKey` | `key/*` |
+| `plugins` | `plugin/list` |
+| `rclone` | `rclone/*` |
+| `connect` | `connect/status` (safe direct root; settings values omitted), `connect/*` |
+| `customization` | `customization/details` (safe direct root; activation-code values omitted), `customization/*` |
+| `oidcProviders` / `oidcConfiguration` | `oidc/*` |
+| `me` | `user/me` |
+
 ## See Also
 
 - [TOOLS.md](TOOLS.md) -- Full action/subaction reference

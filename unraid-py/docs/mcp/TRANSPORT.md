@@ -1,110 +1,63 @@
-# Transport Methods Reference
+# Ways to connect
 
-## Overview
+Apps can reach the server in three ways. MCP calls these transports. Choose one with `UNRAID_MCP_TRANSPORT`.
 
-unraid-mcp supports three transport methods for MCP communication:
+| Value | Use it when | Needs a token |
+|---|---|---|
+| `stdio` | Your app starts the server itself, on the same computer | No |
+| `streamable-http` | Apps connect over the network, or several share one server. This is what you get if you set nothing | Yes |
+| `sse` | You have an old app that can't do `streamable-http`. It goes away in v3.0.0 | Yes |
 
-| Transport | Default | Auth required | Use case |
-|-----------|---------|--------------|----------|
-| `streamable-http` | Yes | Yes (bearer token) | Production HTTP deployments, remote access |
-| `stdio` | No | No | Claude Desktop, local process-based clients |
-| `sse` | No (deprecated; removed in v3.0.0) | Yes (bearer token) | Temporary compatibility only |
+[Connect your app](CONNECT.md) has the settings for each app.
 
-Set the transport via `UNRAID_MCP_TRANSPORT` in `.env`.
-
-## streamable-http (default)
-
-The recommended transport for production deployments.
-
-```bash
-UNRAID_MCP_TRANSPORT=streamable-http
-UNRAID_MCP_HOST=0.0.0.0
-UNRAID_MCP_PORT=6970
-```
-
-The MCP endpoint is served at `/mcp`:
-```
-http://localhost:6970/mcp
-```
-
-### Authentication
-
-Bearer token required by default. See [AUTH.md](AUTH.md) for configuration.
-
-### Health endpoint
-
-`GET /health` returns `{"status":"ok"}` without authentication. Use for Docker healthchecks and monitoring.
-
-## stdio
-
-Process-based transport for local clients like Claude Desktop.
+## `stdio`
 
 ```bash
 UNRAID_MCP_TRANSPORT=stdio
 ```
 
-The server reads from stdin and writes to stdout. No HTTP server is started, no bearer token is needed.
+The app starts the server and talks to it directly. Nothing listens on the network.
 
-### Plugin manifest
+You must set this yourself when an app starts the server. Without it, the server waits for network connections and the
+app finds no tools. The Claude Code and Codex plugins set it for you.
 
-The `.claude-plugin/plugin.json` configures stdio transport:
+## `streamable-http`
 
-```json
-{
-  "mcpServers": {
-    "unraid": {
-      "type": "stdio",
-      "command": "uv",
-      "args": ["run", "--directory", "${CLAUDE_PLUGIN_ROOT}", "unraid-mcp-server"],
-      "env": {
-        "UNRAID_MCP_TRANSPORT": "stdio"
-      }
-    }
-  }
-}
+```bash
+UNRAID_MCP_TRANSPORT=streamable-http
+UNRAID_MCP_HOST=127.0.0.1
+UNRAID_MCP_PORT=6970
 ```
 
-## SSE (deprecated; removal in v3.0.0)
+Apps connect to `http://127.0.0.1:6970/mcp`. To let other computers in, set `UNRAID_MCP_HOST=0.0.0.0`.
 
-Server-Sent Events transport. Supported but deprecated in favor of streamable-http.
+Every request needs a token or a Google sign-in, unless a reverse proxy checks people. See
+[Who can use it](../AUTHENTICATION.md).
+
+`GET /health` answers `{"status":"ok"}` without a token.
+
+## `sse`
 
 ```bash
 UNRAID_MCP_TRANSPORT=sse
 ```
 
-A deprecation warning is logged at startup.
+SSE stands for Server-Sent Events. The server writes a warning to the log when you use it, and v3.0.0 removes it. Move
+your apps to `streamable-http` before then. If one can't, put a small proxy that translates in front of the server. Don't
+start anything new with `sse`.
 
-Migrate clients to streamable HTTP before v3.0.0. If a legacy client cannot migrate,
-put a compatibility proxy in front of the streamable HTTP endpoint; do not build new
-deployments on SSE.
+## How the server connects to Unraid
 
-## Docker transport configuration
+This part is the same whichever you choose. Normal requests go to `UNRAID_API_URL`. Live readings use a second,
+always-open connection (a WebSocket) to the same address:
 
-The `docker-compose.yaml` healthcheck adapts to the configured transport:
-
-```yaml
-healthcheck:
-  test:
-    - "CMD-SHELL"
-    - |
-      if [ "${UNRAID_MCP_TRANSPORT:-streamable-http}" = "stdio" ]; then
-        exit 0
-      fi
-      wget -qO- "http://localhost:${UNRAID_MCP_PORT:-6970}/ready" > /dev/null
-```
-
-For stdio transport, the healthcheck always passes (the process itself is the health indicator).
-
-## WebSocket subscriptions
-
-Regardless of MCP transport, the server maintains outbound WebSocket connections to the Unraid GraphQL API for live subscriptions. These use the `graphql-transport-ws` protocol with `connection_init` and `subscribe` messages.
-
-WebSocket URLs are derived from the `UNRAID_API_URL`:
 - `https://tower.local/graphql` becomes `wss://tower.local/graphql`
 - `http://tower.local/graphql` becomes `ws://tower.local/graphql`
 
-## See Also
+It speaks `graphql-transport-ws`, and falls back to the older `graphql-ws`.
 
-- [AUTH.md](AUTH.md) -- Bearer token setup for HTTP transports
-- [CONNECT.md](CONNECT.md) -- Client-specific connection guides
-- [DEPLOY.md](DEPLOY.md) -- Deployment patterns for each transport
+## More
+
+- [Connect your app](CONNECT.md)
+- [Run it in Docker](DEPLOY.md)
+- [Sign-in in detail](AUTH.md)

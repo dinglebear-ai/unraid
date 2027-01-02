@@ -1,154 +1,191 @@
-# Connect to MCP
+# Connect your app
 
-How to connect to the unraid-mcp server from every supported client and transport.
+Your AI app can use the server in two ways:
 
-## Claude Code (plugin -- recommended)
+- **The app starts it.** This is the simplest when both are on the same computer. Nothing stays running in between, and
+  there is no token.
+- **The app connects to one that is already running**, on this computer, in Docker or somewhere else. Each app needs the
+  server's address and [a token](../AUTHENTICATION.md#use-a-token).
 
-### Install from marketplace
+You need your Unraid API address, with `/graphql` at the end, and an API key. See
+[Before you start](../SETUP.md#before-you-start).
+
+## Claude Code
+
+### With the plugin
 
 ```bash
 /plugin marketplace add dinglebear-ai/unraid
 /plugin install unraid-mcp@unraid-mcp
 ```
 
-Claude Code runs the published server in stdio mode via `uvx unraid-mcp`.
+Fill in your address and key when it asks. The plugin also adds a skill that teaches Claude how to use the tool.
 
-The plugin prompts for `userConfig` values:
-- **Unraid GraphQL API URL**: Your Unraid server's GraphQL endpoint
-- **Unraid API Key**: API key from Unraid Settings
+### To a server that is already running
 
-The plugin's setup hook persists those values to `~/.unraid-mcp/.env`. It does not
-prompt for a Bearer token because the plugin uses local stdio transport. Bearer tokens
-or Google OAuth apply only when you run a separate HTTP server.
+```bash
+claude mcp add --transport http unraid http://your-server:6970/mcp \
+  --header "Authorization: Bearer your-token"
+```
 
-### Connect to remote HTTP server
-
-If running the server separately (Docker, remote host):
+Or put this in a project's `.mcp.json`:
 
 ```json
 {
   "mcpServers": {
     "unraid": {
-      "type": "url",
-      "url": "http://localhost:6970/mcp",
+      "type": "http",
+      "url": "http://your-server:6970/mcp",
       "headers": {
-        "Authorization": "Bearer <your-token>"
+        "Authorization": "Bearer your-token"
       }
     }
   }
 }
 ```
 
-## Claude Desktop (via mcp-remote proxy)
+## Claude Desktop
 
-Newer Claude Desktop builds may reject the raw `streamable-http` URL config
-(`{ "url": "...", "transport": "streamable-http" }`), especially when the server runs
-in Docker. The reliable workaround is to proxy the connection locally with the
-[`mcp-remote`](https://www.npmjs.com/package/mcp-remote) npm package, which speaks stdio
-to Claude Desktop and forwards to the HTTP endpoint.
+### On the same computer
 
-Add one of the following to your `claude_desktop_config.json` under `mcpServers`.
-Replace `<SERVER>` with your Unraid (or MCP server) host.
-
-**macOS / Linux:**
-
-```json
-"unraid": {
-  "command": "npx",
-  "args": ["-y", "mcp-remote", "http://<SERVER>:6970/mcp", "--allow-http"]
-}
-```
-
-**Windows:**
-
-```json
-"unraid": {
-  "command": "wsl",
-  "args": ["npx", "-y", "mcp-remote", "http://<SERVER>:6970/mcp", "--allow-http"]
-}
-```
-
-`--allow-http` permits a plain `http://` endpoint; omit it if the server is reachable
-over `https://`. If the server requires a Bearer token, append
-`--header "Authorization: Bearer <token>"`.
-
-## Codex
-
-The repo ships a Codex marketplace manifest at `.agents/plugins/marketplace.json`:
-
-```bash
-codex plugin marketplace add dinglebear-ai/unraid
-# then enable `unraid-mcp@unraid-mcp` from the Codex `/plugins` view
-```
-
-Codex forwards `UNRAID_API_URL` and `UNRAID_API_KEY` by env-var name. Export them in
-the shell that launches Codex or populate `~/.unraid-mcp/.env`.
-
-## Gemini CLI
-
-The `gemini-extension.json` provides Gemini integration:
+Open **Settings > Developer > Edit Config** and add this to `claude_desktop_config.json`, then restart Claude Desktop:
 
 ```json
 {
   "mcpServers": {
-    "unraid-mcp": {
-      "command": "uv",
-      "args": ["run", "unraid-mcp-server"],
-      "cwd": "${extensionPath}"
+    "unraid": {
+      "command": "uvx",
+      "args": ["unraid-mcp"],
+      "env": {
+        "UNRAID_MCP_TRANSPORT": "stdio",
+        "UNRAID_API_URL": "https://tower.local/graphql",
+        "UNRAID_API_KEY": "your-api-key"
+      }
     }
   }
 }
 ```
 
-Gemini collects `UNRAID_API_URL` and `UNRAID_API_KEY` through the extension settings.
+### Claude Desktop (via mcp-remote proxy)
 
-## Direct HTTP (any client)
+Use this for a server that is already running, such as in Docker. Newer versions of Claude Desktop may not take its
+address directly in that file. [`mcp-remote`](https://www.npmjs.com/package/mcp-remote) passes requests along. It needs
+Node.js.
 
-### streamable-http
+On macOS and Linux, add this under `mcpServers`:
 
-```bash
-# Health check (no auth)
-curl http://localhost:6970/health
-
-# Tool call (with auth)
-curl -X POST http://localhost:6970/mcp \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"unraid","arguments":{"action":"system","subaction":"overview"}},"id":1}'
+```json
+"unraid": {
+  "command": "npx",
+  "args": [
+    "-y", "mcp-remote", "http://your-server:6970/mcp", "--allow-http",
+    "--header", "Authorization: Bearer your-token"
+  ]
+}
 ```
 
-### stdio
+On Windows, with Node.js inside WSL:
 
-```bash
-# Spawn and interact via pipes
-echo '{"jsonrpc":"2.0","method":"tools/list","params":{},"id":1}' | \
-  UNRAID_MCP_TRANSPORT=stdio uv run unraid-mcp-server
+```json
+"unraid": {
+  "command": "wsl",
+  "args": [
+    "npx", "-y", "mcp-remote", "http://your-server:6970/mcp", "--allow-http",
+    "--header", "Authorization: Bearer your-token"
+  ]
+}
 ```
 
-## MCP Registry
+`--allow-http` lets it use an address without HTTPS. Leave it out if yours starts with `https://`. Leave out the
+`--header` line and the text after it if your server doesn't ask for a token.
 
-The server is published to the MCP Registry as `tv.nashost/unraid-mcp`. Clients that support registry discovery can auto-install:
+## claude.ai
 
-```bash
-uvx unraid-mcp
-```
+claude.ai can't send a token, so your server needs [Google sign-in](../AUTHENTICATION.md#google-oauth-optional) and a
+public address with HTTPS. Then add `https://<your-host>/mcp` as a custom connector.
 
-Required environment variables: `UNRAID_API_URL`, `UNRAID_API_KEY`.
-
-## MCP Inspector
-
-For development and debugging:
+## Codex
 
 ```bash
-# Start server
-uv run unraid-mcp-server
-
-# Open MCP Inspector in browser
-# Connect to http://localhost:6970/mcp with bearer token
+codex plugin marketplace add dinglebear-ai/unraid
 ```
 
-## See Also
+Then turn on `unraid-mcp@unraid-mcp` in Codex under `/plugins`.
 
-- [TRANSPORT.md](TRANSPORT.md) -- Transport configuration details
-- [AUTH.md](AUTH.md) -- Authentication setup
-- [DEPLOY.md](DEPLOY.md) -- Server deployment options
+Codex passes `UNRAID_API_URL` and `UNRAID_API_KEY` along from the terminal you start it in. Or put them in
+[`~/.unraid-mcp/.env`](../../README.md#keep-your-settings-in-a-file), where the server finds them itself.
+
+## Gemini CLI
+
+```bash
+gemini mcp add -s user \
+  -e UNRAID_MCP_TRANSPORT=stdio \
+  -e UNRAID_API_URL=https://tower.local/graphql \
+  -e UNRAID_API_KEY=your-api-key \
+  unraid uvx unraid-mcp
+```
+
+For a server that is already running:
+
+```bash
+gemini mcp add -s user -t http \
+  -H "Authorization: Bearer your-token" \
+  unraid http://your-server:6970/mcp
+```
+
+`gemini mcp list` shows whether it connects.
+
+## Other apps
+
+| The app asks for | Fill in |
+|---|---|
+| A command | `uvx unraid-mcp`, with `UNRAID_MCP_TRANSPORT=stdio`, `UNRAID_API_URL` and `UNRAID_API_KEY` as environment variables |
+| An address | `http://your-server:6970/mcp`, with the header `Authorization: Bearer your-token` |
+
+In the [MCP Registry](https://registry.modelcontextprotocol.io/) it is `ai.dinglebear/unraid-mcp`. If your app installs
+it from there, add `UNRAID_MCP_TRANSPORT=stdio` to its settings.
+
+## Try it without an app
+
+The [MCP Inspector](https://github.com/modelcontextprotocol/inspector) shows the tool in your browser and lets you run
+it:
+
+```bash
+npx @modelcontextprotocol/inspector
+```
+
+Connect it to `http://localhost:6970/mcp` with your token.
+
+With `curl`, you first open a session and then use its ID:
+
+```bash
+URL=http://localhost:6970/mcp
+HEADERS=(
+  -H "Authorization: Bearer your-token"
+  -H "Content-Type: application/json"
+  -H "Accept: application/json, text/event-stream"
+)
+
+SESSION=$(curl -si "$URL" "${HEADERS[@]}" -d '{
+  "jsonrpc": "2.0", "id": 1, "method": "initialize",
+  "params": {
+    "protocolVersion": "2025-06-18",
+    "capabilities": {},
+    "clientInfo": {"name": "curl", "version": "1"}
+  }
+}' | tr -d '\r' | awk 'tolower($1) == "mcp-session-id:" {print $2}')
+
+curl -s "$URL" "${HEADERS[@]}" -H "Mcp-Session-Id: $SESSION" \
+  -d '{"jsonrpc": "2.0", "method": "notifications/initialized"}'
+
+curl -s "$URL" "${HEADERS[@]}" -H "Mcp-Session-Id: $SESSION" -d '{
+  "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+  "params": {"name": "unraid", "arguments": {"action": "system", "subaction": "overview"}}
+}'
+```
+
+## More
+
+- [Ways to connect](TRANSPORT.md)
+- [Who can use it](../AUTHENTICATION.md)
+- [Run it in Docker](DEPLOY.md)

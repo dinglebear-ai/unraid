@@ -1,70 +1,51 @@
-# MCP Resources Reference
+# Live readings as resources
 
-## Overview
+Besides the `unraid` tool, the server offers live readings as MCP resources. A resource has an address, such as
+`unraid://live/cpu`, that your app can read at any time. Resources never change anything.
 
-MCP resources expose real-time subscription data via URI-based access. Unlike tools, resources do not perform mutations -- they return the latest cached data from persistent WebSocket subscriptions to the Unraid GraphQL API.
+The server keeps a connection to Unraid open for each one and hands out the latest reading, so they are quick.
 
-Use resources when:
-- Reading live telemetry (CPU, memory, array state)
-- Monitoring ongoing events (notifications, parity progress)
-- Providing real-time context to the LLM without tool invocation overhead
+| Use | When |
+|---|---|
+| A resource | Your app supports them and you want the latest reading |
+| [`unraid(action="live", ...)`](TOOLS.md#live) | You want to collect for a set time, or the resource keeps saying `connecting` |
 
-Use the `live` action on the `unraid` tool when:
-- You need a one-shot snapshot with a specific collection duration
-- You want to control the `collect_for` parameter
-- The resource data shows "connecting" (subscription not yet initialized)
+## The list
 
-## URI Scheme
+These send new readings all the time:
 
-All resources use the `unraid://` scheme:
+| Address | What you get |
+|---|---|
+| `unraid://live/cpu` | CPU use, in total and for each core |
+| `unraid://live/memory` | Memory and swap in use and free |
+| `unraid://live/cpu_telemetry` | CPU power and temperature |
+| `unraid://live/array_state` | Array state, space and parity check |
+| `unraid://live/docker_container_stats` | CPU, memory, network and disk use of each container |
+| `unraid://live/temperature` | Temperature sensors |
+| `unraid://live/network_metrics` | Data going over the network. This one doesn't stay open unless you [ask for it](ENV.md#live-readings) |
 
-```
-unraid://logs/stream
-unraid://live/<subscription-name>
-```
+These only send something when it changes, so an empty answer isn't an error:
 
-## Available Resources
+| Address | What you get |
+|---|---|
+| `unraid://live/parity_progress` | How far a parity check is, its speed and its errors |
+| `unraid://live/ups_status` | UPS battery, power, model and status |
+| `unraid://live/notifications_overview` | Notification counts by type |
+| `unraid://live/notifications_warnings` | Warnings and alerts |
+| `unraid://live/owner` | The owner's name, address and picture |
+| `unraid://live/server_status` | The server's name, status, ID and IP addresses |
+| `unraid://live/display` | Changes to the theme and display |
 
-### Log stream
+And one follows a log file:
 
-| URI | Description | Source subscription |
-|-----|-------------|---------------------|
-| `unraid://logs/stream` | Real-time log file stream | `logFileSubscription` |
+| Address | What you get |
+|---|---|
+| `unraid://logs/stream` | The file's path, number of lines and latest lines |
 
-Returns log file content with path, total lines, start line, and content. It initializes
-lazily on the first resource/diagnostic access if `UNRAID_AUTOSTART_LOG_PATH` is set or
-`/var/log/syslog` exists.
+It follows the file in `UNRAID_AUTOSTART_LOG_PATH`. Without that setting it follows `/var/log/syslog`, but only if the
+computer that runs this server has that file too.
 
-### Live telemetry (snapshot subscriptions)
-
-These subscriptions emit data continuously. The resource returns the latest cached value.
-
-| URI | Description | Source subscription |
-|-----|-------------|---------------------|
-| `unraid://live/cpu` | CPU utilization per core and total | `systemMetricsCpu` |
-| `unraid://live/memory` | Memory usage, swap, available, buffer/cache | `systemMetricsMemory` |
-| `unraid://live/cpu_telemetry` | CPU power draw and temperature | `systemMetricsCpuTelemetry` |
-| `unraid://live/array_state` | Array state, capacity, parity check status | `arraySubscription` |
-| `unraid://live/docker_container_stats` | Per-container CPU/memory/IO stats | `dockerContainerStats` |
-| `unraid://live/temperature` | Temperature sensor readings and summary | `systemMetricsTemperature` |
-
-### Live telemetry (event-driven subscriptions)
-
-These subscriptions only emit when state changes. A timeout does not indicate an error -- it means no recent change occurred.
-
-| URI | Description | Source subscription |
-|-----|-------------|---------------------|
-| `unraid://live/parity_progress` | Parity check progress, speed, errors | `parityHistorySubscription` |
-| `unraid://live/ups_status` | UPS battery, power, model, status | `upsUpdates` |
-| `unraid://live/notifications_overview` | Unread/archive notification counts by type | `notificationsOverview` |
-| `unraid://live/notifications_warnings` | Live warnings/alerts feed (filtered) | `notificationsWarningsAndAlerts` |
-| `unraid://live/owner` | Server owner username, URL, avatar | `ownerSubscription` |
-| `unraid://live/server_status` | Server name, status, GUID, WAN/LAN IPs | `serversSubscription` |
-| `unraid://live/display` | Theme/display changes | `displaySubscription` |
-
-## Response Format
-
-Fresh cached resource responses return JSON:
+## What an answer looks like
 
 ```json
 {
@@ -86,21 +67,19 @@ Fresh cached resource responses return JSON:
 }
 ```
 
-`_fetched_at` is when the frame arrived. A cache is usable only while its owning task is
-active, its state is `subscribed`, and `age_seconds` is no greater than
-`UNRAID_SUBSCRIPTION_CACHE_MAX_AGE_SECONDS` (300 seconds by default). The `live` tool's
-warm-cache response carries the same contract under `cache`, with fields `fetched_at`,
-`age_seconds`, `state`, `fresh`, and `stale`.
+- `_fetched_at` is when the reading came in.
+- `_subscription` says whether you can trust it. `state` and `active` describe the connection, `fresh` and `stale` say
+  whether the reading still counts, and `age_seconds` is how old it is.
 
-Stale or terminal cache is never returned as successful live data. Stop, authentication
-failure, invalid configuration, retry exhaustion, completion, or age expiry invalidates
-the usable cache. A resource attempts a bounded on-demand fetch when appropriate; if that
-fails, it returns an explicit error without including the old payload. A successful
-reconnection and new frame creates a new fresh timestamp.
+A reading counts for 300 seconds, as long as its connection is open. Change that with
+`UNRAID_SUBSCRIPTION_CACHE_MAX_AGE_SECONDS`.
 
-### Connecting state
+An old reading is never returned as successful live data. When one is too old, or its connection stopped or failed, the server
+tries to get a new one. If that doesn't work, you get an error without the old reading in it.
 
-When a subscription has not yet received data:
+The `live` action gives the same details under `cache`, as `fetched_at`, `age_seconds`, `state`, `fresh` and `stale`.
+
+### It says `connecting`
 
 ```json
 {
@@ -109,9 +88,9 @@ When a subscription has not yet received data:
 }
 ```
 
-### Error state
+The connections open when something first asks for a live reading, not when the server starts. Ask again in a moment.
 
-When a subscription has permanently failed:
+### It says `error`
 
 ```json
 {
@@ -120,44 +99,32 @@ When a subscription has permanently failed:
 }
 ```
 
-Terminal failure states: `failed`, `auth_failed`, `max_retries_exceeded`. Explicit stop
-and upstream completion also invalidate the cache even when no terminal error message is
-present.
+Either the server has given up on this one, or a single try failed. After giving up, its state is `failed`, `auth_failed` or `max_retries_exceeded`. Look at
+[When readings don't come in](#when-readings-dont-come-in), fix the cause and restart the server.
 
-## Lazy initialization behavior
+## How the connections work
 
-When `UNRAID_AUTO_START_SUBSCRIPTIONS=true` (default):
-- Enabled snapshot subscriptions initialize on the first MCP resource or subscription-diagnostic access
-- The log file subscription initializes then if `UNRAID_AUTOSTART_LOG_PATH` is set or `/var/log/syslog` exists
-- The first read can return `connecting`; retry after the first WebSocket message arrives
-- Resources serve cached data immediately after the first WebSocket message arrives
+- There is one connection for each kind of reading.
+- When one drops, the server tries again, waiting longer each time, up to `UNRAID_MAX_RECONNECT_ATTEMPTS` times. After
+  30 seconds without trouble, it starts counting from zero.
+- Log readings keep at most 1 MB or 5,000 lines.
 
-When `UNRAID_AUTO_START_SUBSCRIPTIONS=false`:
-- Persistent subscriptions are not initialized
-- Resources fall back to `subscribe_once` -- a one-shot WebSocket query
-- This is useful for low-resource environments or when real-time data is not needed
+With `UNRAID_AUTO_START_SUBSCRIPTIONS=false`, none stay open. Each time something asks, the server connects, takes one
+reading and closes again. That uses less, but each answer takes longer.
 
-## Subscription Manager
+## When readings don't come in
 
-The `SubscriptionManager` singleton manages persistent WebSocket connections:
+```python
+# The state of every connection, its last error and what to try
+unraid(action="subscriptions", subaction="diagnose")
 
-- Maintains one WebSocket per subscription type
-- Automatic reconnection with exponential backoff (up to `UNRAID_MAX_RECONNECT_ATTEMPTS`)
-- Resets reconnect counter after 30 seconds of stable connection
-- Log content capped at 1 MB / 5,000 lines to prevent memory growth
-- GraphQL-over-WebSocket protocol with `connection_init` and `subscribe` messages
+# One reading straight from Unraid
+unraid(action="subscriptions", subaction="test_query", subscription_query="subscription { cpu { used idle system } }")
+```
 
-## Diagnostic Subactions
+[The tool guide](TOOLS.md#subscriptions) lists what `test_query` allows.
 
-Two `subscriptions`-action subactions of the `unraid` tool help troubleshoot subscription issues:
+## More
 
-| Call | Purpose |
-|------|---------|
-| `unraid(action="subscriptions", subaction="diagnose")` | Shows connection states, errors, WebSocket URLs, and data availability for all subscriptions |
-| `unraid(action="subscriptions", subaction="test_query", subscription_query=...)` | Sends a test subscription query (allowlisted fields: `containerStats`, `cpu`, `memory`, `array`, `network`, `docker`, `vm`) |
-
-## See Also
-
-- [TOOLS.md](TOOLS.md) -- For the `live` action that provides on-demand snapshots
-- [SCHEMA.md](SCHEMA.md) -- GraphQL subscription query definitions
-- [../upstream/CLAUDE.md](../upstream/CLAUDE.md) -- Unraid GraphQL subscription schema
+- [All settings for live readings](ENV.md#live-readings)
+- [Unraid's API](SCHEMA.md)

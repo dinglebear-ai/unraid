@@ -1,79 +1,50 @@
-# MCP Elicitation (Destructive Action Confirmation)
+# The question before a risky action
 
-Interactive confirmation of destructive operations via the MCP elicitation protocol.
+Before one of the [26 risky subactions](../DESTRUCTIVE_ACTIONS.md) runs, the server asks you. This uses an MCP feature
+called elicitation, which lets a server ask the person a question through their app.
 
-> **Credential setup is not elicitation-based.** Credentials come from the plugin's
-> `userConfig` form (persisted to `~/.unraid-mcp/.env` by the `setup plugin-hook`)
-> or a hand-edited `.env`. See [../SETUP.md](../SETUP.md) and [ENV.md](ENV.md).
+## What you see
 
-## What is elicitation
+Your app shows:
 
-Elicitation is an MCP protocol capability that lets the server request explicit
-confirmation from the user through the client before executing a destructive action.
+- the name of the subaction
+- what it will do, such as "Remove disk **disk3** from the array. The array must be stopped first."
+- "Are you sure you want to proceed?"
+- a box, "Check the box to confirm and proceed", which starts unchecked
 
-## When elicitation is used
-
-- **Destructive operation confirmation only**: the 26 destructive subactions (across 11
-  domains) gate execution behind explicit user acknowledgment. See
-  [../DESTRUCTIVE_ACTIONS.md](../DESTRUCTIVE_ACTIONS.md) for the full per-domain list.
-
-## Destructive operation confirmation
-
-### Implementation (`core/guards.py`)
-
-The `gate_destructive_action()` function provides two-tier confirmation:
-
-1. **Check**: Is the subaction in the domain's `_*_DESTRUCTIVE` set?
-   - No: proceed immediately (non-destructive)
-   - Yes: continue to confirmation
-
-2. **Bypass check**: Is `confirm=True`?
-   - Yes: proceed (logged as "bypassed via confirm=True")
-   - No: continue to elicitation
-
-3. **Elicitation**: Send `_ConfirmAction` form to client:
-   ```
-   Fields:
-     confirmed: bool (default: False)  -- "Check the box to confirm and proceed"
-   ```
-
-4. **User response**:
-   - Accepted + confirmed: proceed with operation
-   - Accepted but not confirmed: `ToolError("Action was not confirmed")`
-   - Cancelled/declined: `ToolError("Action was not confirmed")`
-
-### Per-domain descriptions
-
-Each domain provides human-readable descriptions for its destructive actions:
-
-```python
-# Example from _array.py
-_ARRAY_DESTRUCTIVE = {"stop_array", "remove_disk", "clear_disk_stats"}
-# Each has a description dict explaining the impact
-```
-
-## Client support
-
-| Client | Elicitation support | Behavior |
-|--------|-------------------|----------|
-| Claude Code | Full | Interactive form rendering with checkboxes |
-| Codex CLI | Partial | Text-based prompts |
-| Gemini CLI | Partial | Text-based prompts |
-| MCP Inspector | Full | Form rendering in web UI |
-| Non-interactive | None | Falls back to `ToolError` instructing `confirm=True` |
-
-## Fallback for unsupported clients
-
-When the client does not support elicitation (`NotImplementedError`), destructive
-actions return a `ToolError`:
+It only runs if you check the box and accept. If you close the question, say no or leave the box unchecked, nothing is sent
+to Unraid and the request ends with:
 
 ```text
 Action 'stop_array' was not confirmed. Re-run with confirm=True to bypass elicitation.
 ```
 
-## See Also
+## When there is no question
 
-- [../SETUP.md](../SETUP.md) -- credential setup (plugin userConfig + .env)
-- [AUTH.md](AUTH.md) -- How credentials are used after setup
-- [TOOLS.md](TOOLS.md) -- Destructive action list
-- [../GUARDRAILS.md](../GUARDRAILS.md) -- Security patterns
+- **The request has `confirm=True`.** That counts as a yes, and it runs right away. AI apps can add this on their own.
+- **Your app can't show questions.** The request stops with an error, such as `Elicitation not supported` or
+  `Method not found`. Nothing is sent to Unraid. To go ahead, send it again with `confirm=True`.
+
+Whether an app can show the question depends on the app and its version. Apps that run without a person, such as scripts,
+can't.
+
+## What it isn't used for
+
+The server never asks for your address or API key this way. You give those in the plugin's form or in
+[your settings file](../../README.md#keep-your-settings-in-a-file).
+
+## In the code
+
+`gate_destructive_action()` in `core/guards.py` does the check, in this order:
+
+1. If the subaction isn't in its topic's risky set, such as `_ARRAY_DESTRUCTIVE`, it runs.
+2. If `confirm=True` is there, it runs, and the log says the question was skipped.
+3. Otherwise the server sends the question, with the text from the topic's own file.
+4. If the answer isn't an accepted, checked box, it stops with a `ToolError`.
+
+Each risky subaction must have its own text. One without it stops with an error instead of running.
+
+## More
+
+- [Risky actions](../DESTRUCTIVE_ACTIONS.md)
+- [How it stays safe](../GUARDRAILS.md)

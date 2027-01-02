@@ -1,200 +1,109 @@
-# Configuration Reference -- unraid-mcp
+# Configuration
 
-Complete environment variable reference and configuration options.
+Where the server finds its settings, which ones matter most, and the limits built into it.
+[All settings](mcp/ENV.md) has the full list.
 
-## Environment file
+## Where settings come from
 
-The canonical configuration file is `~/.unraid-mcp/.env`. The server searches for `.env` files in this priority order:
+The server uses a value set in your terminal, app or container first. For anything missing there, it reads **one**
+file, the first of these that exists:
 
-1. `~/.unraid-mcp/.env` -- primary (canonical credentials dir, all runtimes)
-2. `~/.unraid-mcp/.env.local` -- local overrides (only if primary is absent)
-3. `/app/.env.local` -- Docker compat mount
-4. `<project-root>/.env.local` -- dev overrides
-5. `<project-root>/.env` -- dev fallback
-6. `src/unraid_mcp/.env` -- last resort
+1. `~/.unraid-mcp/.env`. Use this one.
+2. `~/.unraid-mcp/.env.local`
+3. `/app/.env.local`, for a container
+4. `.env.local` in `unraid-py/`, when you run from source
+5. `.env` in `unraid-py/`, when you run from source
+6. `.env` inside the installed package
 
-Override the credentials directory with `UNRAID_CREDENTIALS_DIR`.
+It doesn't combine them. If `~/.unraid-mcp/.env` exists, the others are ignored.
 
-## Required variables
+- To keep the file in another folder, set `UNRAID_CREDENTIALS_DIR`.
+- The server skips a file that is a symbolic link, because someone could point it at a file of theirs.
+- To go back to what a setting does by default, remove its line. Some settings stop the server from starting when
+  they are blank.
+- Restart the server after a change.
 
-| Variable | Description |
-| --- | --- |
-| `UNRAID_API_URL` | Unraid GraphQL endpoint (e.g. `https://tower.local/graphql`). No trailing slash. |
-| `UNRAID_API_KEY` | Unraid API key. Found in Settings > Management Access > API Keys. |
+## The settings that matter most
 
-## Server variables
+**To reach Unraid**, you need `UNRAID_API_URL`, with `/graphql` at the end and nothing after it, and
+`UNRAID_API_KEY`.
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `UNRAID_MCP_HOST` | `127.0.0.1` bare metal; Docker image sets `0.0.0.0` | Bind address for HTTP transport |
-| `UNRAID_MCP_PORT` | `6970` | Port for the MCP HTTP server. Must be 1-65535. |
-| `UNRAID_MCP_TRANSPORT` | `streamable-http` | Transport method: `streamable-http`, `stdio`, or `sse` (deprecated) |
-| `UNRAID_MCP_MAX_RESPONSE_BYTES` | `40000` | Max serialized tool-response size (~10K tokens). Over-cap responses are replaced with a parseable JSON truncation marker (`{"error":"response_truncated","truncated":true,...}`). |
+**To choose how apps connect**, set `UNRAID_MCP_TRANSPORT`. Use `stdio` when your app starts the server and
+`streamable-http` when it connects over the network. `UNRAID_MCP_HOST` and `UNRAID_MCP_PORT` say where it listens.
 
-## Authentication variables
+**To choose who gets in** over the network, use one of these:
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `UNRAID_MCP_BEARER_TOKEN` | auto-generated | Bearer token for HTTP auth. Auto-generated on first HTTP startup if absent. Generate manually with `openssl rand -hex 32`. |
-| `UNRAID_MCP_DISABLE_HTTP_AUTH` | `false` | Set `true` to disable bearer auth. Only valid behind a trusted fronting gateway — requires `UNRAID_MCP_TRUST_PROXY=true` to bind a public interface (see below). |
-| `UNRAID_MCP_TRUST_PROXY` | `false` | Required second opt-in when auth is disabled (`UNRAID_MCP_DISABLE_HTTP_AUTH=true`) and the server binds a non-loopback interface. Asserts a fronting gateway terminates auth; without it, a public bind with auth disabled is refused. |
+- A token, `UNRAID_MCP_BEARER_TOKEN`. The server makes one if you don't.
+- Google sign-in, with the `UNRAID_MCP_GOOGLE_*` settings. A token you set yourself keeps working beside it.
+- Your own reverse proxy, with `UNRAID_MCP_DISABLE_HTTP_AUTH=true`. If the server listens on more than this
+  computer, it also needs `UNRAID_MCP_TRUST_PROXY=true`.
 
-## Google OAuth variables
+[Who can use it](AUTHENTICATION.md) explains all three. The server refuses to start when the Google settings are
+only half filled in, when nobody is on the list of allowed people, when Google sign-in is combined with
+`UNRAID_MCP_DISABLE_HTTP_AUTH=true`, or when only one of the two keys for saving sign-ins is set.
 
-Google OAuth is optional and mutually exclusive with the Bearer-token middleware. It is
-enabled only when both `UNRAID_MCP_GOOGLE_CLIENT_ID` and
-`UNRAID_MCP_GOOGLE_CLIENT_SECRET` are set. When enabled, HTTP clients authenticate
-through the OAuth browser flow and the static `UNRAID_MCP_BEARER_TOKEN` is not used.
+**To trust Unraid's own certificate**, set `UNRAID_VERIFY_SSL` to the path of the certificate file. See
+[A certificate error](SETUP.md#a-certificate-error) before you turn the check off.
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `UNRAID_MCP_GOOGLE_CLIENT_ID` | -- | Google OAuth Client ID. Setting this and the client secret enables OAuth. |
-| `UNRAID_MCP_GOOGLE_CLIENT_SECRET` | -- | Google OAuth Client Secret. Must be set with the client ID. |
-| `UNRAID_MCP_GOOGLE_BASE_URL` | -- | Required when OAuth is enabled. Public base URL of this MCP server; must be `https://` except for localhost/loopback development. The Google authorized redirect URI is this base URL plus the redirect path. |
-| `UNRAID_MCP_GOOGLE_REQUIRED_SCOPES` | `openid https://www.googleapis.com/auth/userinfo.email` | Comma/space-separated OAuth scopes. |
-| `UNRAID_MCP_GOOGLE_ALLOWED_EMAILS` | -- | Comma/space-separated verified Google email addresses allowed to use this MCP server. Required unless domains or allow-any-user is set. |
-| `UNRAID_MCP_GOOGLE_ALLOWED_DOMAINS` | -- | Comma/space-separated verified Google email domains allowed to use this MCP server. Required unless emails or allow-any-user is set. |
-| `UNRAID_MCP_GOOGLE_ALLOW_ANY_USER` | `false` | Explicitly allow any verified Google account. Use only for private/trusted deployments. |
-| `UNRAID_MCP_GOOGLE_REDIRECT_PATH` | `/auth/callback` | OAuth callback path. Must be an absolute path with no scheme, host, query, or fragment. |
-| `UNRAID_MCP_GOOGLE_JWT_SIGNING_KEY` | -- | With `UNRAID_MCP_GOOGLE_ENCRYPTION_KEY`, enables restart-surviving token storage. Set both keys or neither. |
-| `UNRAID_MCP_GOOGLE_ENCRYPTION_KEY` | -- | Fernet key for encrypted OAuth token storage. Generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. |
-| `UNRAID_MCP_GOOGLE_STORAGE_DIR` | `~/.unraid-mcp/oauth-tokens` | Directory for persisted encrypted OAuth tokens. Created with mode 700 where possible. |
+**For live readings**, leave `UNRAID_AUTO_START_SUBSCRIPTIONS` on. The connections to Unraid open on first access,
+not when the server starts, so the first answer can be `connecting`.
 
-Startup fails closed when OAuth is partially configured, when OAuth is combined with
-`UNRAID_MCP_DISABLE_HTTP_AUTH=true`, when no email/domain allowlist is configured
-without `UNRAID_MCP_GOOGLE_ALLOW_ANY_USER=true`, or when only one persistence key is
-set. See [AUTHENTICATION.md](AUTHENTICATION.md#google-oauth-optional).
+Keep `UNRAID_MCP_ENABLE_RAW_SUBSCRIPTION_PROBE` off unless you are looking for a problem. It puts Unraid's
+unfiltered answer in `subscriptions/test_query`, and that can hold private data. Never turn it on for a server you
+share.
 
-## SSL variables
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `UNRAID_VERIFY_SSL` | `true` | SSL verification for the upstream Unraid API. **Recommended for self-signed certs: point this at a CA-bundle path** (`/path/to/ca.pem`) to trust the cert without disabling verification. `false` disables verification entirely (dangerous — see `UNRAID_ALLOW_INSECURE_TLS`). |
-| `UNRAID_ALLOW_INSECURE_TLS` | `false` | Required second opt-in when `UNRAID_VERIFY_SSL=false`. Disabling verification sends the `UNRAID_API_KEY` to an unverified peer over **both** the httpx GraphQL client and the WebSocket subscription connection, exposing it to MITM interception. The server refuses to start with verification off unless this is `true`. Prefer the CA-bundle path instead. |
-
-## Logging variables
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `UNRAID_MCP_LOG_LEVEL` | `INFO` | Log verbosity: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
-| `UNRAID_MCP_LOG_FILE` | `unraid-mcp.log` | Log filename (written to `logs/` directory or `/app/logs/` in Docker) |
-
-Log files are capped at 10 MB and overwritten to prevent disk space issues.
-
-## Subscription variables
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `UNRAID_AUTO_START_SUBSCRIPTIONS` | `true` | Lazily initialize enabled subscriptions on first MCP resource/diagnostic access; the first read may return `connecting` |
-| `UNRAID_MAX_RECONNECT_ATTEMPTS` | `10` | Maximum WebSocket reconnection attempts before giving up |
-| `UNRAID_AUTOSTART_LOG_PATH` | auto-detect | Log file path for the log tail subscription. Defaults to `/var/log/syslog` if available. |
-| `UNRAID_MCP_ENABLE_RAW_SUBSCRIPTION_PROBE` | `false` | Debug-only: include the data-sensitive raw upstream frame in `subscriptions/test_query`. Never enable on shared deployments. |
-| `UNRAID_SUBSCRIPTION_MAX_CONNECTIONS` | `3` | Concurrent subscription startup handshakes per process (1..32) |
-| `UNRAID_SUBSCRIPTION_STARTUP_STAGGER_SECONDS` | `0.05` | Delay between startup launches in seconds (0..10) |
-| `UNRAID_SUBSCRIPTION_COLLECT_MAX_EVENTS` | `100` | Events retained during collection (1..10000; positive `limit` may lower it) |
-| `UNRAID_SUBSCRIPTION_COLLECT_MAX_BYTES` | `1048576` | Serialized bytes retained during collection; response budget may lower it |
-| `UNRAID_SUBSCRIPTION_COLLECT_MAX_SECONDS` | `30` | Maximum `collect_for`; configurable up to 300 seconds |
-| `UNRAID_SUBSCRIPTION_CACHE_MAX_AGE_SECONDS` | `300` | Maximum usable cache age in seconds; configurable up to 86400 |
-| `UNRAID_SUBSCRIPTION_TIMEOUT_MAX_SECONDS` | `60` | Maximum per-call WebSocket timeout; configurable up to 300 seconds |
-
-## Credentials directory
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `UNRAID_CREDENTIALS_DIR` | `~/.unraid-mcp` | Override the credentials directory path. Useful for containers or custom deployments. |
-
-## Docker variables
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `PUID` | `1000` | User ID for the container process |
-| `PGID` | `1000` | Group ID for the container process |
-| `DOCKER_NETWORK` | -- | External Docker network name. Leave unset for default bridge. |
-
-## Timeouts
-
-Configured in code (not via environment variables):
-
-| Context | Timeout | Notes |
-| --- | --- | --- |
-| Default HTTP requests | 30s | Standard GraphQL queries |
-| Disk operations | 90s | SMART data queries need longer |
-| Tool execution | 120s | FastMCP tool timeout |
-| WebSocket collection | 5s default | Configurable via `collect_for` parameter |
-
-## Rate limiting
-
-Two independent limiters:
-
-- **Upstream token bucket (authoritative):** `core/client.py` `_RateLimiter` — 90 tokens,
-  9.0 tokens/sec refill (~9 rps), modeling Unraid's hard **100 req / 10 s** limit with
-  ~10% headroom. Every outbound GraphQL call acquires a token first; 429s are retried with
-  backoff. This is what keeps the server inside Unraid's burst window.
-- **Inbound abuse/DoS guard:** `SlidingWindowRateLimitingMiddleware` — 540 requests per
-  60-second sliding window on the MCP surface. It does **not** bound Unraid's 10-second
-  burst (a per-minute window can't), so it is not the upstream limiter.
-
-## Middleware configuration
-
-Configured in code:
-
-| Middleware | Setting | Value |
-| --- | --- | --- |
-| Rate limiting (inbound) | Max requests | 540 per 60-second sliding window (abuse/DoS guard, not the upstream limiter) |
-| Response limiting | Max size | 40 KB default (`UNRAID_MCP_MAX_RESPONSE_BYTES=40000`); over-cap responses are replaced with a parseable JSON truncation marker, not byte-cut |
-| Logging | Methods logged | `tools/call`, `resources/read` |
-| Error handling | Traceback included | Only when `LOG_LEVEL=DEBUG` |
-
-## Example .env file
+## An example file
 
 ```bash
-# Core API Configuration (Required)
-UNRAID_API_KEY=your_api_key
-UNRAID_API_URL=http://your-unraid-server
+# Your Unraid server
+UNRAID_API_URL=https://tower.local/graphql
+UNRAID_API_KEY=your-api-key
 
-# MCP Server Settings
+# How apps reach this server
+UNRAID_MCP_TRANSPORT=streamable-http
 UNRAID_MCP_HOST=127.0.0.1
 UNRAID_MCP_PORT=6970
-UNRAID_MCP_TRANSPORT=streamable-http
-UNRAID_MCP_MAX_RESPONSE_BYTES=40000
 
-# HTTP Bearer Token Authentication
-UNRAID_MCP_BEARER_TOKEN=your_bearer_token
-
-# Safety flags
-UNRAID_MCP_DISABLE_HTTP_AUTH=false
-UNRAID_MCP_TRUST_PROXY=false
-
-# Optional Google OAuth alternative to Bearer auth
-# UNRAID_MCP_GOOGLE_CLIENT_ID=123456789.apps.googleusercontent.com
-# UNRAID_MCP_GOOGLE_CLIENT_SECRET=GOCSPX-...
-# UNRAID_MCP_GOOGLE_BASE_URL=https://unraid-mcp.example.com
-# UNRAID_MCP_GOOGLE_ALLOWED_EMAILS=you@example.com
-# UNRAID_MCP_GOOGLE_ALLOWED_DOMAINS=example.com
-# UNRAID_MCP_GOOGLE_ALLOW_ANY_USER=false
-# UNRAID_MCP_GOOGLE_REDIRECT_PATH=/auth/callback
-# UNRAID_MCP_GOOGLE_JWT_SIGNING_KEY=your_jwt_signing_secret
-# UNRAID_MCP_GOOGLE_ENCRYPTION_KEY=your_fernet_key
-# UNRAID_MCP_GOOGLE_STORAGE_DIR=/path/to/oauth-tokens
-
-# TLS / SSL Verification
-UNRAID_VERIFY_SSL=true
-UNRAID_ALLOW_INSECURE_TLS=false
-
-# Logging
-UNRAID_MCP_LOG_LEVEL=INFO
-UNRAID_MCP_LOG_FILE=unraid-mcp.log
-
-# Subscriptions
-UNRAID_AUTO_START_SUBSCRIPTIONS=true
-UNRAID_MAX_RECONNECT_ATTEMPTS=10
-# UNRAID_AUTOSTART_LOG_PATH=/var/log/syslog
-
-# Credentials directory override
-# UNRAID_CREDENTIALS_DIR=
-
-# Docker user / network
-DOCKER_NETWORK=
-PGID=1000
-PUID=1000
+# Make your own with: openssl rand -hex 32
+UNRAID_MCP_BEARER_TOKEN=your-token
 ```
+
+[`.env.example`](../.env.example) has every setting with a comment. If you copy it, replace the example token and
+check `UNRAID_MCP_HOST`, which is `0.0.0.0` there and lets other computers connect.
+
+Keep the file private:
+
+```bash
+chmod 700 ~/.unraid-mcp
+chmod 600 ~/.unraid-mcp/.env
+```
+
+## Built-in limits
+
+You can't change these with a setting, except where it says so.
+
+### How long it waits
+
+| For | Time |
+|---|---|
+| A normal request to Unraid | 30 seconds |
+| Disk requests, which can wake a sleeping disk | 90 seconds |
+| A whole `unraid` request | 120 seconds |
+| Collecting live readings | 5 seconds, or `collect_for` in the request |
+
+### How many requests
+
+Unraid's API takes at most 100 requests in 10 seconds. The server stays under that: it sends up to 90 at once, then
+about 9 each second. If Unraid still says it is too much, the server waits and tries again up to 3 times.
+
+It also takes at most 540 requests in 60 seconds from your apps, so one that runs wild can't swamp it.
+
+### How long an answer can be
+
+An answer can be 40,000 bytes, which is about 10,000 tokens of your AI app's memory. A longer one is replaced with
+a short message that starts with `{"error":"response_truncated","truncated":true`. Change the limit with
+`UNRAID_MCP_MAX_RESPONSE_BYTES`, or ask for less.
+
+### How big the log gets
+
+The log file is cleared when it reaches 10 MB. See [Logs](mcp/LOGS.md).
