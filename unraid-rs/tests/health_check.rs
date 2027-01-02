@@ -397,6 +397,7 @@ async fn an_old_answer_about_unmountable_disks_is_not_believed() {
     let vars = json!({ "vars": { "fsNumUnmountable": 2, "fsUnmountableMask": "1,2", "configValid": true } });
     let report = check("healthy", [("vars", vars.clone())]).await;
     assert!(findings(&report).is_empty(), "{report:#}");
+    assert!(gaps(&report).contains("counts 2"), "{report:#}");
 
     let none_mounted = || {
         array_with(|a| {
@@ -548,6 +549,51 @@ async fn parity_errors_in_the_log_count_when_there_is_no_history() {
 }
 
 #[tokio::test]
+async fn errors_of_a_check_that_has_not_finished_count() {
+    let entry = |date: &str, status: &str, errors: i32| {
+        json!({ "date": date, "duration": 1, "speed": "1", "status": status, "errors": errors,
+                "progress": 100, "correcting": false, "paused": false, "running": false })
+    };
+    let clean = entry("2026-05-01T04:00:00Z", "COMPLETED", 0);
+    let history = |all: Vec<Value>| json!({ "parityHistory": all });
+    let text = "Dec 28 19:09:48 Tower kernel: md: recovery thread: P incorrect, sector=6144512\n";
+    let report = check(
+        "healthy",
+        [
+            ("parity_history", history(vec![clean.clone()])),
+            ("log_file", log(text)),
+        ],
+    )
+    .await;
+    let parity = finding(&report, "Parity");
+    assert!(
+        parity["problem"].to_string().contains("syslog"),
+        "{parity:#}"
+    );
+
+    let stopped = entry("2026-06-01T04:00:00Z", "CANCELLED", 500);
+    let all = history(vec![stopped, clean]);
+    let report = check("healthy", [("parity_history", all)]).await;
+    assert_eq!(finding(&report, "Parity")["severity"], "warning");
+
+    let stopped = history(vec![entry("2026-06-01T04:00:00Z", "CANCELLED", 0)]);
+    let report = check("healthy", [("parity_history", stopped)]).await;
+    assert_eq!(finding(&report, "Parity")["severity"], "info");
+}
+
+#[tokio::test]
+async fn a_full_boot_drive_and_an_alert_about_a_disk_that_is_there() {
+    let array = array_with(|a| a["boot"]["fsFree"] = json!("900000"));
+    let alerts = ("notifications", dead_disk_alert("Parity disk"));
+    let report = check("healthy", [("array", array), alerts]).await;
+    assert_eq!(finding(&report, "Boot drive space")["severity"], "warning");
+    assert!(
+        !report.to_string().contains("no longer lists it"),
+        "{report:#}"
+    );
+}
+
+#[tokio::test]
 async fn a_server_without_a_ups_has_no_failed_check() {
     let report = check(
         "healthy",
@@ -571,7 +617,13 @@ async fn a_server_without_a_ups_has_no_failed_check() {
 async fn parity_uses_the_newest_check_whatever_the_order() {
     let check_on = |date: &str, errors: i32| json!({ "date": date, "status": "COMPLETED", "errors": errors, "progress": 100, "running": false, "correcting": true });
     let fixed = json!({ "parityHistory": [check_on("2026-05-01T04:00:00Z", 12), check_on("2026-06-01T04:00:00Z", 0)] });
-    assert!(findings(&check("healthy", [("parity_history", fixed)]).await).is_empty());
+    let report = check("healthy", [("parity_history", fixed)]).await;
+    assert!(findings(&report).is_empty());
+    // The newer one can also be a rebuild, which proves nothing.
+    assert!(
+        gaps(&report).contains("earlier parity errors"),
+        "{report:#}"
+    );
     let twice = json!({ "parityHistory": [check_on("2026-05-01T04:00:00Z", 12), check_on("2026-06-01T04:00:00Z", 3)] });
     let report = check("healthy", [("parity_history", twice)]).await;
     assert!(
@@ -658,7 +710,7 @@ async fn values_the_api_left_out_are_gaps() {
     .await;
     let gaps = gaps(&report);
     for gap in [
-        "status of some disks",
+        "status or error count of some disks",
         "disk2",
         "whether any disk can't be mounted",
         "\"memory\"",

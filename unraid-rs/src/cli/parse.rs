@@ -2,6 +2,15 @@ use anyhow::{Result, bail};
 
 use super::{commands::CliCommand, setup::SetupCommand};
 
+/// Anything else is an error, because reading it as "false" would turn something off.
+fn yes_or_no(name: &str, text: &str) -> Result<bool> {
+    match text.to_ascii_lowercase().as_str() {
+        "true" | "yes" | "1" => Ok(true),
+        "false" | "no" | "0" => Ok(false),
+        _ => bail!("{name} must be true or false, got \"{text}\""),
+    }
+}
+
 impl CliCommand {
     /// Parse CLI arguments into a `(CliCommand, json_mode)` pair.
     ///
@@ -235,7 +244,7 @@ impl CliCommand {
                 boot_size_mib: boot_size_mib.parse().map_err(|e| {
                     anyhow::anyhow!("invalid boot_size_mib \"{boot_size_mib}\": {e}")
                 })?,
-                update_bios: update_bios.eq_ignore_ascii_case("true"),
+                update_bios: yes_or_no("update_bios", update_bios)?,
                 reboot: None,
             },
             ["archive-notifications", ids @ ..] if !ids.is_empty() => {
@@ -273,7 +282,7 @@ impl CliCommand {
                 },
             },
             ["update-ssh-settings", enabled, port] => Self::UpdateSshSettings {
-                enabled: enabled.eq_ignore_ascii_case("true"),
+                enabled: yes_or_no("enabled", enabled)?,
                 port: port
                     .parse()
                     .map_err(|e| anyhow::anyhow!("invalid port \"{port}\": {e}"))?,

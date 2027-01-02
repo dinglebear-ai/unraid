@@ -346,4 +346,14 @@ mod tests {
         ];
         assert_eq!(missing, mcp_only);
     }
+
+    #[test]
+    fn a_word_that_is_neither_true_nor_false_turns_nothing_off() {
+        let parse = |enabled: &str| {
+            let args = ["update-ssh-settings", enabled, "22"].map(str::to_owned);
+            CliCommand::parse(&args)
+        };
+        assert!(parse("TRUE").is_ok() && parse("false").is_ok());
+        assert!(parse("on").is_err() && parse("ture").is_err());
+    }
 }

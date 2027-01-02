@@ -719,6 +719,17 @@ function process_stats(): array
     ];
 }
 
+/** The earlier switches, except that what was just turned off stays off. */
+function without_switched_off(array $previous, array $wanted): array
+{
+    foreach ($wanted as $name => $value) {
+        if ($value === 'false') {
+            $previous[$name] = 'false';
+        }
+    }
+    return $previous;
+}
+
 function version_info(): array
 {
     $installed = trim((string) @shell_exec(escapeshellarg(UPDATE_SH) . ' installed 2>/dev/null'));
@@ -1039,13 +1050,6 @@ foreach ($changes as $key => $value) {
         $env[$key] = $value;
     }
 }
-$wasRunning = service_running();
-if ($wasRunning) {
-    validate_startable_env($env);
-} else {
-    validate_env($env);
-}
-
 // The switches go first, so switching something off holds even when the MCP
 // server's own settings turn out to be unusable below.
 $previousSwitches = read_switches(SWITCHES_FILE);
@@ -1055,11 +1059,18 @@ if ($switchesChanged) {
     write_switches(SWITCHES_FILE, $switches);
     [$helperCode, $helperOutput] = command_result(escapeshellarg(HELPER_RC) . ' restart');
     if ($helperCode !== 0) {
-        write_switches(SWITCHES_FILE, $previousSwitches);
+        write_switches(SWITCHES_FILE, without_switched_off($previousSwitches, $switches));
         command_result(escapeshellarg(HELPER_RC) . ' restart');
-        fail(500, 'the host helper did not start, so its switches were put back'
+        fail(500, 'the host helper did not start, so the switches you turned on were put back'
             . ($helperOutput !== '' ? ': ' . $helperOutput : ''));
     }
+}
+
+$wasRunning = service_running();
+if ($wasRunning) {
+    validate_startable_env($env);
+} else {
+    validate_env($env);
 }
 
 $envChanged = $env != $previousEnv;

@@ -196,6 +196,14 @@ file_put_contents($switchFile, 'HELPER="yes"' . PHP_EOL . 'DISK_USAGE="true"' . 
 expect_same($allOff, read_switches($switchFile), 'only the exact word may switch something on');
 @unlink($switchFile);
 expect_same(
+    ['HOST_HELPER' => 'false', 'HOST_SMART' => 'false'],
+    without_switched_off(
+        ['HOST_HELPER' => 'true', 'HOST_SMART' => 'false'],
+        ['HOST_HELPER' => 'false', 'HOST_SMART' => 'true']
+    ),
+    'a switch that was just turned off must stay off'
+);
+expect_same(
     [['UNRAID_RMCP_ALLOW_HOST_ACTIONS' => 'true'], ['HOST_HELPER' => 'true']],
     split_changes(['UNRAID_RMCP_ALLOW_HOST_ACTIONS' => 'true', 'HOST_HELPER' => 'true']),
     'helper switches must never reach the MCP server settings',

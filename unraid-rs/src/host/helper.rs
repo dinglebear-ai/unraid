@@ -45,6 +45,7 @@ const MAX_CONNECTIONS: usize = 8;
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_LOGGED_CALLER: usize = 120;
+const MAX_LOGGED_REQUEST: usize = 500;
 
 /// Answers requests, whichever way they arrived.
 #[derive(Debug)]
@@ -143,7 +144,7 @@ impl Helper {
             | HostRequest::AppBackup { .. }
             | HostRequest::AppBackupCheck { .. }
             | HostRequest::AppRestore { .. } => features.backups,
-            HostRequest::TaskStatus {} | HostRequest::TaskCancel {} => {
+            HostRequest::TaskStatus {} | HostRequest::TaskCancel { .. } => {
                 features.backups || features.cleanup
             }
             HostRequest::CleanupFind { .. }
@@ -160,6 +161,7 @@ impl Helper {
         };
         let caller: String = envelope.caller.chars().take(MAX_LOGGED_CALLER).collect();
         let shown = serde_json::to_string(&Shown { request: &request }).unwrap_or_default();
+        let shown: String = shown.chars().take(MAX_LOGGED_REQUEST).collect();
         if !allowed {
             // The settings page restarts the helper, which ends a scan anyway.
             // This covers switches that were edited by hand.
@@ -248,7 +250,7 @@ impl Helper {
                 app_backup::restore(at, &self.backups, &self.tasks, &backup)
             }
             HostRequest::TaskStatus {} => Ok(self.tasks.status()),
-            HostRequest::TaskCancel {} => Ok(self.tasks.cancel()),
+            HostRequest::TaskCancel { id } => self.tasks.cancel(id.as_deref()),
             HostRequest::CleanupFind {} => cleanup::start(at, &self.cleanup, &self.tasks),
             HostRequest::CleanupSetAside { folder } => cleanup::aside(at, &self.cleanup, &folder),
             HostRequest::CleanupPutBack { set_aside } => {

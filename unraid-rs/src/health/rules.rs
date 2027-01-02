@@ -257,10 +257,15 @@ fn disk_errors(r: &Readings, out: &mut Vec<Finding>) {
         let (severity, problem) = match status {
             Some((severity, text)) => (severity, text.to_string()),
             // A reset that lost no data is worth knowing, not worrying about.
-            None if errors <= 0.0 && events.media.count + events.io.count == 0 => (
-                Severity::Info,
-                "The connection to this disk was reset, with no read or write errors.".to_string(),
-            ),
+            None if errors <= 0.0
+                && events.media.count + events.io.count + slot_events.io.count == 0 =>
+            {
+                (
+                    Severity::Info,
+                    "The connection to this disk was reset, with no read or write errors."
+                        .to_string(),
+                )
+            }
             None => (
                 Severity::Warning,
                 "This disk has had read or write errors.".to_string(),
@@ -302,11 +307,18 @@ fn disk_errors(r: &Readings, out: &mut Vec<Finding>) {
         out.push(with_smart_alert(finding, r, device, events));
     }
     for (port, events) in &log.ports {
-        let mut finding = Finding::new(
-            Severity::Info,
-            &format!("Port {port}"),
-            "A disk connection was reset, and the log doesn't say which disk it was.",
-        );
+        let (severity, problem) = if events.media.count > 0 {
+            (
+                Severity::Warning,
+                "A disk couldn't read some of its sectors, and the log doesn't say which disk it was.",
+            )
+        } else {
+            (
+                Severity::Info,
+                "A disk connection was reset, and the log doesn't say which disk it was.",
+            )
+        };
+        let mut finding = Finding::new(severity, &format!("Port {port}"), problem);
         disk_log_evidence(events, &DiskEvents::default(), &mut finding.evidence);
         out.push(finding.next("Find the disk on this port in the syslog's start-up lines."));
     }
@@ -371,6 +383,8 @@ fn vanished_disks(array: &Array, alerts: &[NotificationRead], out: &mut Vec<Find
         else {
             continue;
         };
+        // Unraid also writes `Parity disk` and `Cache disk`.
+        let name = name.strip_suffix(" disk").unwrap_or(name);
         let slot = name.to_ascii_lowercase().replace(' ', "");
         if listed.contains(&slot.as_str()) || seen.contains(&slot) {
             continue;
@@ -557,11 +571,11 @@ fn temperatures(array: &Array, thresholds: Option<&Thresholds>, out: &mut Vec<Fi
         } else {
             (limits.hot, limits.max.unwrap_or(i32::MAX))
         };
-        // Unraid treats 0 as "no limit".
-        if warm <= 0 || temp < warm {
+        // Unraid treats 0 as "no limit", for each of them.
+        let over_max = max > 0 && temp >= max;
+        if !over_max && (warm <= 0 || temp < warm) {
             continue;
         }
-        let over_max = max > 0 && temp >= max;
         severity = severity.min(if over_max {
             Severity::Critical
         } else {
@@ -635,6 +649,24 @@ fn space(array: &Array, thresholds: Option<&Thresholds>, out: &mut Vec<Finding>)
         })
     };
 
+    if let Some(boot) = &array.boot {
+        let (size, free) = (number(&boot.fs_size), number(&boot.fs_free));
+        if boot.fs_free.is_some() && size > 0.0 && free / size < 0.05 {
+            out.push(
+                Finding::new(
+                    Severity::Warning,
+                    "Boot drive space",
+                    "The boot drive is almost full, so Unraid may fail to save settings or to upgrade.",
+                )
+                .evidence(evidence(
+                    "array",
+                    format!("{:.0} MB free of {:.0} MB", free / 1e3, size / 1e3),
+                ))
+                .next("Look for old files there, such as the \"previous\" folder of an earlier upgrade."),
+            );
+        }
+    }
+
     let pools: Vec<_> = array.caches.iter().filter_map(nearly_full).collect();
     if !pools.is_empty() {
         let critical = pools.iter().any(|(at_critical, _)| *at_critical);
@@ -697,7 +729,7 @@ fn parity_line(check: &Parity) -> String {
 }
 
 /// The API leaves `running` empty on some versions, so the status counts too.
-fn is_checking(check: &Parity) -> bool {
+pub(super) fn is_checking(check: &Parity) -> bool {
     check.running == Some(true) || matches!(check.status, ParityCheckStatus::Running)
 }
 
@@ -793,12 +825,44 @@ fn parity(r: &Readings, disk_trouble: bool, out: &mut Vec<Finding>) {
                 .next("Look for disk errors before you run the check again."),
         );
     }
-    let Some(last) = finished.first() else {
+    let unfinished = checks
+        .iter()
+        .take_while(|check| !matches!(check.status, ParityCheckStatus::Completed))
+        .find(|check| {
+            check.errors.unwrap_or(0) > 0 && !matches!(check.status, ParityCheckStatus::Failed)
+        });
+    if let Some(check) = unfinished {
+        out.push(
+            Finding::new(
+                Severity::Warning,
+                "Parity",
+                "A parity check that didn't finish had found errors.",
+            )
+            .evidence(evidence("parity_history", parity_line(check)))
+            .next("Look for disk errors, then let a check run to its end."),
+        );
+    }
+    let Some(last) = finished.first().filter(|last| last.errors.unwrap_or(0) > 0) else {
+        if let Some(event) = from_log {
+            let mut finding = Finding::new(
+                Severity::Warning,
+                "Parity",
+                "The syslog has parity errors that no finished check accounts for. They can be from one that's running, was stopped, or is older.",
+            );
+            event_evidence("parity errors", event, &mut finding.evidence);
+            out.push(with_parity_cause(finding, r, disk_trouble, None));
+        } else if finished.is_empty() && unfinished.is_none() {
+            out.push(
+                Finding::new(
+                    Severity::Info,
+                    "Parity",
+                    "No finished parity check is on record.",
+                )
+                .evidence(evidence("parity_history", "none of them is completed")),
+            );
+        }
         return;
     };
-    if last.errors.unwrap_or(0) == 0 {
-        return;
-    }
     let mut finding = Finding::new(
         Severity::Warning,
         "Parity",

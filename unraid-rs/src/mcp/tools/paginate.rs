@@ -9,14 +9,13 @@ use serde_json::{Value, json};
 /// ```
 /// If the array is absent the original `data` is returned unchanged.
 ///
-/// `filter` matches against `name`, `names[0]`, or `state` fields
-/// (case-insensitive substring).
+/// `filter` is a field and what it must contain, in upper or lower case.
 pub(crate) fn paginate_array(
     mut data: Value,
     path: &[&str],
     limit: usize,
     offset: usize,
-    filter: Option<String>,
+    filter: Option<(&str, &str)>,
 ) -> Value {
     // Navigate to the parent node of the target array.
     let (parent, last_key) = if path.len() == 1 {
@@ -44,21 +43,11 @@ pub(crate) fn paginate_array(
     };
 
     // Apply optional substring filter.
-    let filtered: Vec<Value> = if let Some(ref f) = filter {
+    let filtered: Vec<Value> = if let Some((field, f)) = filter {
         let f_lower = f.to_lowercase();
         arr.into_iter()
             .filter(|item| {
-                let candidate = item
-                    .get("name")
-                    .and_then(|v| v.as_str())
-                    .or_else(|| {
-                        item.get("names")
-                            .and_then(|v| v.as_array())
-                            .and_then(|a| a.first())
-                            .and_then(|v| v.as_str())
-                    })
-                    .or_else(|| item.get("state").and_then(|v| v.as_str()))
-                    .unwrap_or("");
+                let candidate = item.get(field).and_then(Value::as_str).unwrap_or("");
                 candidate.to_lowercase().contains(&f_lower)
             })
             .collect()

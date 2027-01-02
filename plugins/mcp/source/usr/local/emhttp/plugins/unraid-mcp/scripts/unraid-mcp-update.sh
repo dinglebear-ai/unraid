@@ -3,7 +3,8 @@
 #
 # The plugin ships /usr/local/unraid-mcp/bin/runraid in the RAM rootfs. This
 # script maintains a persistent, checksum-verified binary overlay on the array;
-# rc.unraid-mcp prefers the overlay when it is a safe root-owned regular file.
+# rc.unraid-mcp uses the overlay when it is a safe root-owned regular file and
+# newer than the plugin's own.
 #
 #   unraid-mcp-update.sh installed    -> print the active version
 #   unraid-mcp-update.sh latest       -> print the latest unraid-rs-vX.Y.Z tag
@@ -100,13 +101,6 @@ prepare_overlay_dir() {
     unraid_mcp_prepare_persistent_paths "${APPDATA_DIR}" "${OVERLAY_DIR}"
 }
 
-overlay_valid() {
-    [ -f "${OVERLAY_BIN}" ] \
-        && [ ! -L "${OVERLAY_BIN}" ] \
-        && [ -x "${OVERLAY_BIN}" ] \
-        && [ "$(stat -c %u "${OVERLAY_BIN}" 2>/dev/null)" = "0" ]
-}
-
 previous_binary_valid() {
     [ -f "${PREVIOUS_BIN}" ] \
         && [ ! -L "${PREVIOUS_BIN}" ] \
@@ -119,7 +113,7 @@ clear_previous() {
 
 snapshot_previous() {
     clear_previous
-    if overlay_valid; then
+    if unraid_mcp_overlay_valid "${OVERLAY_BIN}"; then
         install -o 0 -g 0 -m 0755 "${OVERLAY_BIN}" "${PREVIOUS_BIN}"
     else
         umask 0077
@@ -129,20 +123,11 @@ snapshot_previous() {
 }
 
 active_binary() {
-    if overlay_valid; then
-        echo "${OVERLAY_BIN}"
-    else
-        echo "${BUNDLED_BIN}"
-    fi
+    unraid_mcp_active_binary "${BUNDLED_BIN}" "${OVERLAY_BIN}"
 }
 
 installed_version() {
-    local line
-    line="$("$(active_binary)" --version 2>/dev/null || true)"
-    case "${line}" in
-        "unraid-rmcp "*) echo "${line#unraid-rmcp }" ;;
-        *) echo "unknown" ;;
-    esac
+    unraid_mcp_version "$(active_binary)"
 }
 
 latest_tag() {
@@ -166,12 +151,6 @@ normalize_target() {
     echo "${target}"
 }
 
-# Returns success when $1 is strictly older than $2.
-version_lt() {
-    [ "$1" = "$2" ] && return 1
-    [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" = "$1" ]
-}
-
 do_update() {
     local requested="${1:-}"
     local tag
@@ -192,7 +171,7 @@ do_update() {
     version="$(normalize_target "${tag}")"
     local current
     current="$(installed_version)"
-    if [ "${current}" != "unknown" ] && version_lt "${version}" "${current}"; then
+    if [ "${current}" != "unknown" ] && unraid_mcp_version_lt "${version}" "${current}"; then
         echo "error: ${version} is older than installed ${current}; refusing to downgrade" >&2
         echo "run 'reset' to revert to the bundled version instead" >&2
         exit 1
@@ -226,11 +205,13 @@ do_update() {
         verify_attestation "${actual}" || exit 1
     fi
 
+    # Open to the server's user, who runs it below.
+    chmod 711 "${tmp_dir}"
     chmod 755 "${candidate}"
     local got
-    got="$("${candidate}" --version 2>/dev/null || true)"
-    if [ "${got}" != "unraid-rmcp ${version}" ]; then
-        echo "error: downloaded binary reports '${got:-nothing}', expected 'unraid-rmcp ${version}'" >&2
+    got="$(unraid_mcp_version "${candidate}")"
+    if [ "${got}" != "${version}" ]; then
+        echo "error: downloaded binary reports version '${got}', expected '${version}'" >&2
         exit 1
     fi
 

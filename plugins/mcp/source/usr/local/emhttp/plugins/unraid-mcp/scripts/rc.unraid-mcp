@@ -37,6 +37,7 @@ prepare_appdata() {
         log "FATAL: ${error}"
         return 1
     fi
+    unraid_mcp_end_leftovers "${BUNDLED_BIN}"
     if ! error="$(unraid_mcp_prepare_state "${APPDATA_DIR}" 2>&1 \
         && unraid_mcp_prepare_runtime_dir 2>&1)"; then
         log "FATAL: ${error}"
@@ -45,8 +46,8 @@ prepare_appdata() {
 }
 
 # Fill RUN_AS with the command prefix that starts the server as its own user,
-# with no rights beyond that user's. When that can't work on this box, the server
-# starts as root, as every earlier release did, and the host helper refuses it.
+# with no rights beyond that user's. When that can't work, the server doesn't start:
+# it faces the network, so it never runs as root.
 RUN_AS=()
 choose_server_user() {
     local bin="$1" caps="-all"
@@ -57,8 +58,8 @@ choose_server_user() {
         --clear-groups --no-new-privs
         "--inh-caps=${caps}" "--ambient-caps=${caps}" "--bounding-set=${caps}" --)
     if ! (cd / && "${RUN_AS[@]}" test -x "${bin}" -a -w "${UNRAID_HOME}") 2>/dev/null; then
-        log "WARNING: the server's own user can't use ${bin} or ${UNRAID_HOME}, so the server runs as root and host actions stay off. Check the permissions on the appdata share."
-        RUN_AS=()
+        log "FATAL: the server's own user (${UNRAID_MCP_SERVER_UID}) can't use ${bin} or ${UNRAID_HOME}. Check the permissions on the appdata share: others need to be able to pass through its folders."
+        return 1
     fi
 }
 
@@ -79,7 +80,7 @@ pid_matches() {
     [ -n "${pid}" ] && [ -d "/proc/${pid}" ] || return 1
     # Require the serve subcommand so PID recycling cannot target an interactive
     # runraid CLI process.
-    tr '\0' ' ' <"/proc/${pid}/cmdline" 2>/dev/null | grep -qE '(^|[ /])runraid +serve( |$)'
+    tr '\0' ' ' 2>/dev/null <"/proc/${pid}/cmdline" | grep -qE '(^|[ /])runraid +serve( |$)'
 }
 
 # Startup-only liveness: the child may not have exec'd runraid yet, so its
@@ -91,21 +92,6 @@ startup_alive() {
     # Field 3 follows "(comm)", which may itself contain spaces or parens.
     state="$(sed -e 's/^.*) //' "/proc/${pid}/stat" 2>/dev/null | cut -d' ' -f1)"
     [ -n "${state}" ] && [ "${state}" != "Z" ] && [ "${state}" != "X" ]
-}
-
-overlay_valid() {
-    [ -f "${OVERLAY_BIN}" ] \
-        && [ ! -L "${OVERLAY_BIN}" ] \
-        && [ -x "${OVERLAY_BIN}" ] \
-        && [ "$(stat -c %u "${OVERLAY_BIN}" 2>/dev/null)" = "0" ]
-}
-
-server_binary() {
-    if overlay_valid; then
-        echo "${OVERLAY_BIN}"
-    else
-        echo "${BUNDLED_BIN}"
-    fi
 }
 
 plugin_port() {
@@ -235,24 +221,24 @@ start() {
     warn_legacy_oauth
     warn_legacy_ca_bundle
 
-    if [ -e "${OVERLAY_BIN}" ] && ! overlay_valid; then
+    if [ -e "${OVERLAY_BIN}" ] && ! unraid_mcp_overlay_valid "${OVERLAY_BIN}"; then
         log "WARNING: ignoring unsafe overlay binary (must be a root-owned regular executable): ${OVERLAY_BIN}"
     fi
 
     local bin pid url
-    bin="$(server_binary)"
+    bin="$(unraid_mcp_active_binary "${BUNDLED_BIN}" "${OVERLAY_BIN}")"
     if [ ! -x "${bin}" ]; then
         log "FATAL: runraid binary missing at ${bin}"
         return 1
     fi
 
     publish_ca_bundle || return 1
-    choose_server_user "${bin}"
+    choose_server_user "${bin}" || return 1
     # Set here and not in the settings, so no setting can point it elsewhere.
     export UNRAID_HELPER_SOCKET="${UNRAID_MCP_RUNTIME_DIR}/host-helper.sock"
 
     rotate_log
-    log "starting $("${bin}" --version 2>/dev/null || echo runraid)"
+    log "starting runraid $(unraid_mcp_version "${bin}")"
     # From /, because the server looks for a config.toml where it starts, and the
     # folder this script was called from may be one that only root can enter.
     (cd / && exec setsid "${RUN_AS[@]}" "${bin}" serve) >>"${LOG_FILE}" 2>&1 &

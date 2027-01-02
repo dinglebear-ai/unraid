@@ -17,6 +17,7 @@ async fn unraid(version: &str) -> MockServer {
     let mut array = healthy["array"].clone();
     array["array"]["disks"][0]["status"] = json!("DISK_DSBL");
     array["array"]["disks"][0]["name"] = json!("disk1");
+    array["array"]["disks"][1]["fsType"] = json!("luks:reiserfs");
     let plugins = json!({"installedUnraidPlugins":
         ["gui.search.plg", "nut.plg", "old.plg", "forked.plg", "themes.plg", "quiet.plg"]});
     for (field, data) in [
@@ -121,14 +122,15 @@ async fn sorts_plugins_by_how_sure_it_is_and_names_the_rest() {
     assert_eq!(report["target"], "7.4.1");
     assert_eq!(names(&report["certain"]), ["gui.search"]);
     assert_eq!(names(&report["strong"]), ["old"]);
-    assert_eq!(names(&report["likely"]), ["nut", "themes"]);
     // One of the forks isn't deprecated, and a limit that allows it says nothing.
-    assert_eq!(names(&report["no_information"]), ["forked", "quiet"]);
+    assert_eq!(names(&report["likely"]), ["nut", "forked", "themes"]);
+    assert_eq!(names(&report["no_information"]), ["quiet"]);
     let known = report["known_issues"].as_array().unwrap();
     assert_eq!(known.len(), 1, "{known:?}");
     assert_eq!(known[0]["link"], "https://docs.example/7.4.1");
     let advice = report["before_you_upgrade"].to_string();
-    assert!(advice.contains("disk1"), "{advice}");
+    assert!(advice.contains("disk1 (disabled)"), "{advice}");
+    assert!(advice.contains("ReiserFS"), "{advice}");
     let gaps = report["not_checked"].to_string();
     // Notes on another site aren't fetched, and no helper is in reach here.
     assert!(gaps.contains("7.3.1"), "{gaps}");

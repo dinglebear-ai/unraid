@@ -292,6 +292,23 @@ impl Mounts {
         self.0.iter().any(|mount| mount.point.starts_with(path))
     }
 
+    /// Whether anything is mounted below `path`, whatever is mounted there itself.
+    pub fn any_inside(&self, path: &Path) -> bool {
+        self.inside(path).next().is_some()
+    }
+
+    /// What is mounted below `path`, as paths from there. Without the snapshots that
+    /// ZFS mounts for a few minutes when someone looks at them.
+    pub fn inside<'a>(&'a self, path: &'a Path) -> impl Iterator<Item = &'a Path> {
+        let below = self
+            .0
+            .iter()
+            .map(move |mount| mount.point.strip_prefix(path));
+        below
+            .flatten()
+            .filter(|rest| !rest.as_os_str().is_empty() && !rest.iter().any(|part| part == ".zfs"))
+    }
+
     /// Whether the mount at `path` is a ZFS dataset inside the pool or disk
     /// mounted at `root`. Unraid gives a share on ZFS its own dataset, and each
     /// one is a mount, so these belong to the disk. Any other mount below it,
@@ -576,5 +593,7 @@ cachePool="cache"
             assert!(!mounts.is_child_dataset(tank, Path::new(not)), "{not}");
         }
         assert!(!mounts.is_child_dataset(Path::new("/mnt/disk1"), Path::new("/mnt/disk1/z")));
+        assert!(mounts.any_inside(tank) && mounts.any_inside(Path::new("/mnt/tank/docker")));
+        assert!(!mounts.any_inside(Path::new("/mnt/tank/app data")));
     }
 }

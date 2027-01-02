@@ -825,7 +825,7 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 },
                 "id": {
                     "type": "string",
-                    "description": "Container ID (docker_logs) or UPS ID (ups_device)."
+                    "description": "Container ID (docker_logs), UPS ID (ups_device), or the job that task_status shows (task_cancel)."
                 },
                 "query": {
                     "type": "string",

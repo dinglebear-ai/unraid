@@ -167,8 +167,8 @@ impl HostClient {
         match self.exchange(caller, boxes, request).await {
             Ok(Reply::Ok(value)) => Ok(value),
             Ok(Reply::Error(error)) => Err(error),
-            // It got the request and is busy, so a restart would only end that work.
-            Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
+            // It got the request, so a restart would only end that work.
+            Err(error) if is_unknown(&error) => {
                 Err(HostError::new(ErrorCode::Unavailable, error.to_string()))
             }
             Err(error) => Err(Availability::Unreachable(error.to_string()).refusal()),
@@ -199,15 +199,25 @@ impl HostClient {
                     if error.kind() == std::io::ErrorKind::TimedOut {
                         return error;
                     }
-                    std::io::Error::other(format!(
+                    let text = format!(
                         "SSH worked, but the helper there gave no answer: {error}. It may be \
                          switched off, or the plugin there may be older than this server"
-                    ))
+                    );
+                    std::io::Error::new(error.kind(), text)
                 })
             }
         }
     }
 }
+
+/// Whether the helper may have done what it was asked, although no answer came.
+fn is_unknown(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{ConnectionAborted, TimedOut};
+    matches!(error.kind(), TimedOut | ConnectionAborted)
+}
+
+const LOOK_FIRST: &str =
+    "If this was a change, it may still go through, so look before you try again";
 
 async fn ask(
     mut stream: impl AsyncRead + AsyncWrite + Unpin,
@@ -218,15 +228,25 @@ async fn ask(
         HostRequest::Hello {} => HELLO_TIMEOUT,
         _ => REPLY_TIMEOUT,
     };
-    timeout(limit, read_message(&mut stream, MAX_REPLY_BYTES))
+    let answer = timeout(limit, read_message(&mut stream, MAX_REPLY_BYTES))
         .await
         .map_err(|_| {
             std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
-                "The host helper took too long to answer. If this was a change, it may still go through, so look \
-                 before you try again",
+                format!("The host helper took too long to answer. {LOOK_FIRST}"),
             )
-        })?
+        })?;
+    if matches!(envelope.request, HostRequest::Hello {}) {
+        return answer;
+    }
+    answer.map_err(|error| {
+        std::io::Error::new(
+            std::io::ErrorKind::ConnectionAborted,
+            format!(
+                "The host helper was sent this and gave no usable answer ({error}). {LOOK_FIRST}"
+            ),
+        )
+    })
 }
 
 #[cfg(unix)]
@@ -312,6 +332,32 @@ impl Availability {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn no_answer_to_a_request_that_was_sent_isnt_called_a_helper_that_is_off() {
+        use tokio::io::AsyncReadExt;
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("s");
+        let helper = tokio::net::UnixListener::bind(&socket).unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = helper.accept().await.unwrap();
+            let _ = stream.read(&mut [0_u8; 4096]).await;
+        });
+        let config = HelperConfig {
+            socket: Some(socket),
+            ssh: None,
+        };
+        let uid = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(dir.path()).unwrap());
+        let client = HostClient::new(&config, true).trusting_uid(uid);
+        let client = client.for_caller("a");
+        let asked = client.request(HostRequest::TaskStatus {}, Vec::new());
+        let error = asked.await.unwrap_err();
+        assert!(
+            error.message.contains("look before you try again"),
+            "{error}"
+        );
+        assert!(!error.message.contains("restart"), "{error}");
+    }
 
     #[tokio::test]
     async fn nothing_is_sent_without_a_caller_or_the_owners_leave() {

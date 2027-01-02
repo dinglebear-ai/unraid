@@ -37,6 +37,14 @@ impl Docker {
         })
     }
 
+    /// Whether nothing listens on the socket, so that no app can run.
+    pub fn is_off(socket: &Path) -> bool {
+        std::os::unix::net::UnixStream::connect(socket).is_err_and(|error| {
+            use std::io::ErrorKind::{ConnectionRefused, NotFound};
+            matches!(error.kind(), ConnectionRefused | NotFound)
+        })
+    }
+
     pub fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, HostError> {
         let answer = self.runtime.block_on(async {
             self.client
@@ -93,6 +101,7 @@ impl Docker {
                     id: listed.id,
                     name: found.name.trim_start_matches('/').to_owned(),
                     running: found.state.running,
+                    started_at: found.state.started_at,
                     image: found.image,
                     image_name: found.config.image,
                     mounts: found.mounts,
@@ -119,6 +128,8 @@ pub(super) struct App {
     pub id: String,
     pub name: String,
     pub running: bool,
+    /// When it was last started, which a stop doesn't change.
+    pub started_at: String,
     /// The ID of its image.
     pub image: String,
     pub image_name: String,
@@ -170,6 +181,8 @@ struct Inspected {
 #[serde(rename_all = "PascalCase")]
 struct InspectedState {
     running: bool,
+    #[serde(default)]
+    started_at: String,
 }
 
 #[derive(Deserialize, Default)]

@@ -252,6 +252,11 @@ pub(super) fn run(
     sources: &Sources,
     name: &str,
 ) -> Result<Value, HostError> {
+    // So that two requests at once can't both find that it isn't running yet.
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     known_version(locations)?;
     let script = only_allowed(sources, name)?;
     let text = String::from_utf8(script.text).map_err(|_| fail("The script isn't plain text."))?;

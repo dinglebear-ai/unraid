@@ -166,6 +166,7 @@ async fn serve_mcp() -> Result<()> {
     axum::serve(listener, app.into_make_service())
         .with_graceful_shutdown(shutdown_signal())
         .await?;
+    unraid_rmcp::docker_restart::finish_restarts().await;
     Ok(())
 }
 
@@ -187,7 +188,9 @@ async fn serve_stdio_mcp() -> Result<()> {
         counters: Counters::new(),
     };
     let svc = mcp::rmcp_server(state).serve(stdio()).await?;
-    svc.waiting().await?;
+    let ended = svc.waiting().await;
+    unraid_rmcp::docker_restart::finish_restarts().await;
+    ended?;
     Ok(())
 }
 

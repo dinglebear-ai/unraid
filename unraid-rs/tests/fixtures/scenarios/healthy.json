@@ -25,7 +25,9 @@
         "paused": false
       },
       "boot": {
-        "device": "sda"
+        "device": "sda",
+        "fsSize": "31000000",
+        "fsFree": "28000000"
       },
       "parities": [
         {

@@ -152,6 +152,7 @@ pub(super) const ACTION_PARAMETERS: &[(&str, &[&str])] = &[
     ),
     ("disk_usage_result", &["id", "share", "depth", "limit"]),
     ("disk_usage_cancel", &["id"]),
+    ("task_cancel", &["id"]),
     ("upgrade_check", &["version"]),
     ("smart_report", &["disk", "wake_disk"]),
     ("smart_test", &["disk", "long", "wake_disk"]),

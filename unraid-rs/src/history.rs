@@ -137,7 +137,11 @@ impl History {
         is_disabled: &(dyn Fn(&str) -> bool + Sync),
     ) {
         if let Err(error) = self.record_metrics(server, service, now, is_disabled).await {
-            tracing::debug!(server, %error, "no readings this minute");
+            if error.is::<rusqlite::Error>() {
+                tracing::warn!(server, %error, "couldn't write to the history file");
+            } else {
+                tracing::debug!(server, %error, "no readings this minute");
+            }
         }
         if hourly {
             self.record_changes(server, service, now, is_disabled).await;

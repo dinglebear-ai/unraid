@@ -50,7 +50,7 @@ pub(super) async fn run(
     };
 
     const PLUGINS: &str = "installed plugins";
-    const DISKS: &str = "disabled disks";
+    const DISKS: &str = "disabled disks and ReiserFS";
     let off = |action: &str| {
         action_is_denied(tools, action).then(|| format!("this server's settings turn off {action}"))
     };
@@ -83,17 +83,31 @@ pub(super) async fn run(
         server.counters.inc_upstream();
         match server.service.array().await {
             Ok(answer) => {
-                installed.disabled_disks = ["parities", "disks", "caches"]
+                let disks = ["parities", "disks", "caches"]
                     .iter()
                     .filter_map(|kind| answer["array"][kind].as_array())
-                    .flatten()
-                    .filter(|disk| {
-                        disk["status"]
-                            .as_str()
-                            .is_some_and(|status| status.starts_with("DISK_DSBL"))
-                    })
-                    .filter_map(|disk| disk["name"].as_str().map(str::to_owned))
-                    .collect();
+                    .flatten();
+                for disk in disks {
+                    let text = |key: &str| disk[key].as_str().unwrap_or_default();
+                    let name = text("name");
+                    let trouble = match text("status") {
+                        "DISK_DSBL" | "DISK_DSBL_NEW" => "disabled",
+                        "DISK_INVALID" => "being rebuilt",
+                        "DISK_WRONG" => "not the disk that belongs there",
+                        "DISK_NP_MISSING" => "missing",
+                        // An unused parity slot has this too, with no disk in it.
+                        "DISK_NP_DSBL" if !text("device").is_empty() => "disabled and missing",
+                        _ => "",
+                    };
+                    if !trouble.is_empty() {
+                        installed
+                            .disks_in_trouble
+                            .push(format!("{name} ({trouble})"));
+                    }
+                    if text("fsType").to_ascii_lowercase().contains("reiserfs") {
+                        installed.reiserfs_disks.push(name.to_owned());
+                    }
+                }
             }
             Err(error) => skip(DISKS, failed(error).to_string()),
         }

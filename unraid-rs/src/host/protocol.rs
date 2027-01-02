@@ -91,7 +91,12 @@ pub enum HostRequest {
     },
     /// How the last long piece of work is doing.
     TaskStatus {},
-    TaskCancel {},
+    TaskCancel {
+        /// Absent means whatever runs. Left out then, because an older helper on
+        /// another box doesn't know it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    },
     /// Look for folders, images and volumes that removed apps left behind.
     CleanupFind {},
     /// Move an unused folder out of appdata, by its name there.

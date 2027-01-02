@@ -11,6 +11,7 @@ struct OldUnraid {
     healthy: Scenario,
     state: &'static str,
     start_fails: bool,
+    stop_fails: bool,
 }
 
 impl Respond for OldUnraid {
@@ -25,6 +26,9 @@ impl Respond for OldUnraid {
         if self.start_fails && query.contains("start(") {
             return ResponseTemplate::new(200)
                 .set_body_json(json!({ "errors": [{ "message": "port is taken" }] }));
+        }
+        if self.stop_fails && query.contains("stop(") {
+            return ResponseTemplate::new(502);
         }
         let mut answer = self.healthy.respond(&query);
         if let Some(container) = answer.pointer_mut("/data/docker/containers/0") {
@@ -46,12 +50,22 @@ async fn restart(
     start_fails: bool,
     id: &str,
 ) -> (Result<Value, String>, Vec<&'static str>) {
+    restart_on(state, start_fails, false, id).await
+}
+
+async fn restart_on(
+    state: &'static str,
+    start_fails: bool,
+    stop_fails: bool,
+    id: &str,
+) -> (Result<Value, String>, Vec<&'static str>) {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .respond_with(OldUnraid {
             healthy: Scenario::load("healthy").unwrap(),
             state,
             start_fails,
+            stop_fails,
         })
         .mount(&server)
         .await;
@@ -93,6 +107,14 @@ async fn a_failed_start_says_the_container_is_stopped() {
     let error = answer.unwrap_err();
     assert!(error.contains("the container was stopped"), "{error}");
     assert_eq!(calls, ["restart(", "stop(", "start("]);
+}
+
+#[tokio::test]
+async fn a_stop_without_an_answer_says_the_container_may_be_stopped() {
+    let (answer, calls) = restart_on("RUNNING", false, true, "abc123").await;
+    let error = answer.unwrap_err();
+    assert!(error.contains("may be stopped"), "{error}");
+    assert_eq!(calls, ["restart(", "stop("]);
 }
 
 #[tokio::test]

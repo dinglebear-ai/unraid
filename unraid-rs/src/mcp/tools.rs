@@ -15,6 +15,7 @@ use crate::token_limit::truncate_if_needed;
 use self::arg_helpers::{i64_arg, string_arg, string_array_arg, usize_arg};
 use self::paginate::paginate_array;
 use super::AppState;
+use super::confirmation_details::check_arguments;
 use super::host_actions::{self, is_host_action, usable_action_names};
 use super::schemas::{ACTIONS, Scope};
 #[cfg(any(test, feature = "test-support"))]
@@ -238,6 +239,15 @@ async fn dispatch(state: &AppState, target: Target<'_>, args: Value) -> Result<V
     // failures (missing/unknown action) and serialization errors — is counted
     // exactly once. `inc_upstream`/`inc_upstream_err` (the upstream-specific
     // metrics) stay in the dispatch layer where the upstream call happens.
+    // A change that left out an argument it didn't understand would be another one.
+    if ACTIONS
+        .iter()
+        .any(|known| known.name == action && known.scope == Scope::Write)
+        && let Some(given) = args.as_object()
+    {
+        check_arguments(&action, given)
+            .map_err(|error| ToolError::InvalidParams(error.message.into_owned()))?;
+    }
     match target {
         Target::Local => dispatch_local(state, &action, &args).await,
         Target::Server(context) => {
@@ -314,8 +324,19 @@ async fn dispatch_action(
             let filter = string_arg(args, "state");
             let limit = arg!(usize_arg(args, "limit")).unwrap_or(50).min(200);
             let offset = arg!(usize_arg(args, "offset")).unwrap_or(0);
-            svc!(state.service.docker())
-                .map(|v| paginate_array(v, &["docker", "containers"], limit, offset, filter))
+            svc!(state.service.docker()).map(|v| {
+                paginate_array(
+                    v,
+                    &["docker", "containers"],
+                    limit,
+                    offset,
+                    filter.as_deref().map(|state| {
+                        // Unraid's word for a stopped container.
+                        let stopped = state.eq_ignore_ascii_case("stopped");
+                        ("state", if stopped { "exited" } else { state })
+                    }),
+                )
+            })
         }
 
         "docker_logs" => {
@@ -347,8 +368,15 @@ async fn dispatch_action(
             let filter = string_arg(args, "name");
             let limit = arg!(usize_arg(args, "limit")).unwrap_or(50).min(200);
             let offset = arg!(usize_arg(args, "offset")).unwrap_or(0);
-            svc!(state.service.shares())
-                .map(|v| paginate_array(v, &["shares"], limit, offset, filter))
+            svc!(state.service.shares()).map(|v| {
+                paginate_array(
+                    v,
+                    &["shares"],
+                    limit,
+                    offset,
+                    filter.as_deref().map(|name| ("name", name)),
+                )
+            })
         }
 
         "notifications" => {
@@ -411,8 +439,15 @@ async fn dispatch_action(
             let filter = string_arg(args, "name");
             let limit = arg!(usize_arg(args, "limit")).unwrap_or(50).min(200);
             let offset = arg!(usize_arg(args, "offset")).unwrap_or(0);
-            svc!(state.service.plugins())
-                .map(|v| paginate_array(v, &["plugins"], limit, offset, filter))
+            svc!(state.service.plugins()).map(|v| {
+                paginate_array(
+                    v,
+                    &["plugins"],
+                    limit,
+                    offset,
+                    filter.as_deref().map(|name| ("name", name)),
+                )
+            })
         }
 
         "parity_history" => {

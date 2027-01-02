@@ -119,6 +119,16 @@ impl Place {
     }
 }
 
+/// Whether an app that was given `source` can get to `place`. That can also be
+/// through a link, or from above, as with all of `/mnt`.
+pub(super) fn reaches(mnt: &Path, source: &Path, place: &Place) -> bool {
+    let leads_there = |source: &Path| match Place::parse(mnt, source) {
+        Some(given) => given.overlaps(place),
+        None => source.is_absolute() && (mnt.starts_with(source) || source.parent() == Some(mnt)),
+    };
+    leads_there(source) || fs::canonicalize(source).is_ok_and(|real| leads_there(&real))
+}
+
 /// A path to an open folder, good for as long as it stays open.
 pub(super) fn path_of(folder: &OwnedFd) -> PathBuf {
     format!("/proc/self/fd/{}", folder.as_raw_fd()).into()
@@ -191,6 +201,30 @@ mod tests {
         assert!(!plex.overlaps(&place("/mnt/cache/appdata/plex2").unwrap()));
         assert_eq!(plex.parent().unwrap().1, "plex");
         assert!(place("/mnt/user/appdata").unwrap().parent().is_none());
+    }
+
+    #[test]
+    fn an_app_reaches_a_folder_from_above_and_through_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let mnt = fs::canonicalize(dir.path()).unwrap();
+        fs::create_dir_all(mnt.join("cache/appdata/plex")).unwrap();
+        fs::create_dir_all(mnt.join("other")).unwrap();
+        symlink(mnt.join("cache/appdata"), mnt.join("other/way")).unwrap();
+        let plex = Place::parse(&mnt, &mnt.join("user/appdata/plex")).unwrap();
+        for source in [
+            "",
+            "cache",
+            "user/appdata",
+            "cache/appdata/plex/db",
+            "other/way",
+        ] {
+            assert!(reaches(&mnt, &mnt.join(source), &plex), "{source}");
+        }
+        assert!(reaches(&mnt, Path::new("/"), &plex));
+        for source in ["cache/appdata/sonarr", "user/media", "other/none"] {
+            assert!(!reaches(&mnt, &mnt.join(source), &plex), "{source}");
+        }
+        assert!(!reaches(&mnt, Path::new("/etc/localtime"), &plex));
     }
 
     #[test]

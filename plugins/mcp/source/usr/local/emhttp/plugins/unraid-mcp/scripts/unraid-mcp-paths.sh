@@ -71,6 +71,71 @@ UNRAID_MCP_SERVER_GID=40010
 # The helper has this path built in, so it isn't a setting.
 UNRAID_MCP_RUNTIME_DIR="/var/run/unraid-mcp"
 
+# Run a program as that user, with no rights beyond it and none of our settings.
+unraid_mcp_as_server() {
+    (cd / && setpriv "--reuid=${UNRAID_MCP_SERVER_UID}" "--regid=${UNRAID_MCP_SERVER_GID}" \
+        --clear-groups --no-new-privs --inh-caps=-all --ambient-caps=-all --bounding-set=-all \
+        -- env -i "$@")
+}
+
+# The version a binary reports, or "unknown". A self-updated one lies in appdata,
+# which apps and shares can reach, so root must not run it even for this.
+unraid_mcp_version() {
+    local line
+    line="$(unraid_mcp_as_server timeout 5 "$1" --version 2>/dev/null || true)"
+    if [[ "${line}" =~ ^unraid-rmcp\ ([0-9A-Za-z.+-]+)$ ]]; then
+        echo "${BASH_REMATCH[1]}"
+    else
+        echo "unknown"
+    fi
+}
+
+# Returns success when $1 is strictly older than $2.
+unraid_mcp_version_lt() {
+    [ "$1" = "$2" ] && return 1
+    [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" = "$1" ]
+}
+
+unraid_mcp_overlay_valid() {
+    [ -f "$1" ] && [ ! -L "$1" ] && [ -x "$1" ] \
+        && [ "$(stat -c %u "$1" 2>/dev/null)" = "0" ]
+}
+
+# The self-updated binary if it is newer than the plugin's own. A plugin update
+# would otherwise change nothing for a server that was updated by itself once.
+unraid_mcp_active_binary() {
+    local bundled="$1" overlay="$2" version
+    if unraid_mcp_overlay_valid "${overlay}"; then
+        version="$(unraid_mcp_version "${overlay}")"
+        if [ "${version}" != unknown ] \
+            && unraid_mcp_version_lt "$(unraid_mcp_version "${bundled}")" "${version}"; then
+            echo "${overlay}"
+            return
+        fi
+    fi
+    echo "${bundled}"
+}
+
+# End what a stopped server left running, before root touches files that it can
+# write to. Other servers' requests pass through as the same user and are left
+# alone, and so is anything inside a container.
+unraid_mcp_end_leftovers() {
+    local bundled="$1" pid left
+    for _ in 1 2 3; do
+        left=false
+        for pid in $(pgrep -U "${UNRAID_MCP_SERVER_UID}" --ns $$ --nslist pid); do
+            if [ "$(readlink "/proc/${pid}/exe" 2>/dev/null)" = "${bundled}" ] \
+                && tr '\0' ' ' 2>/dev/null <"/proc/${pid}/cmdline" | grep -q ' host-relay '; then
+                continue
+            fi
+            left=true
+            kill -9 "${pid}" 2>/dev/null || true
+        done
+        [ "${left}" = true ] || return 0
+        sleep 0.2
+    done
+}
+
 # The folder the server may write to. Its parent stays root's, because the binary
 # that root starts lives beside it, in bin.
 unraid_mcp_prepare_state() {
@@ -101,7 +166,7 @@ unraid_mcp_prepare_state() {
     # server. Files with a second name are left alone, because giving one of
     # those away could give away a file somewhere else.
     find "${state}" -xdev \( -type d -o \( -type f -links 1 \) \) ! -user "${uid}" \
-        -exec chown -h "${uid}:${gid}" {} +
+        -execdir chown -h "${uid}:${gid}" {} +
     chmod 700 "${state}"
 }
 

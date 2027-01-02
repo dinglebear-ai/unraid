@@ -375,7 +375,31 @@ pub(crate) async fn check(
         "the Unraid API doesn't return them",
     );
 
+    seen.skip(
+        "disks outside the array and pools, apart from errors in the syslog",
+        "this doesn't read their temperature and space",
+    );
+
     let mut findings = rules::findings(&readings);
+    let unmountable = readings
+        .vars
+        .as_ref()
+        .and_then(|vars| vars.fs_num_unmountable);
+    if !stopped
+        && unmountable.is_some_and(|count| count > 0)
+        && !findings
+            .iter()
+            .any(|found| found.subject == "Unmounted disks")
+    {
+        seen.skip(
+            "whether any disk can't be mounted",
+            format!(
+                "Unraid's API counts {}, and none of the disks it lists looks like that. The count can be \
+                 from before a change. The Main page in Unraid shows it",
+                unmountable.unwrap_or(0)
+            ),
+        );
+    }
     for finding in &mut findings {
         finding.subject = clean(&finding.subject);
         finding.evidence.truncate(MAX_EVIDENCE);
@@ -400,6 +424,10 @@ pub(crate) async fn check(
     })
 }
 
+fn has_device(disk: &queries::ArrayDisk) -> bool {
+    disk.device.as_deref().is_some_and(|name| !name.is_empty())
+}
+
 /// A value the API answered with null was not checked, so say so.
 fn note_missing_values(readings: &Readings, seen: &mut Coverage) {
     const NO_VALUE: &str = "the Unraid API returned no value";
@@ -408,12 +436,13 @@ fn note_missing_values(readings: &Readings, seen: &mut Coverage) {
             .disks
             .iter()
             .chain(&array.caches)
-            .filter(|disk| disk.status.is_none())
+            .chain(array.parities.iter().filter(|disk| has_device(disk)))
+            .filter(|disk| disk.status.is_none() || (disk.num_errors.is_none() && has_device(disk)))
             .map(|disk| disk.name.as_deref().unwrap_or("unnamed disk"))
             .collect();
         if !unknown.is_empty() {
             seen.skip(
-                "status of some disks",
+                "status or error count of some disks",
                 format!("{NO_VALUE} for {}", unknown.join(", ")),
             );
         }
@@ -425,7 +454,7 @@ fn note_missing_values(readings: &Readings, seen: &mut Coverage) {
             .chain(&array.disks)
             .chain(&array.caches)
             .filter(|disk| disk.temp.is_none())
-            .filter(|disk| disk.device.as_deref().is_some_and(|d| !d.is_empty()))
+            .filter(|disk| has_device(disk))
             .count();
         if no_reading > 0 {
             seen.skip(
@@ -434,6 +463,33 @@ fn note_missing_values(readings: &Readings, seen: &mut Coverage) {
                     "{} gave none. A sleeping disk doesn't, and neither does one without a sensor",
                     rules::plural(no_reading, "disk", "disks")
                 ),
+            );
+        }
+    }
+    if let Some(array) = &readings.array
+        && rules::is_checking(&array.parity_check_status)
+        && array.parity_check_status.errors.is_none()
+    {
+        seen.skip(
+            "errors that the running parity check has found so far",
+            format!("{NO_VALUE}. The syslog may have them"),
+        );
+    }
+    if let Some(history) = &readings.parity_history {
+        let completed = |check: &&queries::Parity| {
+            matches!(check.status, crate::gql_typed::ParityCheckStatus::Completed)
+        };
+        let date = |check: &&queries::Parity| check.date.as_ref().map(|date| date.0.clone());
+        let last = history.iter().filter(completed).max_by_key(date);
+        if last.is_some_and(|last| last.errors.is_none()) {
+            seen.skip("errors of the last finished parity check", NO_VALUE);
+        }
+        let errors = |check: &queries::Parity| check.errors.unwrap_or(0) > 0;
+        if last.is_some_and(|last| !errors(last)) && history.iter().filter(completed).any(errors) {
+            seen.skip(
+                "whether earlier parity errors are gone",
+                "a check in the history found errors and the newest entry has none, but the Unraid \
+                 API doesn't say whether that one was a check or a rebuild or clearing of a disk",
             );
         }
     }
