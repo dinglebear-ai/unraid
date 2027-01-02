@@ -22,8 +22,7 @@ Action 'stop_array' was not confirmed. Re-run with confirm=True to bypass elicit
 ## When there is no question
 
 - **The request has `confirm=True`.** That counts as a yes, and it runs right away. AI apps can add this on their own.
-- **Your app can't show questions.** The request stops with an error, such as `Elicitation not supported` or
-  `Method not found`. Nothing is sent to Unraid. To go ahead, send it again with `confirm=True`.
+- **Your app can't show questions.** The request stops with the same message. Nothing is sent to Unraid. To go ahead, send it again with `confirm=True`.
 
 Whether an app can show the question depends on the app and its version. Apps that run without a person, such as scripts,
 can't.
