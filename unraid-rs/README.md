@@ -233,7 +233,7 @@ and a resource, `unraid://schema/mcp-tool`, that describes the tools in JSON.
 | Action | What you get | You must give | You can add |
 |---|---|---|---|
 | `health_check` | One report on what's wrong: disks, parity, disk temperatures, space, containers, UPS, alerts and syslog errors. See [Health check](#health-check). | nothing | nothing |
-| `upgrade_check` | What a newer Unraid would break or change on this server. See [Upgrade check](#upgrade-check). | nothing | `version` |
+| `upgrade_check` | What is known that a newer Unraid would break on this server. See [Upgrade check](#upgrade-check). | nothing | `version` |
 | `metric_history` | CPU, memory and disk readings over time, with a forecast of when disks fill up. See [History](#history). | nothing | `metric`, `hours` |
 | `config_changes` | Which settings, shares, apps, plugins and disks changed, and when. See [History](#history). | nothing | `days` |
 | `app_search` | Docker apps and plugins in Community Applications. See [App search](#app-search). | `query` | `kind`, `limit`, `offset` |
@@ -281,10 +281,12 @@ afresh at each boot.
   known. All others are named under `no_information`.
 - **Release notes** of every release in between are read for known issues and rolling back,
   each quoted with its link.
-- **Before you upgrade** lists disabled disks. With the host helper's **Upgrade check
+- **Before you upgrade** lists disks that are disabled, missing or being rebuilt, and disks that use
+  ReiserFS, which Unraid dropped in 7.3. With the host helper's **Upgrade check
   details** it also covers each plugin's own version limit, free space on the boot drive, and
   changes to its start-up file and driver settings.
-- **`not_checked`** names what it couldn't see. How old your boot drive backup is always
+- **`not_checked`** names what it couldn't see. Other changes in the release notes aren't shown, so
+  read those too. How old your boot drive backup is always
   stays there, because Unraid keeps no record.
 - **Internet access:** it reads `releases.unraid.net`, `raw.githubusercontent.com` and the
   app list. Your plugin names are compared on this server and aren't sent anywhere. To turn
@@ -660,7 +662,7 @@ reads.
 - Apps: which ones are privileged or were given Docker's socket, and which listen on your
   network, also through another app's network.
 - It can't see your router's port forwards and doesn't look for known bugs inside apps. It also
-  doesn't look at SSH, VM screens, or other folders and devices that apps were given.
+  doesn't look at SSH, FTP, VM screens, or other folders and devices that apps were given.
   `not_checked` says so, along with anything it couldn't read.
 - It asks Docker and reads Unraid's files, and never returns a password or its hash.
 
@@ -698,7 +700,8 @@ These, and the groups below, only make changes on Unraid 7.
 | `app_backups` | List backups, also those of the Appdata Backup plugin | none |
 | `app_backup_check` | Unpack a backup and test it | `backup` |
 | `app_restore` | Put a backup in place of the app's folders, after you confirm | `backup` |
-| `task_status`, `task_cancel` | Progress and result of the last long job, or stop it | none |
+| `task_status` | Progress and result of the last long job | none |
+| `task_cancel` | Stop it. With `id`, only if it is still that job | `id` |
 
 - The app is stopped while its data is packed, and is started again even if the backup fails.
 - Only folders in the appdata share are included. The plan names what isn't, such as volumes.
@@ -712,6 +715,8 @@ These, and the groups below, only make changes on Unraid 7.
   the same dataset, with its settings and snapshots, and only its contents are replaced. What was in
   it is kept inside it, in `.before-restore-` and the time, which later backups leave out. The app
   stays stopped while such a backup is unpacked, so that it can't interfere.
+- If somebody starts the app while it is being packed or restored, the job ends with an error and
+  changes nothing.
 - A folder with another dataset or file system inside it can't be restored from here. The plan of a
   backup names those. Backups of the Appdata Backup plugin can be checked here but are restored on
   that plugin's page.
@@ -730,6 +735,8 @@ those three.
   page first if the app won't come back.
 - This server's own `unraid-mcp` folder and its backups are never listed.
 - ZFS datasets and folders on several disks are only reported, and so are images and volumes.
+- Nothing is set aside while the mover runs, or while something on the server can't be read, such as
+  Docker being off. `cleanup_find` says what.
 
 ### User scripts
 
