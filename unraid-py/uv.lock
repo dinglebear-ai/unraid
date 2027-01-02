@@ -1999,7 +1999,7 @@ wheels = [
 
 [[package]]
 name = "unraid-mcp"
-version = "2.11.0"
+version = "2.12.0"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
