@@ -1,73 +1,61 @@
 # Unraid Codex
 
-Unraid Codex adds a persistent Codex chathead to authenticated stock Unraid
-webGUI pages without replacing or patching Unraid core UI files.
+Chat with Codex, OpenAI's coding agent, on any page of your Unraid server. Click the floating button
+and a side panel opens.
 
-Codex runs as the non-root `agent` user in a dedicated, unprivileged Incus
-container. The browser connects to Codex app-server through Unraid's existing
-authenticated Unix-socket webterminal proxy. No standalone Codex TCP listener is
-exposed on the host or LAN.
+Codex runs in a container of its own, as a normal user and not as root, so it doesn't run on Unraid
+itself. Only people who are signed in to your Unraid web page can reach it. It opens no port on your
+server or your network, and it changes none of Unraid's own files.
 
-## Requirements
+## What you need
 
-- Unraid OS 7.0.0 or newer on x86-64 hardware.
-- The **Incus Dev Containers** plugin installed, enabled, initialized, and
-  healthy before installing Unraid Codex.
-- Internet access from the managed container to GitHub and OpenAI.
-- An OpenAI account for the Codex device-login flow.
+- Unraid OS 7.0.0 or newer on an Intel or AMD computer (x86-64).
+- The **Incus Dev Containers** plugin, installed, turned on and working, before you install this one.
+- Internet access from the container to GitHub and OpenAI.
+- An OpenAI account to sign in with.
 
-The Incus profile blocks common LAN, link-local, and Tailscale ranges by
-default. That is deny-list containment, not a complete security boundary.
-Review the Incus network ACL, workspace mounts, and any allow-holes for the
-actual network before running untrusted workloads.
+By default the container can't reach your home network or Tailscale devices. That is a list of blocked
+addresses, not a wall that stops everything. Look at the block list, its exceptions and the folders you
+share before you let Codex run anything you don't trust.
 
-## Installation
+## Install it
 
-Install **Unraid Codex** through Community Applications after the Incus plugin
-is healthy. The first start automatically:
+Install **Unraid Codex** from Community Applications once the Incus plugin works. The first start:
 
-1. Creates the dedicated `unraid-codex` container when it is absent.
-2. Assigns an isolated workspace beneath the configured Incus workspace root.
-3. Resolves the latest stable official Codex Linux release, validates its
-   canonical GitHub URL and published SHA-256 digest, and installs it atomically.
-4. Records the installed version and exercises the exact Codex CLI capabilities
-   used by the plugin.
-5. Creates and mounts persistent Codex state storage.
-6. Installs the hardened app-server service and authenticated webGUI proxy.
+1. makes a container named `unraid-codex`
+2. gives it a folder of its own
+3. downloads the newest stable Codex for Linux from GitHub and checks where it came from and its SHA-256
+4. tries the Codex commands the plugin needs
+5. makes the storage for what Codex remembers
+6. starts Codex and connects it to your Unraid web page
 
-A daily verified update check keeps Codex current. Every candidate must pass
-CLI compatibility checks and an app-server smoke test; a failed update restores
-the previous binary automatically.
+Then open **Settings > Codex**, or click the floating button on any page.
 
-Open **Settings > Unraid Codex** after installation. A floating launcher also
-appears on authenticated webGUI pages.
+Codex is updated once a day, with the same checks. If a new version doesn't work, the old one is put back.
 
-## Persistence and backups
+## Backups
 
-Codex state lives in the `unraid-codex-state` Incus storage volume. A daily
-maintenance job snapshots the volume and writes an encrypted export to:
+What Codex remembers is in an Incus storage volume, `unraid-codex-state`. Once a day an encrypted copy is
+saved to:
 
 `/mnt/cache_appdata/appdata/unraid-codex/backups`
 
-The encryption and HMAC key is stored with mode `0600` at:
+The key for these backups is here. Keep a copy of it, because nobody can open the backups without it:
 
 `/boot/config/plugins/unraid-codex/backup.key`
 
-Uninstall removes the webGUI integration, schedule, package, and proxy
-configuration. It intentionally leaves the Incus container, persistent state,
-backups, and flash configuration intact.
+Uninstalling removes the chat, the daily jobs, the package and the connection to your web page. It leaves
+the container, what Codex remembers, your backups and your settings.
 
-## Troubleshooting
+## When something goes wrong
 
-Plugin and provisioning messages use the `unraid-codex` syslog tag. Check the
-Unraid system log first, then inspect `codex-appserver.service` inside the
+Look in Unraid's system log for `unraid-codex`. Then look at `codex-appserver.service` in the
 `unraid-codex` container.
 
-A failed prerequisite check is deliberate. Enable and initialize the Incus
-plugin, then retry the Codex installation.
+If the install says that something is missing, that is on purpose. Turn on and set up the Incus plugin,
+then install this one again.
 
-## Source and support
+## Help
 
-The maintained source is the Codex plugin directory in the
-`dinglebear-ai/unraid` repository. Use the monorepo Issues tab for support
-and bug reports.
+The source is the Codex plugin folder in the `dinglebear-ai/unraid` repo on GitHub. Ask for help and report
+problems in its Issues tab.

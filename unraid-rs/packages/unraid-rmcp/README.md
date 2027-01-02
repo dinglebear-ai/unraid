@@ -2,170 +2,135 @@
 
 # unraid-rmcp
 
-Rust MCP server and CLI for Unraid GraphQL operations across NAS, Docker, VM, and storage workflows.
+Ask Claude, Codex or another AI app about your Unraid server, and let it help you run it. It can
+check disks, read logs, find out why an app is down, restart containers and start VMs.
 
-It supports legacy and atomic MCP projections plus the `runraid` CLI. Legacy mode exposes the single `unraid` tool; atomic mode exposes one focused `unraid_<action>` tool per enabled action. Agents can inspect
-array health, disks, Docker containers and logs, VMs, shares, notifications,
-system metrics, UPS, logs, network settings, plugins, parity history, rclone,
-remote access, and Unraid Connect through stdio MCP, Streamable HTTP MCP, or
-direct shell commands.
+This is an MCP server, a program that gives your AI app new tools. It is also a command line tool,
+`runraid`, that answers the same questions in a terminal.
 
-**30-second path:** install CRGX, set `UNRAID_API_URL` and `UNRAID_API_KEY`,
-then run `crgx unraid-rmcp -- server --json` -> start loopback HTTP with
-`UNRAID_RMCP_HOST=127.0.0.1 crgx unraid-rmcp -- serve mcp` -> call
-`tools/call` with `{"action":"server"}`.
+**Try it in a minute.** With [Node.js](https://nodejs.org) 18 or newer and your
+[API address and key](#1-get-your-api-address-and-key) set, this shows your server's name, address
+and status:
 
-**Status:** operational RMCP upstream-client server with the full Unraid GraphQL
-query and mutation surface. Read actions require `unraid:read`; writes require
-`unraid:admin`. Destructive operations use MCP form elicitation and fail closed
-when the client cannot obtain user approval. HTTP MCP supports loopback dev mode,
-static bearer tokens, and Google OAuth through `lab-auth`. Release binaries and
-Docker images target linux/amd64 only.
+```bash
+npx -y @dinglebear/unraid server --json
+```
 
-**Not for:** replacing the Unraid web UI, running arbitrary shell commands,
-storing API keys for callers, multi-tenant isolation, or passing Unraid API keys
-through MCP tool arguments.
+**Good to know before you start**
+
+- It can change things, not only read them. Each change needs the `unraid:admin` permission, and
+  risky ones also ask you to confirm first in your AI app. Commands you type in a terminal
+  [don't ask](#in-a-terminal).
+- It doesn't replace Unraid's web page, run commands that an AI app makes up, or keep different
+  people's servers apart.
+- Ready-made programs exist for Linux on x86-64 and Macs with Apple silicon. The container is for
+  Linux on x86-64 (`linux/amd64`).
 
 ## Contents
 
-- [Naming](#naming)
-- [Capabilities And Boundaries](#capabilities-and-boundaries)
 - [Install](#install)
-- [Quickstart](#quickstart)
-- [Client Configuration](#client-configuration)
-- [Runtime Surfaces](#runtime-surfaces)
-- [MCP Tool Reference](#mcp-tool-reference)
-- [CLI Reference](#cli-reference)
-- [Configuration](#configuration)
-- [Several Unraid Servers](#several-unraid-servers)
-- [Authentication](#authentication)
-- [Safety And Trust Model](#safety-and-trust-model)
-- [Architecture](#architecture)
-- [Distribution Contract](#distribution-contract)
-- [Development](#development)
-- [Verification](#verification)
-- [Deployment](#deployment)
-- [Troubleshooting](#troubleshooting)
-- [Related Servers](#related-servers)
-- [Documentation](#documentation)
+- [Set it up](#set-it-up)
+- [Connect your AI app](#connect-your-ai-app)
+- [What it can do](#what-it-can-do)
+- [In a terminal](#in-a-terminal)
+- [Settings](#settings)
+- [Several Unraid servers](#several-unraid-servers)
+- [Who can use it](#who-can-use-it)
+- [Host helper](#host-helper)
+- [How it keeps you safe](#how-it-keeps-you-safe)
+- [Keep it running](#keep-it-running)
+- [When something goes wrong](#when-something-goes-wrong)
+- [Names](#names)
+- [Work on it](#work-on-it)
+- [Other servers like this](#other-servers-like-this)
+- [More docs](#more-docs)
 - [License](#license)
-
-## Naming
-
-| Surface | This repo |
-|---|---|
-| Repository | `unraid` monorepo (`unraid-rs/` component) |
-| Rust crate | `unraid-rmcp` |
-| Binary / CLI | `runraid` |
-| crates.io package | `unraid-rmcp` |
-| CRGX command | `crgx unraid-rmcp -- <runraid args>` |
-| Legacy npm package | `unraid-rmcp` |
-| MCP tools | `unraid` (legacy), `unraid_<action>` (atomic) |
-| Config home | `~/.unraid` on hosts, `/data` in containers |
-| Env prefixes | `UNRAID_*`, `UNRAID_RMCP_*` |
-
-This repo is a small naming exception in the RMCP family: MCP/server variables
-use `UNRAID_RMCP_*` rather than `UNRAID_MCP_*` for compatibility with the
-existing deployment config.
-
-## Capabilities And Boundaries
-
-- Read Unraid array state, parity status, disk health, SMART summaries, and
-  capacity.
-- Manage array, Docker, VM, notification, plugin, API-key, rclone, onboarding,
-  settings, remote-access, and Unraid Connect state through GraphQL mutations.
-- Require MCP form elicitation for destructive operations while allowing ordinary
-  writes to proceed after scope authorization.
-- Provide pagination/filtering for MCP list actions and output truncation for
-  large MCP responses.
-- Expose the `server_summary` prompt and `unraid://schema/mcp-tool` schema
-  resource.
-- Provide setup and doctor commands for local plugin/runtime checks.
-
-| This repo owns | Unraid owns | Explicitly out of scope |
-|---|---|---|
-| MCP/CLI projection, GraphQL operation selection, response shaping, pagination, auth policy, elicitation policy, setup checks, and prompt/resource metadata. | NAS state, array/docker/VM behavior, GraphQL schema, Unraid API key issuance, remote access, and Connect state. | Arbitrary shell execution, controller UI replacement, credential brokerage, background monitoring, multi-tenant sandboxing, and direct local filesystem writes. |
 
 ## Install
 
-| Path | Command | Best for | Notes |
-|---|---|---|---|
-| CRGX | `crgx unraid-rmcp -- --help` | Local MCP clients and quick trials. | Resolves the crate from crates.io and downloads the matching GitHub Release binary. |
-| Cargo install | `cargo install unraid-rmcp --locked` | Persistent CLI installation. | Builds `runraid` from the crates.io source package. |
-| Release installer | `curl -fsSL https://raw.githubusercontent.com/dinglebear-ai/unraid/main/unraid-rs/scripts/install.sh \| bash` | Host installs without CRGX. | Installs `runraid` for Linux x86-64 or native Apple Silicon macOS. |
-| Docker / Compose | `docker compose up -d` | Shared HTTP MCP deployments. | Reads `.env` and exposes container port `40010`. |
-| Build from source | `cargo build --release` | Development and audits. | Produces `target/release/runraid`. |
-| Plugin | `claude --plugin-dir ./agents/unraid-rs` | Claude Code local plugin setup from this checkout. Requires the installed native `runraid` on PATH. | Ships the skill and local runtime metadata. No hooks; configure the server or existing Claude plugin settings first. |
+On an Unraid box, the easiest way is the [Unraid MCP plugin](https://github.com/dinglebear-ai/unraid/tree/main/plugins/mcp#readme).
+It brings this server with it, sets it up and adds a settings page. On any other computer, pick one:
 
-### CRGX / crates.io
+| How | Command | Good for |
+|---|---|---|
+| npx | `npx -y @dinglebear/unraid --help` | Trying it, and AI apps on your own computer. It needs Node.js 18 or newer. |
+| Installer | `curl -fsSL https://raw.githubusercontent.com/dinglebear-ai/unraid/main/unraid-rs/scripts/install.sh \| bash` | Keeping `runraid` on Linux x86-64 or an Apple silicon Mac. It goes in `~/.local/bin`. |
+| Docker | See [Keep it running](#keep-it-running) | One server that several apps share |
+| From source | `cargo build --release` | Working on the code. The program ends up in `target/release/runraid`. |
+| Claude Code plugin | `claude --plugin-dir ./agents/unraid-rs` | Trying the plugin from a copy of this repo, run from its top folder. It needs `runraid` on your `PATH`. |
 
-Run the stdio MCP server or CLI without installing Node or compiling Rust:
+Installing the program changes nothing on your Unraid server.
+
+### With npx
+
+npx downloads the program the first time and runs it:
 
 ```bash
-crgx unraid-rmcp -- --help
-crgx unraid-rmcp -- mcp
-crgx unraid-rmcp -- server --json
+npx -y @dinglebear/unraid --help
+npx -y @dinglebear/unraid mcp
+npx -y @dinglebear/unraid server --json
 ```
 
-CRGX resolves `unraid-rmcp` from crates.io, reads its cargo-binstall metadata,
-and downloads the matching `runraid` archive from the component-prefixed GitHub
-Release. Exact crate versions can be pinned with `unraid-rmcp@<version>`.
+To stay on one version, write `@dinglebear/unraid@<version>`.
 
-The npm launcher remains available only as a compatibility path for existing
-installations; new MCP configurations should use CRGX.
+The installer and the npm package both get `runraid` from GitHub Releases and check its SHA-256
+checksum for you. On a Mac the program runs natively, without Rosetta. Run `runraid --version` to
+see that it works.
 
-The release workflow builds Linux x86-64 and native Apple Silicon macOS
-(aarch64-apple-darwin) archives and publishes their SHA-256 sidecars. On a Mac,
-the native artifact can be inspected with `file` and started with
-`runraid --version` before configuring the plugin. The release installer and
-npm launcher verify the corresponding archive checksum; no Rosetta is needed
-for the native arm64 target. Configure the MCP server as usual; installing a CLI
-binary does not configure or change a running Unraid system.
+`unraid-rmcp` isn't on crates.io yet, so `cargo install unraid-rmcp` and `crgx unraid-rmcp` don't
+work for now.
 
-### Build From Source
+### From source
 
 ```bash
 git clone https://github.com/dinglebear-ai/unraid
-cd unraid-mcp/unraid-rs
+cd unraid/unraid-rs
 cargo build --release
 ./target/release/runraid --help
 ```
 
-Minimum supported Rust version: 1.99.1 (edition 2024).
+You need Rust 1.99.1 or newer (edition 2024).
 
-## Quickstart
+## Set it up
 
-### 1. Configure Unraid
+### 1. Get your API address and key
 
-Create an Unraid API key in Settings -> API Management, then set:
+In the Unraid web page, open **Settings > Management Access > API Keys** and create a key. Then tell
+the server where your Unraid is and what the key is:
 
 ```bash
 export UNRAID_API_URL="https://10-1-0-2.<hash>.myunraid.net:31337/graphql"
 export UNRAID_API_KEY="your-api-key-here"
 ```
 
-Set `UNRAID_API_SKIP_TLS_VERIFY=true` only when your Unraid GraphQL endpoint uses
-a certificate your host does not trust.
+If you see a certificate error, read [When something goes wrong](#when-something-goes-wrong) before
+you turn the check off.
 
-### 2. Run A Safe CLI Call
-
-```bash
-crgx unraid-rmcp -- server --json
-```
-
-### 3. Start Loopback HTTP MCP
+### 2. Check that it can reach Unraid
 
 ```bash
-UNRAID_RMCP_HOST=127.0.0.1 crgx unraid-rmcp -- serve mcp
+npx -y @dinglebear/unraid server --json
 ```
 
-In another shell:
+This only reads. If it prints your server's name, you can [connect your AI app](#connect-your-ai-app).
+Most people can stop here: the app starts the server by itself when it needs it.
+
+### 3. Or start it as a server of its own
+
+Do this when several apps should share it, or when your app connects over HTTP:
+
+```bash
+UNRAID_RMCP_HOST=127.0.0.1 npx -y @dinglebear/unraid serve mcp
+```
+
+`127.0.0.1` means that only this computer can reach it, and it then asks for no password. In another
+terminal, check that it is up:
 
 ```bash
 curl -sf http://127.0.0.1:40010/health
 ```
 
-### 4. Make A First MCP Call
+Then call a tool:
 
 ```bash
 curl -s -X POST http://127.0.0.1:40010/mcp \
@@ -174,16 +139,21 @@ curl -s -X POST http://127.0.0.1:40010/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"unraid","arguments":{"action":"server"}}}'
 ```
 
-## Client Configuration
+## Connect your AI app
 
-### Claude Code Stdio
+There are two ways. With **stdio** the app starts the server itself, on the same computer. With
+**HTTP** the app connects to a server that is already running.
+
+### Claude Code
+
+Stdio:
 
 ```json
 {
   "mcpServers": {
     "unraid": {
-      "command": "crgx",
-      "args": ["unraid-rmcp", "--", "mcp"],
+      "command": "npx",
+      "args": ["-y", "@dinglebear/unraid", "mcp"],
       "env": {
         "UNRAID_API_URL": "https://10-1-0-2.<hash>.myunraid.net:31337/graphql",
         "UNRAID_API_KEY": "your-api-key-here"
@@ -193,7 +163,7 @@ curl -s -X POST http://127.0.0.1:40010/mcp \
 }
 ```
 
-### Claude Code HTTP
+HTTP:
 
 ```json
 {
@@ -209,18 +179,20 @@ curl -s -X POST http://127.0.0.1:40010/mcp \
 }
 ```
 
-### Codex / Labby Gateway
-
-Register Unraid through Labby as an HTTP upstream when sharing one long-running
-server, or run it directly as stdio for local-only use.
+### Codex
 
 ```toml
 [mcp_servers.unraid]
-command = "crgx"
-args = ["unraid-rmcp", "--", "mcp"]
+command = "npx"
+args = ["-y", "@dinglebear/unraid", "mcp"]
 ```
 
-### Generic MCP JSON
+Keep your API address and key in `~/.unraid/.env`, where the server finds them by itself.
+
+To share one server between apps through [Labby](https://github.com/dinglebear-ai/labby), start it
+over HTTP and add its address to Labby.
+
+### Any other app
 
 ```json
 {
@@ -233,54 +205,52 @@ args = ["unraid-rmcp", "--", "mcp"]
 }
 ```
 
-Do not put `UNRAID_API_KEY`, OAuth secrets, passwords, SSH keys, or upstream
-bearer tokens in MCP tool arguments. Use env, config files, or the MCP client's
-secret storage. MCP callers never provide credentials, tokens, keys, or secrets
-as action arguments.
+Never type your Unraid API key, or any password, SSH key or token for another service, into a chat.
+Keep them in the settings, a settings file or your app's own place for secrets. Apps never need to
+send the Unraid API key.
 
-## Runtime Surfaces
+## What it can do
 
-| Surface | Status | Entry point | Purpose |
-|---|---:|---|---|
-| MCP stdio | Supported | `runraid mcp`, `crgx unraid-rmcp -- mcp` | Local child-process MCP clients. |
-| MCP HTTP | Supported | `runraid serve mcp`, `POST /mcp` | Streamable HTTP MCP for local or shared server deployments. |
-| CLI | Supported | `runraid <command>` | Scriptable parity and debugging. |
-| Prompt | Supported | `server_summary` | Guides a model to call `info` and summarize server state. |
-| Resource | Supported | `unraid://schema/mcp-tool` | JSON schema for the `unraid` tool. |
-| Health endpoint | Supported | `GET /health` | Unauthenticated liveness check. |
-| REST API | Not shipped | N/A | Unraid owns the GraphQL API. |
-| Web UI | Not shipped | N/A | Unraid owns the web UI. |
+Each thing it can do is called an action, such as `array` or `docker_restart`. This guide lists the
+ones for looking around. The `help` action lists every one that is turned on, also those that
+change something, and so does the
+[full list for AI apps](https://github.com/dinglebear-ai/unraid/blob/main/agents/unraid-rs/skills/unraid/references/actions.md).
 
-## MCP Tool Reference
+`UNRAID_RMCP_PROJECTION` (or `mcp.projection` in `config.toml`) decides how your app sees them:
 
-MCP projection is configurable with `UNRAID_RMCP_PROJECTION` (or `mcp.projection`):
+- `legacy` (default): one tool, `unraid`. The app says which `action` it wants.
+- `atomic`: a separate tool for each action, named `unraid_<action>`, with only that action's own
+  settings.
+- `both`: all of them, for while you switch over. The ready-made prompts then use the separate tools.
 
-- `legacy` (default) exposes the compatibility tool `unraid`; pass its required `action` argument.
-- `atomic` exposes one focused `unraid_<action>` tool for each enabled action. Atomic schemas contain only that action's parameters and mark dispatcher-required fields as required.
-- `both` exposes the legacy tool plus all enabled atomic tools for migration. Generated prompts prefer atomic calls in this mode.
+[Turning actions off](#turn-actions-off), permissions and confirmations work the same in all three.
 
-Selectors are applied to canonical actions before projection, so the same `[mcp.tools]` policy controls all three modes. Calls from either surface normalize to the same canonical action before scope checks, destructive confirmation, and dispatch.
+The server also offers a prompt, `server_summary`, that has your app sum up how the server is doing,
+and a resource, `unraid://schema/mcp-tool`, that describes the tools in JSON.
 
-### Core Actions
+### The basics
 
-| Action | Description | Required params | Optional params |
+| Action | What you get | You must give | You can add |
 |---|---|---|---|
-| `health_check` | One report on what's wrong: disks, parity, disk temperatures, space, containers, UPS, alerts and syslog errors. See [Health check](#health-check). | none | none |
-| `upgrade_check` | What a newer Unraid would break or change on this server. See [Upgrade check](#upgrade-check). | none | `version` |
-| `metric_history` | CPU, memory and disk readings over time, with a forecast of when disks fill up. See [History](#history). | none | `metric`, `hours` |
-| `config_changes` | Which settings, shares, apps, plugins and disks changed, and when. See [History](#history). | none | `days` |
-| `app_search` | Search Community Applications for Docker apps and plugins. See [App search](#app-search). | `query` | `kind`, `limit`, `offset` |
-| `array` | Array state, disk health, parity check status, and capacity. | none | none |
-| `disks` | Physical disks with SMART status, temperature, size, interface, and partitions. | none | `limit`, `offset`, `name` |
-| `docker` | Docker containers with state, status, ports, and update availability. | none | `limit`, `offset`, `state`, `name` |
-| `docker_logs` | Container log lines. | `id` | `tail` |
-| `vms` | Virtual machines and state. | none | `limit`, `offset`, `state`, `name` |
-| `server` | Server identity, LAN/WAN IP, local/remote URLs, GUID, and online status. | none | none |
-| `info` | OS, CPU, memory layout, Unraid version, and kernel version. | none | none |
-| `shares` | User shares with size, cache settings, and encryption state. | none | `limit`, `offset`, `name` |
-| `notifications` | Active warnings and alerts with overview counts. | none | none |
+| `health_check` | One report on what's wrong: disks, parity, disk temperatures, space, containers, UPS, alerts and syslog errors. See [Health check](#health-check). | nothing | nothing |
+| `upgrade_check` | What a newer Unraid would break or change on this server. See [Upgrade check](#upgrade-check). | nothing | `version` |
+| `metric_history` | CPU, memory and disk readings over time, with a forecast of when disks fill up. See [History](#history). | nothing | `metric`, `hours` |
+| `config_changes` | Which settings, shares, apps, plugins and disks changed, and when. See [History](#history). | nothing | `days` |
+| `app_search` | Docker apps and plugins in Community Applications. See [App search](#app-search). | `query` | `kind`, `limit`, `offset` |
+| `array` | Whether the array is started, disk health, parity check and space | nothing | nothing |
+| `disks` | The physical disks, with SMART status, temperature, size, connection and partitions | nothing | `limit`, `offset`, `name` |
+| `docker` | Containers, whether they run, their ports and whether an update is waiting | nothing | `limit`, `offset`, `state`, `name` |
+| `docker_logs` | Log lines of one container | `id` | `tail` |
+| `vms` | Virtual machines and whether they run | nothing | `limit`, `offset`, `state`, `name` |
+| `server` | The server's name, addresses at home and on the internet, GUID and whether it is online | nothing | nothing |
+| `info` | Operating system, CPU, memory, Unraid version and kernel version | nothing | nothing |
+| `shares` | User shares with their size, cache settings and encryption | nothing | `limit`, `offset`, `name` |
+| `notifications` | Current warnings and alerts, with counts | nothing | nothing |
 
-### Health Check
+Long lists come in pages. An answer then has `items`, `total`, `limit`, `offset`, `has_more` and
+`next_offset`. An answer over about 40 KB is cut short and says so.
+
+### Health check
 
 `health_check` (or `runraid health-check`) answers "is anything wrong with the server?" in
 one call. It only reads.
@@ -300,7 +270,7 @@ one call. It only reads.
 The syslog check reads the newest 5,000 lines of `/var/log/syslog`, which Unraid starts
 afresh at each boot.
 
-### Upgrade Check
+### Upgrade check
 
 `upgrade_check` compares your server with a newer Unraid release, or with one you name in
 `version`. It only reads, and never says that an upgrade is safe.
@@ -345,7 +315,7 @@ by default, starts from the moment you turn it on, and needs the HTTP server, no
   data directory on a pool, not on an array disk that you want to sleep.
 - **Turned-off actions** aren't recorded. `UNRAID_RMCP_DISABLED_TOOLS=docker` leaves out apps.
 
-### App Search
+### App search
 
 `app_search` finds apps in Community Applications by name or by what they do, such as
 `query="recipe manager"`. `kind` narrows it to `docker` or `plugin`. It only searches: nothing
@@ -360,52 +330,49 @@ is installed.
 - **Where it looks:** the first search downloads the public app list that Community
   Applications uses (about 25 MB, sent compressed where the host supports it). The server
   keeps a small index of it in memory, writes nothing to disk, and asks for a newer list at
-  most every 6 hours. Your search text and your Unraid credentials never leave the server.
+  most every 6 hours. Your search text and your Unraid address and key never leave the server.
 - **Internet access:** the server needs to reach `assets.ca.unraid.net` or
   `raw.githubusercontent.com`. To turn the feature off, add `app_search` to
   `UNRAID_RMCP_DISABLED_TOOLS`.
 
 There is no CLI command for it, because each run would download the whole list again.
 
-### System Actions
+### System
 
-| Action | Description |
+| Action | What you get |
 |---|---|
-| `services` | Running system services with uptime. |
-| `network` | Network access URLs and addresses. |
-| `metrics` | Live CPU, memory, and temperature sensor data. |
-| `vars` | System configuration variables. |
-| `registration` | License type, state, and expiry. |
-| `flash` | USB flash drive details. |
+| `services` | Running system services and how long they have been up |
+| `network` | The addresses your server can be reached at |
+| `metrics` | CPU, memory and temperatures right now |
+| `vars` | Unraid's system settings |
+| `registration` | License type, state and end date |
+| `flash` | Details of the USB flash drive |
 
-### Log And Storage Actions
+### Logs and storage
 
-| Action | Description | Required params | Optional params |
+| Action | What you get | You must give | You can add |
 |---|---|---|---|
-| `log_files` | Available log files with sizes and modified times. | none | none |
-| `log_file` | Read a log file. | `path` | `lines`, `start_line` |
-| `parity_history` | Past parity check results. | none | none |
-| `rclone` | Backup remote configurations and drive names. | none | none |
+| `log_files` | The log files you can read, with size and date | nothing | nothing |
+| `log_file` | The text of a log file | `path` | `lines`, `start_line` |
+| `parity_history` | Results of past parity checks | nothing | nothing |
+| `rclone` | Your rclone backup locations and drive names | nothing | nothing |
 
-### UPS, Remote, Plugin, And Meta Actions
+### UPS, remote access, plugins and the server itself
 
-| Action | Description |
+| Action | What you get |
 |---|---|
-| `ups` | UPS devices, charge, runtime, and load. |
-| `ups_config` | UPS monitoring configuration. |
-| `remote_access` | WAN access and port forwarding configuration. |
-| `connect` | Unraid Connect dynamic remote access state. |
-| `plugins` | Installed community plugins with versions. |
-| `servers_configured` | The Unraid servers this install manages, and which ones answer. |
-| `status` | Server observability: version, PID, uptime, and counters. |
-| `help` | Markdown reference for the actions enabled by server policy. |
+| `ups` | UPS devices with charge, time left and load |
+| `ups_config` | How Unraid watches the UPS |
+| `remote_access` | How your server can be reached from the internet |
+| `connect` | The state of remote access through Unraid Connect |
+| `plugins` | Installed plugins and their versions |
+| `servers_configured` | The Unraid servers this install manages, and which ones answer |
+| `status` | This MCP server's version, process number, time running and counters |
+| `help` | A list of the actions that are turned on |
 
-Pagination and filtering are MCP-only. List actions return a paginated envelope
-with `items`, `total`, `limit`, `offset`, `has_more`, and `next_offset`.
+## In a terminal
 
-## CLI Reference
-
-All CLI commands accept `--json` for machine-readable output.
+Every command accepts `--json` if you want the answer as data. These only read:
 
 ```bash
 runraid servers-configured [--json]
@@ -437,69 +404,99 @@ runraid connect [--json]
 runraid plugins [--json]
 runraid doctor [--json]
 runraid setup check [--json]
-runraid setup repair [--json]
 ```
 
-These actions are MCP-only: `status`, `app_search`, `upgrade_check`, `metric_history`,
-`config_changes` and everything that needs the [host helper](#host-helper). `setup`, `doctor` and
-`runraid host add`, which pairs this server with [another box](#helpers-on-other-boxes), are
-CLI-only.
+`runraid setup repair [--json]` creates the data folder and settings file if they are missing.
 
-## Configuration
+> **Commands that change something run at once.** `runraid vm-force-stop <id>` or
+> `runraid docker-remove-container <id>`, for example, don't ask you to confirm. They also ignore
+> the lists of actions you turned on or off, which are for AI apps only.
 
-When `UNRAID_HOME` is non-empty, the binary reads `<UNRAID_HOME>/.env`.
-Otherwise host installs read `~/.unraid/.env` and containers read `/data/.env`.
-Non-empty process environment values override `.env`; empty plugin placeholders
-inherit persisted `.env` values instead of clearing them. A present but malformed
-`.env` is rejected so parsing cannot silently skip a later deny rule or credential.
+A few things work only in an AI app: `status`, `app_search`, `upgrade_check`, `metric_history`,
+`config_changes` and everything that needs the [host helper](#host-helper). Others work only in a
+terminal: `setup`, `doctor` and `runraid host add`, which pairs this server with
+[another box](#helpers-on-other-boxes).
 
-| Variable | Default | Purpose |
+## Settings
+
+Set these in the environment or in a file named `.env`. The file is `~/.unraid/.env` on a computer
+and `/data/.env` in a container. If you set `UNRAID_HOME`, it is `<UNRAID_HOME>/.env` instead.
+
+- A value in the environment wins over the same one in the file. An empty value doesn't count, so
+  the file's value is used.
+- If the file has a mistake in it, the server doesn't start. That way it can't skip a rule or a key
+  without telling you.
+
+### Your Unraid server
+
+| Setting | Default | What it does |
 |---|---|---|
-| `UNRAID_API_URL` | unset | Full Unraid GraphQL endpoint URL. |
-| `UNRAID_API_KEY` | unset | API key for the `x-api-key` header. |
-| `UNRAID_API_SKIP_TLS_VERIFY` | `false` | Skip TLS certificate verification for self-signed endpoints. |
-| `UNRAID_API_CA_BUNDLE` | _(unset)_ | Path to a PEM CA bundle to trust. Prefer this over skipping verification for a private CA; startup fails if the file is unreadable or not a PEM bundle. |
-| `UNRAID_API_TIMEOUT_SECS` | `30` | Seconds to wait for one Unraid API response. Raise it (and your MCP client's own timeout) to wait out slow Docker updates. |
-| `UNRAID_API_NAME` | _(unset)_ | Name of that server. Required once there are more. |
-| `UNRAID_SERVERS` | _(unset)_ | Comma-separated names of more servers. See [Several Unraid Servers](#several-unraid-servers). |
-| `UNRAID_SERVER_<NAME>_API_*` | _(unset)_ | `URL`, `KEY`, `SKIP_TLS_VERIFY`, `CA_BUNDLE` and `TIMEOUT_SECS` for one of them. |
-| `UNRAID_DEFAULT_SERVER` | first server | Server that reads use when none is named. Never used for changes. |
-| `UNRAID_HOME` | platform default | Exact data directory for `.env`, auth DB, and JWT key; overrides `/data` or `~/.unraid`. |
-| `UNRAID_RMCP_HOST` | `0.0.0.0` | HTTP bind host. |
-| `UNRAID_RMCP_PORT` | `40010` | HTTP bind port. |
-| `UNRAID_RMCP_PROJECTION` | `legacy` | MCP tool projection: `legacy`, `atomic`, or `both`. |
-| `UNRAID_RMCP_ENABLED_TOOLS` | unset | Comma-separated MCP tool/action allowlist; empty means all. |
-| `UNRAID_RMCP_DISABLED_TOOLS` | unset | Comma-separated MCP tool/action denylist; deny rules win. |
-| `UNRAID_RMCP_HISTORY` | `false` | Keep readings and changes to settings for [history](#history). |
-| `UNRAID_RMCP_ALLOW_HOST_ACTIONS` | `false` | Let this server grant `unraid:host`, which the [host helper](#host-helper) actions need. |
-| `UNRAID_HELPER_SOCKET` | unset | Local socket of the host helper. The Unraid plugin sets it. |
-| `UNRAID_HELPER_SSH` | unset | Address and SSH host key of the first server's box, for [its host helper](#helpers-on-other-boxes). Named servers use `UNRAID_SERVER_<NAME>_HELPER_SSH`. |
-| `UNRAID_RMCP_SERVER_NAME` | `unraid-rmcp` | Advertised MCP server name. |
-| `UNRAID_RMCP_TOKEN` | unset | Static bearer token for HTTP MCP. |
-| `UNRAID_RMCP_NO_AUTH` | `false` | Disable auth only for loopback development. |
-| `UNRAID_RMCP_DISABLE_HTTP_AUTH` | `false` | Compatibility alias for disabling auth. |
-| `UNRAID_NOAUTH` | `false` | Trust an upstream gateway to enforce auth. |
-| `UNRAID_RMCP_ALLOWED_HOSTS` | unset | Extra accepted Host header values. |
-| `UNRAID_RMCP_ALLOWED_ORIGINS` | unset | Extra accepted CORS origins. |
-| `UNRAID_RMCP_PUBLIC_URL` | unset | Public URL for OAuth metadata. |
-| `UNRAID_RMCP_AUTH_MODE` | `bearer` | `bearer` or `oauth`. |
-| `UNRAID_RMCP_GOOGLE_CLIENT_ID` | unset | Google OAuth client ID. |
-| `UNRAID_RMCP_GOOGLE_CLIENT_SECRET` | unset | Google OAuth client secret. |
-| `UNRAID_RMCP_AUTH_ADMIN_EMAIL` | unset | Admin email for OAuth bootstrap. |
-| `UNRAID_RMCP_AUTH_ALLOWED_REDIRECT_URIS` | unset | Comma-separated HTTPS redirect URI patterns allowed during OAuth dynamic client registration. Loopback HTTP callbacks are allowed automatically. |
+| `UNRAID_API_URL` | not set | The full address of the Unraid API. Required. |
+| `UNRAID_API_KEY` | not set | Your Unraid API key. Required. |
+| `UNRAID_API_SKIP_TLS_VERIFY` | `false` | `true` accepts any certificate, such as one Unraid made itself. Someone on your network could then pretend to be your server. |
+| `UNRAID_API_CA_BUNDLE` | not set | Path to a PEM file with the certificates to trust. Better than skipping the check. The server doesn't start if it can't read the file. |
+| `UNRAID_API_TIMEOUT_SECS` | `30` | How many seconds to wait for an answer from Unraid. Raise it, and your AI app's own limit, for slow Docker updates. |
+| `UNRAID_API_NAME` | not set | A name for this server. Required once you have more than one. |
+| `UNRAID_SERVERS` | not set | Names of more servers, with commas between them. See [Several Unraid servers](#several-unraid-servers). |
+| `UNRAID_SERVER_<NAME>_API_*` | not set | `URL`, `KEY`, `SKIP_TLS_VERIFY`, `CA_BUNDLE` and `TIMEOUT_SECS` for one of those servers |
+| `UNRAID_DEFAULT_SERVER` | first server | The server to read from when none is named. Never used for changes. |
 
-Tool selectors may target the entire surface (`*`, `unraid`, or `unraid.*`) or a single canonical action (`docker_logs` or `unraid.vm_reset`). Selectors do not change between projection modes. Tool discovery and `unraid://schema/mcp-tool` reflect the active projection and expose only enabled actions and their parameters; disabled calls are still rejected when a client uses a stale cached schema. Atomic tool annotations derive read-only and destructive hints from the same canonical scope and elicitation metadata. Invalid selectors, projection values, and unknown TOML fields fail configuration loading.
+### The MCP server
 
-A set, non-empty `UNRAID_RMCP_ENABLED_TOOLS` / `UNRAID_RMCP_DISABLED_TOOLS`
-**replaces** the corresponding `[mcp.tools]` list from `config.toml` — env and
-toml are never merged, so the env var is the complete policy for that list.
-An env var set to the empty string is treated as a placeholder: a matching
-value from `<UNRAID_HOME>/.env`, `~/.unraid/.env`, or `/data/.env` is loaded when
-present, otherwise it behaves as unset. A non-empty value that parses to zero selectors (for example
-`","`) fails startup. This policy governs the MCP surface only; the `runraid`
-CLI is not filtered by `[mcp.tools]`.
+| Setting | Default | What it does |
+|---|---|---|
+| `UNRAID_HOME` | `~/.unraid`, or `/data` in a container | The folder for `.env`, the sign-in database and its signing key |
+| `UNRAID_RMCP_HOST` | `0.0.0.0` | The address it listens on. `0.0.0.0` is every network this computer is on, and `127.0.0.1` is this computer only. |
+| `UNRAID_RMCP_PORT` | `40010` | The port it listens on |
+| `UNRAID_RMCP_PROJECTION` | `legacy` | How your app sees the tools: `legacy`, `atomic` or `both`. See [What it can do](#what-it-can-do). |
+| `UNRAID_RMCP_ENABLED_TOOLS` | not set | The only actions to allow, with commas between them. Empty allows all. |
+| `UNRAID_RMCP_DISABLED_TOOLS` | not set | Actions to turn off, with commas between them. This list wins. |
+| `UNRAID_RMCP_HISTORY` | `false` | `true` keeps readings and changes to settings for [history](#history) |
 
-## Several Unraid Servers
+### Sign-in
+
+[Who can use it](#who-can-use-it) explains when you need these.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `UNRAID_RMCP_TOKEN` | not set | The password apps send, called a bearer token. Make one with `openssl rand -hex 32`. |
+| `UNRAID_RMCP_AUTH_MODE` | `bearer` | `bearer` uses that token. `oauth` lets people sign in with Google. |
+| `UNRAID_RMCP_PUBLIC_URL` | not set | The address people reach this server at, for signing in with Google |
+| `UNRAID_RMCP_GOOGLE_CLIENT_ID` | not set | Google OAuth client ID |
+| `UNRAID_RMCP_GOOGLE_CLIENT_SECRET` | not set | Google OAuth client secret |
+| `UNRAID_RMCP_AUTH_ADMIN_EMAIL` | not set | The Google account that may sign in as the admin |
+| `UNRAID_RMCP_AUTH_ALLOWED_REDIRECT_URIS` | not set | HTTPS addresses that an app may send people back to after signing in, with commas between them. Addresses on your own computer are always allowed. |
+| `UNRAID_RMCP_ALLOWED_HOSTS` | not set | Extra host names the server answers to |
+| `UNRAID_RMCP_ALLOWED_ORIGINS` | not set | Extra web pages that may call it (CORS origins) |
+| `UNRAID_RMCP_NO_AUTH` | `false` | `true` turns the sign-in off |
+| `UNRAID_RMCP_DISABLE_HTTP_AUTH` | `false` | An older name for the same thing |
+| `UNRAID_NOAUTH` | `false` | `true` allows the sign-in to be off while other computers can reach the server. Only for behind a gateway that checks who is calling. |
+
+### The host helper
+
+| Setting | Default | What it does |
+|---|---|---|
+| `UNRAID_RMCP_ALLOW_HOST_ACTIONS` | `false` | `true` lets this server give out `unraid:host`, the permission that [host helper](#host-helper) actions need |
+| `UNRAID_HELPER_SOCKET` | not set | Where the host helper listens on this box. The Unraid plugin sets it. |
+| `UNRAID_HELPER_SSH` | not set | Address and SSH host key of the first server's box, for [its host helper](#helpers-on-other-boxes). Named servers use `UNRAID_SERVER_<NAME>_HELPER_SSH`. |
+
+### Turn actions off
+
+`UNRAID_RMCP_ENABLED_TOOLS` and `UNRAID_RMCP_DISABLED_TOOLS` take action names, such as
+`docker_logs` or `unraid.vm_reset`. `*`, `unraid` and `unraid.*` all mean every action.
+
+- Your app only sees the actions that are left. If it remembers one you turned off, the call is
+  refused.
+- The same names work whichever way `UNRAID_RMCP_PROJECTION` shows the tools. An app is also told
+  which tools only read and which are risky.
+- You can also set them as `[mcp.tools]` in `config.toml`. If you set one here, it **replaces** that
+  list. The two are never added together.
+- An empty value counts as not set. A value with no names in it, such as `","`, stops the server
+  from starting. So does a name it doesn't know, a wrong `UNRAID_RMCP_PROJECTION` or a setting in
+  `config.toml` that doesn't exist.
+- These lists are for AI apps. They don't limit `runraid` in a terminal.
+
+## Several Unraid servers
 
 One install can manage several Unraid servers. With one server you don't need
 any of this, and your settings stay as they are.
@@ -546,27 +543,34 @@ IDs belong to one server, so look them up on the server you're changing. The too
 selectors apply to every server. `servers` is a different action: it returns what
 Unraid Connect knows.
 
-## Authentication
+## Who can use it
 
-Stdio MCP runs as a local trusted child process and does not use HTTP auth.
+When an app starts the server itself (stdio), only that app can talk to it, and there is no sign-in.
 
-HTTP MCP auth policy:
+Over HTTP, it depends on where the server listens:
 
-| State | Condition | Behavior |
+| Setup | Settings | Who gets in |
 |---|---|---|
-| Loopback dev | `UNRAID_RMCP_HOST` starts with `127.` or auth is explicitly disabled on loopback | Local unauthenticated development is allowed. |
-| Mounted bearer | Non-loopback with `UNRAID_RMCP_TOKEN` | Requires `Authorization: Bearer <token>` and action scopes. |
-| Mounted OAuth | `UNRAID_RMCP_AUTH_MODE=oauth` | Uses Google OAuth/JWT through `lab-auth`. |
-| Trusted gateway | `UNRAID_NOAUTH=true` | Assumes a reverse proxy or gateway already enforced auth. |
+| This computer only | `UNRAID_RMCP_HOST` is `127.0.0.1`, `::1` or `localhost` | Anyone on this computer, without a password |
+| A token | Any other address, with `UNRAID_RMCP_TOKEN` | Apps that send `Authorization: Bearer <token>` |
+| Google sign-in | `UNRAID_RMCP_AUTH_MODE=oauth` | People who sign in with an allowed Google account |
+| Behind a gateway | `UNRAID_RMCP_NO_AUTH=true` and `UNRAID_NOAUTH=true` | Everyone who can reach the server. Only do this behind a reverse proxy or gateway that already checks who is calling. |
 
-Read actions require `unraid:read`; mutating actions require `unraid:admin`. Host
-helper actions require `unraid:host`, which neither of the others includes.
-Configured static bearer tokens are operator credentials and receive admin scope.
-They also receive `unraid:host` once `UNRAID_RMCP_ALLOW_HOST_ACTIONS` is on, and only
-then can an OAuth client ask for it.
-OAuth clients receive the scopes granted by the authorization flow. Hosted clients that use dynamic client registration must register an HTTPS callback present in `UNRAID_RMCP_AUTH_ALLOWED_REDIRECT_URIS`; loopback HTTP callbacks are accepted automatically. Prefer exact callback URLs, for example `https://grok.com/connectors/oauth/callback`, and use wildcard patterns only when the client requires them.
+There are three permissions, called scopes:
 
-## Host Helper
+- `unraid:read` is for actions that only read.
+- `unraid:admin` is for actions that change something.
+- `unraid:host` is for [host helper](#host-helper) actions. Neither of the others includes it.
+
+The token is for you as the admin, so it has `unraid:admin`. It also gets `unraid:host` once
+`UNRAID_RMCP_ALLOW_HOST_ACTIONS` is on, and only then can an app ask for it through Google sign-in.
+An app that signs in with Google gets the permissions that were granted when it did.
+
+Some hosted apps register themselves. Add the HTTPS address they send you back to after signing in to
+`UNRAID_RMCP_AUTH_ALLOWED_REDIRECT_URIS`. Write the exact address, for example
+`https://grok.com/connectors/oauth/callback`, and use a wildcard only when the app needs one.
+
+## Host helper
 
 A few things can't be done through the Unraid API. On installs from the Unraid
 plugin, a small root process called the host helper does them. It listens on a
@@ -730,40 +734,121 @@ scripts one by one in **Settings > Unraid MCP**. After an edit, a script has to 
 Each run is confirmed, and a script's own rules, such as `noParity`, hold. Scripts run as root.
 They can't be created, edited, scheduled or given arguments from here.
 
-## Safety And Trust Model
+## How it keeps you safe
 
-- Unraid API keys are loaded from config/env only.
-- MCP callers select actions and arguments, not upstream credentials.
-- Listing, reading, or updating Unraid API keys never returns their secrets. Creating
-  a key asks for confirmation and returns the new key's secret once.
-- Destructive actions ask the user to confirm through MCP form elicitation before
-  dispatch. The form names the container, VM, disk, or API key an ID
-  points at, and lists every argument that will be sent, with secrets hidden.
-  A decline, cancellation, malformed response, or client without elicitation
-  support stops the operation before the GraphQL request is sent.
-- Over HTTP, confirmation needs a client on MCP protocol `2026-07-28` or later that
-  supports form elicitation: the server answers with `input_required` and runs the
-  action when the client retries with the user's approval. An approval covers that
-  exact call, works once, and expires after 15 minutes. Older clients that support
-  form elicitation can confirm over stdio.
-- The client shows the form and returns the answer, so a confirmation is only as
-  trustworthy as the client. It stops an agent working through a client that asks
-  you. It does not stop a program that holds an `unraid:admin` or `unraid:host` token
-  and answers its own form. Keep such tokens out of an agent's reach, or disable actions with
-  the tool policy.
-- Ordinary mutations remain directly available after `unraid:admin` authorization;
-  the server does not add a second confirmation parameter or disable writes.
-- The host helper takes a fixed set of typed requests. None carries a command or a
-  path, and names are checked against lists from Unraid, Docker and the owner.
-- The helper limits what an agent can do, not what a stolen Unraid API key can. An
-  admin key can install a plugin through the Unraid API, and plugins run as root.
-- `log_file` reads through the Unraid GraphQL API, not arbitrary local files.
-- Non-loopback HTTP deployments must use bearer auth, OAuth, or a trusted
-  authenticated gateway.
-- This bridge does not sandbox Unraid itself. Unraid remains responsible for API
-  permissions and GraphQL response semantics.
+**Your keys**
 
-## Architecture
+- Unraid API keys come from your settings only. Apps choose an action and its values, never a key.
+- Looking at or changing an Unraid API key never shows its secret. Creating one asks you to confirm
+  and shows the new secret once.
+
+**Asking you first**
+
+- Before a risky action, such as removing a container or stopping the array, your app shows a form.
+  It names the container, VM, disk or API key, and lists everything that will be sent, with secrets
+  hidden.
+- If you say no, close the form or your app can't show one, nothing is sent to Unraid.
+- Over HTTP, your app has to support MCP `2026-07-28` or newer and its forms. The server answers
+  `input_required`, and runs the action when the app calls again with your yes. A yes covers that
+  exact call, works once and ends after 15 minutes. Older apps that support forms can ask over stdio.
+- Your app shows the form and sends back the answer, so you can trust it only as much as you trust
+  the app. It stops an AI that works through an app that asks you. It doesn't stop a program that
+  has an `unraid:admin` or `unraid:host` token and answers its own form. Keep such tokens away from
+  AI agents, or [turn actions off](#turn-actions-off).
+- Other changes, such as restarting a container, need `unraid:admin` but don't ask.
+
+**What it can reach**
+
+- `log_file` reads through the Unraid API, not any file on this computer.
+- If other computers can reach the server, give it a token, use Google sign-in or put it behind a
+  gateway that checks who is calling.
+- The host helper does a fixed set of things. No request can hold a command or a path, and names
+  are checked against lists from Unraid, Docker and your settings.
+- The helper limits what an AI agent can do, not what a stolen Unraid API key can. An admin key can
+  install a plugin through the Unraid API, and plugins run as root.
+- Unraid itself decides what an API key may do. This server doesn't add a wall around Unraid.
+
+## Keep it running
+
+For this computer only:
+
+```bash
+UNRAID_RMCP_HOST=127.0.0.1 runraid serve mcp
+```
+
+With Docker. Put in your own address, key and a token you made with `openssl rand -hex 32`:
+
+```bash
+docker run -d --name runraid --restart unless-stopped \
+  -p 40010:40010 -v ~/.unraid:/data \
+  -e UNRAID_API_URL="https://your-unraid-server/graphql" \
+  -e UNRAID_API_KEY="your-api-key-here" \
+  -e UNRAID_RMCP_TOKEN="your-token-here" \
+  ghcr.io/dinglebear-ai/unraid-rmcp:latest
+```
+
+With Docker Compose, from a copy of this repo, in `unraid-rs/`. This builds the container itself:
+
+```bash
+cp .env.example .env
+docker compose up -d
+```
+
+Before you start it that way, look at three things:
+
+- **Addresses.** `docker-compose.prod.yml` opens the port on two example addresses, `198.51.100.1`
+  and `192.0.2.6`. Change them to addresses your computer has.
+- **Network.** It joins a Docker network that has to exist already. Put its name in `.env` as
+  `DOCKER_NETWORK` (`unrust` if you don't), and create it with `docker network create unrust`.
+- **Sign-in.** Set `UNRAID_RMCP_TOKEN` in `.env`, or use one of the other ways in
+  [Who can use it](#who-can-use-it).
+
+To stay on one release, write `ghcr.io/dinglebear-ai/unraid-rmcp:<version>` in place of `latest`.
+
+The server answers at these addresses:
+
+| Address | Sign-in | What it is |
+|---|---|---|
+| `POST /mcp` | Yes, once it is on | Where AI apps connect |
+| `GET /health` | No | Says whether the server is up and can reach Unraid |
+| `GET /status` | Yes, once it is on | Version, time running and counters |
+
+It has no web page and no REST API. Unraid has its own of both.
+
+## When something goes wrong
+
+Start with `runraid doctor`, which checks your settings.
+
+| You see | Do this |
+|---|---|
+| `UNRAID_API_URL` or `UNRAID_API_KEY` is missing | Set it in the environment or in `~/.unraid/.env`. |
+| A certificate (TLS) error | Point `UNRAID_API_CA_BUNDLE` at a PEM file with the certificate to trust, so it is still checked. Use `UNRAID_API_SKIP_TLS_VERIFY=true` only if you have no such file. |
+| An action "timed out — outcome unknown" | Unraid took the request but didn't finish within `UNRAID_API_TIMEOUT_SECS`. Downloading a large image can take minutes. Look at the container before you try again, because trying again can start the update twice. |
+| `/mcp` says you aren't authorized | Set `UNRAID_RMCP_TOKEN` and have your app send `Authorization: Bearer <token>`. |
+| Your app hangs or shows JSON errors | Make sure it starts `runraid mcp`. Without `mcp`, it starts the HTTP server. |
+| A long list is cut short | Ask for less with `limit`, `offset`, `name` or `state`. |
+| `docker_logs` fails | Give it the `id` of a container, and `tail` for the number of lines if you like. |
+| Disk reads and writes are always 0 | That is a known gap in Unraid's API. See [what the API leaves out](https://github.com/dinglebear-ai/unraid/blob/main/docs/API_LIMITATIONS.md). |
+
+## Names
+
+| What | Name |
+|---|---|
+| Repository | `unraid`, folder `unraid-rs/` |
+| Rust crate | `unraid-rmcp` |
+| Program | `runraid` |
+| npm package | `@dinglebear/unraid`. Run it with `npx -y @dinglebear/unraid <runraid args>`. |
+| Container | `ghcr.io/dinglebear-ai/unraid-rmcp` |
+| Tools in your AI app | `unraid` (`legacy`), `unraid_<action>` (`atomic`) |
+| Settings folder | `~/.unraid`, or `/data` in a container |
+| Settings start with | `UNRAID_*`, `UNRAID_RMCP_*` |
+
+The MCP server's own settings start with `UNRAID_RMCP_`, not `UNRAID_MCP_`, so that existing setups
+keep working.
+
+## Work on it
+
+How a request travels:
 
 ```text
 GraphQL operations (src/graphql.rs)  queries + mutations
@@ -776,26 +861,7 @@ MCP shim      (src/mcp/tools.rs)     JSON args -> service -> Value
 CLI shim      (src/cli.rs)           argv -> service -> stdout
 ```
 
-## Distribution Contract
-
-- `Cargo.toml`, `Cargo.lock`, both `version` and `binaryVersion` in
-  `packages/unraid-rmcp/package.json`, `.release-please-manifest.json`, agent
-  manifests, and `server.json` must agree on the released version.
-- crates.io publishes `lab-auth` first and `unraid-rmcp` second through
-  `.github/workflows/crates-publish.yml`; automatic publication stays disabled
-  until `CRATES_IO_PUBLISHING_ENABLED=true` and the `crates-io` environment holds
-  `CARGO_REGISTRY_TOKEN`.
-- GitHub Releases publish Linux x86-64 and native Apple Silicon `runraid` archives consumed by CRGX and
-  cargo-binstall through the manifest metadata in `Cargo.toml`.
-- The npm package remains a compatibility surface only. Automatic npm publishing
-  is enabled only when `NPM_TRUSTED_PUBLISHING_ENABLED=true`.
-- Docker/OCI metadata uses `ghcr.io/dinglebear-ai/unraid-rmcp:<version>`.
-- `agents/unraid-rs/.mcp.json` must launch `npx -y @dinglebear/unraid mcp` so
-  stdio clients resolve the published npm package.
-- The root README is curated. `docs/INVENTORY.md` is the curated inventory for
-  actions, CLI commands, env vars, HTTP endpoints, and dependencies.
-
-## Development
+Build and check it:
 
 ```bash
 cargo fmt --check
@@ -805,12 +871,7 @@ cargo build --release
 npm --prefix packages/unraid-rmcp run check
 ```
 
-## Verification
-
-Run from `unraid-rs/`. The shared checker lives in this repository; no personal
-checkout or external documentation script is required. The npm `check` command
-also performs a packed-install smoke test and requires a supported Linux x64 or macOS arm64
-platform; `npm --prefix packages/unraid-rmcp test` runs the portable wrapper tests.
+Before a pull request, run these in `unraid-rs/`:
 
 ```bash
 python3 ../.github/scripts/check_documentation.py
@@ -820,8 +881,11 @@ cargo test
 git diff --check
 ```
 
-Runtime smoke requires an explicitly selected disposable test server and
-privately supplied credentials. It is not part of the offline documentation gate.
+The npm `check` also packs and installs the package, so it needs Linux x64 or macOS arm64.
+`npm --prefix packages/unraid-rmcp test` tests only the launcher and runs anywhere.
+
+Trying it against a real server isn't part of these checks. Use a test server you picked for it, with
+its own key:
 
 ```bash
 UNRAID_API_URL=https://your-test-server.example/graphql \
@@ -829,69 +893,55 @@ UNRAID_API_KEY=... \
 runraid server --json
 ```
 
-HTTP smoke:
+And over HTTP:
 
 ```bash
 UNRAID_RMCP_HOST=127.0.0.1 runraid serve mcp
 curl -sf http://127.0.0.1:40010/health
 ```
 
-## Deployment
+### What a release has to match
 
-Use loopback for local development:
+- These must all have the released version: `Cargo.toml`, `Cargo.lock`, `version` and
+  `binaryVersion` in `packages/unraid-rmcp/package.json`, `.release-please-manifest.json`, the
+  agent plugin files and `server.json`.
+- `.github/workflows/crates-publish.yml` will publish `lab-auth` to crates.io first and `unraid-rmcp`
+  second. Neither is there yet, and it doesn't run by itself until `CRATES_IO_PUBLISHING_ENABLED=true` and the `crates-io`
+  environment has `CARGO_REGISTRY_TOKEN`.
+- GitHub Releases hold the `runraid` archives for Linux x86-64 and Apple silicon. The installer,
+  the npm package and the Unraid plugin use them. `Cargo.toml` tells CRGX and cargo-binstall where they
+  are, for when the crate is on crates.io.
+- The npm package is published by itself only when
+  `NPM_TRUSTED_PUBLISHING_ENABLED=true`.
+- The container is `ghcr.io/dinglebear-ai/unraid-rmcp:<version>`.
+- `agents/unraid-rs/.mcp.json` must start `runraid mcp` from the `PATH`.
+- This README and `docs/INVENTORY.md`, the full list of actions, commands, settings, addresses and
+  dependencies, are written by hand. The README in the npm package is a copy of this one.
 
-```bash
-UNRAID_RMCP_HOST=127.0.0.1 runraid serve mcp
-```
+## Other servers like this
 
-Use Docker Compose for shared HTTP deployment:
+- [runifi](https://github.com/dinglebear-ai/runifi): UniFi network gear
+- [rtailscale](https://github.com/dinglebear-ai/rtailscale): Tailscale devices, users and networks
+- [rapprise](https://github.com/dinglebear-ai/rapprise): notifications to many services through Apprise
+- [rgotify](https://github.com/dinglebear-ai/rgotify): Gotify push notifications, apps and clients
+- [rarcane](https://github.com/dinglebear-ai/rarcane): Docker containers through Arcane
+- [yarr](https://github.com/dinglebear-ai/yarr): Sonarr, Radarr, Prowlarr, Plex and other media apps
+- [rytdl](https://github.com/jmagar/rytdl): downloads media and its details
+- [synapse](https://github.com/dinglebear-ai/synapse): files, commands and Docker on your servers
+- [cortex](https://github.com/dinglebear-ai/cortex): collects syslog and other logs at home
+- [axon](https://github.com/dinglebear-ai/axon): reads websites and searches them by meaning
+- [labby](https://github.com/dinglebear-ai/labby): one place for all your MCP servers
+- [lumen](https://github.com/jmagar/lumen): searches code on your computer by meaning
+- [soma](https://github.com/jmagar/soma): the base that servers like these are built on
 
-```bash
-cp .env.example .env
-docker compose up -d
-```
+## More docs
 
-When binding to a non-loopback address, configure `UNRAID_RMCP_TOKEN`,
-`UNRAID_RMCP_AUTH_MODE=oauth`, or `UNRAID_NOAUTH=true` behind an authenticated
-gateway.
-
-## Troubleshooting
-
-| Symptom | Check |
-|---|---|
-| `UNRAID_API_URL` or `UNRAID_API_KEY` is missing | Set it in env or `~/.unraid/.env`. |
-| TLS errors against Unraid | Point `UNRAID_API_CA_BUNDLE` at your CA's PEM bundle to keep verification on. Use `UNRAID_API_SKIP_TLS_VERIFY=true` only when you have no bundle. |
-| An action "timed out — outcome unknown" | Unraid accepted the request but did not finish within `UNRAID_API_TIMEOUT_SECS`. Large image pulls can take minutes. Check the container before retrying, because a retry can start the update again. |
-| HTTP `/mcp` returns unauthorized | Set `UNRAID_RMCP_TOKEN` and send `Authorization: Bearer <token>`. |
-| Stdio client hangs or logs JSON errors | Ensure client config runs `unraid-rmcp mcp`, not the default HTTP server mode. |
-| Large list response is truncated | Use `limit`, `offset`, `name`, or `state` filters on MCP list actions. |
-| `docker_logs` fails | Pass a valid container `id` and optional `tail`. |
-
-## Related Servers
-
-- [soma](https://github.com/jmagar/soma) - RMCP runtime for provider-backed MCP servers.
-- [unifi-rmcp](https://github.com/jmagar/runifi) - UniFi controller REST API bridge.
-- [tailscale-rmcp](https://github.com/jmagar/rtailscale) - Tailscale API bridge for devices, users, and tailnet operations.
-- [apprise-rmcp](https://github.com/jmagar/rapprise) - Apprise notification fan-out bridge for many delivery backends.
-- [gotify-rmcp](https://github.com/jmagar/rgotify) - Gotify push notification bridge for sends, messages, apps, and clients.
-- [arcane-rmcp](https://github.com/jmagar/rarcane) - Arcane Docker management bridge for containers and related resources.
-- [yarr](https://github.com/jmagar/yarr) - Media-stack bridge for Sonarr, Radarr, Prowlarr, Plex, and related services.
-- [ytdl-rmcp](https://github.com/jmagar/rytdl) - Media download and metadata workflow server.
-- [synapse-rmcp](https://github.com/jmagar/synapse) - Local Synapse workflow server for scout and flux actions.
-- [cortex](https://github.com/jmagar/cortex) - Syslog and homelab log aggregation MCP server.
-- [axon](https://github.com/jmagar/axon) - RAG, crawl, scrape, extract, and semantic search project.
-- [labby](https://github.com/jmagar/labby) - Homelab control plane and MCP gateway project.
-- [lumen](https://github.com/jmagar/lumen) - Local semantic code search MCP server.
-
-## Documentation
-
-- `CLAUDE.md` is the curated local operating guide for contributors and agents.
-- `docs/INVENTORY.md` is the curated/generated inventory for actions, CLI
-  commands, env vars, HTTP endpoints, and dependencies.
-- `docs/stack/ARCH.md` is the curated architecture guide.
-- `agents/unraid-rs/skills/unraid/SKILL.md` is the agent usage guide.
-- `src/` is the source of truth for current GraphQL queries, config defaults,
-  auth behavior, and CLI parsing.
+- `docs/QUICKSTART.md` builds the server from source and makes a first call.
+- `docs/INVENTORY.md` lists every action, command, setting, address and dependency.
+- `docs/stack/ARCH.md` explains how the code is laid out.
+- `CLAUDE.md` is the guide for people and agents who change the code.
+- `agents/unraid-rs/skills/unraid/SKILL.md`, at the top of the repo, teaches AI agents to use it.
+- `src/` has the last word on queries, defaults, sign-in and commands.
 
 ## License
 

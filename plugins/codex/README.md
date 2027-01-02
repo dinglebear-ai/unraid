@@ -1,166 +1,151 @@
 # Unraid Codex
 
-Unraid Codex adds a persistent Codex chathead to authenticated stock Unraid
-webGUI pages without replacing or patching Unraid core UI files.
+Chat with Codex, OpenAI's coding agent, on any page of your Unraid server. Click the floating button
+and a side panel opens. Your conversation stays there while you move between pages.
 
-The browser speaks Codex app-server JSON-RPC over WebSocket through Unraid's
-existing authenticated `/webterminal/` Unix-socket proxy. Codex runs as the
-non-root `agent` user in a dedicated, unprivileged Incus container. No Codex
-TCP listener is exposed on the host or LAN.
+Codex runs in a container of its own, as a normal user and not as root, so it doesn't run on Unraid
+itself. Only people who are signed in to your Unraid web page can reach it. It opens no port on your
+server or your network, and it changes none of Unraid's own files.
 
-## Requirements
+## What you need
 
-- Unraid OS 7.0.0 or newer on x86-64 hardware.
-- The Incus Dev Containers plugin installed, enabled, initialized, and healthy.
-  Its configured storage pool and `agent-jail` profile must exist before the
-  Codex plugin is installed.
-- Internet access from the managed container to GitHub and OpenAI.
-- An OpenAI account for the Codex device-login flow.
+- Unraid OS 7.0.0 or newer on an Intel or AMD computer (x86-64).
+- The [Incus Dev Containers](../incus/README.md) plugin, which runs the container. Install it, turn it
+  on and make sure it works first. Its storage and its `agent-jail` profile have to exist already.
+- Internet access from that container to GitHub and OpenAI.
+- An OpenAI account to sign in with.
 
-The Incus profile blocks common LAN, link-local, and Tailscale ranges by
-default. That policy is deny-list containment, not a complete security
-boundary. Review the Incus network ACL, workspace mounts, and any allow-holes
-for the actual network before running untrusted workloads.
+> **Know the limits.** By default the container can't reach your home network or Tailscale devices. That
+> is a list of blocked addresses, not a wall that stops everything. Look at the block list, its
+> exceptions and the folders you share before you let Codex run anything you don't trust.
 
-## Compatibility policy
+## Install it
 
-The plugin manifest enforces Unraid OS 7.0.0 as the minimum supported release.
-Unraid 6.x and non-x86-64 systems are not supported. Compatibility checks in
-the release contract validate the manifest boundary, XML, PHP page syntax,
-package layout and permissions, lifecycle scripts, and browser bundle. A live
-smoke test on a supported Unraid host remains the final release gate because CI
-cannot emulate the proprietary webGUI and plugin manager.
+Install **Unraid Codex** from Community Applications. The first time the array is running, the plugin:
 
-The plugin follows the Incus plugin's configured storage pool, jail profile,
-workspace root, and start helper rather than assuming one Unraid point release
-or one local storage layout. Host-side backup and restore validation use
-Bash, coreutils, OpenSSL, and the Incus CLI, so they do not require Python on
-the Unraid host. The packaged Python helpers execute inside the managed
-container, where provisioning installs their runtime.
+1. checks that Incus runs and that its profile and storage exist
+2. makes a container named `unraid-codex`
+3. gives it a folder of its own, inside Incus's `JAIL_WORKSPACE_ROOT`
+4. downloads the newest stable Codex for Linux from GitHub, checks where it came from and its SHA-256,
+   and tries the commands the plugin needs
+5. makes a storage volume, `unraid-codex-state`, for what Codex remembers
+6. starts Codex and connects it to your Unraid web page
 
-## Clean install behavior
+If a step fails, you can run it again. It keeps your container and files, doesn't download Codex again if
+the newest one already works, and repairs the rest.
 
-On the first array-mounted start, the plugin:
+Then open **Settings > Codex**, or click the floating button on any page, and sign in with ChatGPT. It
+shows you a code to enter on OpenAI's site.
 
-1. Verifies that Incus is running and its configured profile and storage pool
-   exist.
-2. Creates the dedicated `unraid-codex` container when it is absent.
-3. Gives the container an isolated workspace beneath the Incus
-   `JAIL_WORKSPACE_ROOT`.
-4. Resolves the latest stable official Codex static Linux release, validates
-   its canonical GitHub URL and published SHA-256 digest, installs it atomically,
-   records the installed version, and exercises the exact CLI features used by
-   the plugin.
-5. Creates and mounts the persistent `unraid-codex-state` Incus volume at
-   `/home/agent/.codex`.
-6. Installs the hardened app-server service and connects its Unix socket to the
-   authenticated Unraid webGUI proxy.
+## What you can do
 
-Provisioning is idempotent. Re-running it preserves the container and workspace,
-skips the download when the latest compatible Codex release is already healthy,
-and repairs managed runtime files and services.
+- Start a new conversation, or go on with an old one, on any page.
+- Watch the answer appear as it is written.
+- Approve commands and file changes before Codex makes them, and fill in forms that an MCP server sends.
+- Pick a keyboard shortcut that opens the chat.
+- See whether Codex is connected and signed in, and what is wrong if it isn't.
 
-A daily update check follows the same verified release path. It keeps the
-current binary when GitHub is temporarily unavailable, rejects incompatible or
-non-canonical assets, smoke-tests app-server after an update, and restores the
-previous binary and version ledger if runtime health fails.
+## Updates
 
-## User experience
+Once a day the plugin looks for a new Codex and checks it in the same way. If GitHub can't be reached,
+you keep the version you have. If the new one doesn't work, the old one is put back.
 
-- Aurora-styled chathead and responsive side drawer in an isolated shadow root.
-- ChatGPT device-code login.
-- New-thread creation and saved-thread resume across page navigation.
-- Streamed assistant deltas, command approvals, file-change approvals, and MCP
-  form elicitation.
-- Configurable global keyboard shortcut.
-- Connection, authentication, and app-server diagnostics.
-- Array mount and unmount lifecycle hooks.
+## Backups
 
-Open **Settings > Unraid Codex** after installation. The floating launcher also
-appears on authenticated webGUI pages.
-
-## Persistence and backups
-
-Codex state lives in the `unraid-codex-state` Incus storage volume, not the
-container root filesystem. A daily maintenance job snapshots the volume and
-writes an encrypted export to:
+What Codex remembers is in the `unraid-codex-state` volume, apart from the container. Once a day the
+plugin saves an encrypted copy of it to:
 
 `/mnt/cache_appdata/appdata/unraid-codex/backups`
 
-The encryption and HMAC key is stored with mode `0600` at:
+The key for these backups is here:
 
 `/boot/config/plugins/unraid-codex/backup.key`
 
-Every encrypted export has matching `.sha256` and `.hmac` sidecars. Keep all
-three files together and preserve `backup.key`; the encrypted archive cannot be
-recovered without that key.
+**Keep a copy of `backup.key`.** Without it, nobody can open the backups, you included. Each backup also
+has a `.sha256` and a `.hmac` file beside it. Keep all 3 together.
 
-Verify a backup without changing the live state volume:
+### Get a backup back
+
+First check it. This changes nothing:
 
 ```bash
 /usr/local/emhttp/plugins/unraid-codex/scripts/restore-state.sh \
   /mnt/cache_appdata/appdata/unraid-codex/backups/unraid-codex-state-YYYYMMDD-HHMMSS.tar.gz.enc
 ```
 
-Perform the restore only after verification succeeds:
+If the check passes, restore it:
 
 ```bash
 /usr/local/emhttp/plugins/unraid-codex/scripts/restore-state.sh --force \
   /mnt/cache_appdata/appdata/unraid-codex/backups/unraid-codex-state-YYYYMMDD-HHMMSS.tar.gz.enc
 ```
 
-A forced restore imports into a temporary volume, stops the container for the
-volume swap, restarts the prior runtime state, and checks app-server health.
-The previous state is retained as a timestamped `unraid-codex-state-pre-restore-*`
-volume. If the restored app-server fails to become healthy, the script
-automatically promotes that previous volume back and preserves the failed
-restore for inspection. Use `--discard-rollback` only when storage pressure
-outweighs the value of the safety copy.
+This stops the container for a moment, swaps the volume and checks that Codex works. Your old data is kept
+in a volume named `unraid-codex-state-pre-restore-*`, with the time. If Codex doesn't start with the
+restored data, the old data is put back, and the failed copy is kept so you can look at it.
 
-Uninstall removes the webGUI integration, service schedule, package, and proxy
-configuration. It intentionally leaves the Incus container, persistent state,
-backups, and flash configuration intact so a reinstall or manual recovery does
-not destroy user data.
+Add `--discard-rollback` only when you are so short of space that you can do without that safety copy.
 
-## Troubleshooting
+## Uninstall it
 
-Plugin and provisioning messages use the `unraid-codex` syslog tag. Check the
-Unraid system log first, then inspect the `unraid-codex` container and its
-`codex-appserver.service` journal through Incus.
+Uninstalling removes the chat, the daily jobs, the package and the connection to your web page. It leaves the
+container, what Codex remembers, your backups and your settings on the flash drive, so you can install it
+again without losing anything.
 
-A failed prerequisite check is deliberate. Enable and initialize the Incus
-plugin before retrying the Codex installation.
+## When something goes wrong
 
-## Development
+- Look in Unraid's system log for `unraid-codex`.
+- Then look at the `unraid-codex` container, and at the log of its `codex-appserver.service`, through Incus.
+- If the install says that something is missing, that is on purpose. Turn on and set up the Incus plugin, then
+  install this one again.
+- Ask for help in the [issues](https://github.com/dinglebear-ai/unraid/issues).
 
-Install frontend dependencies once:
+## For people who build it
+
+### How it works
+
+The browser talks to Codex's app-server with JSON-RPC over a WebSocket. That goes through Unraid's own
+`/webterminal/` proxy, which already checks that you are signed in, to a Unix socket. So there is no
+separate Codex port. The chat is drawn in a shadow root, so its looks and Unraid's don't affect each other.
+
+Nothing is tied to one version of Unraid or one storage layout: the plugin uses the storage pool, profile,
+workspace folder and start script that the Incus plugin is set to. The backup and restore scripts need only
+Bash, coreutils, OpenSSL and the Incus command, not Python on Unraid. The Python helpers run in the container.
+
+### Which Unraid versions
+
+The plugin file sets Unraid OS 7.0.0 as the minimum supported release. Unraid 6.x and computers that aren't
+x86-64 don't work. The tests cover that limit, the XML, the syntax of the PHP pages, the package and its
+permissions, the scripts and the browser files. They can't copy Unraid's own web page and plugin manager, so
+the last check before a release is a try on a real, supported Unraid.
+
+### Build and test it
+
+Install the browser part's packages once:
 
 `npm ci --no-audit --no-fund --prefix web-src`
 
-Run the complete source contract:
+Run all the tests:
 
 `./tests/contract.sh`
 
-Prepare a coherent release candidate, including cache-busters, deterministic
-package, checksums, and all verification gates:
+Prepare a release, with its package, checksums and checks:
 
 `./scripts/prepare-release.sh 20260805.001 35`
 
-Reverify an already prepared tree:
+Check a release you prepared before:
 
 `./scripts/verify-release.sh`
 
-The package builder requires explicit fixed-width CalVer and build arguments:
+Build only the package. It needs a version that is a date (`YYYYMMDD.NNN`) and a build number:
 
 `./scripts/build-package.sh 20260805.001 35`
 
-## Community Applications publication
+### Community Applications
 
-Community Applications publishes this plugin directly from the public
-`dinglebear-ai/unraid` monorepo. Repository-level metadata lives at
-`/ca_profile.xml`, while the Codex wrapper is
-`plugins/codex/ca/unraid-codex.xml` and points to the plugin manifest, icon,
-README, support page, and release assets in this repository.
+Community Applications reads this plugin straight from the public `dinglebear-ai/unraid` repo. The repo's own
+details are in `/ca_profile.xml`. The plugin's are in `plugins/codex/ca/unraid-codex.xml`, which points to the
+plugin file, icon, README, support page and releases here.
 
-Submit `https://github.com/dinglebear-ai/unraid` through the Community
-Applications portal, then run Validate and Scan before requesting review.
+To publish, enter `https://github.com/dinglebear-ai/unraid` in the Community Applications portal. Run Validate
+and Scan before you ask for a review.
