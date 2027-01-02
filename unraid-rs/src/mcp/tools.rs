@@ -1,7 +1,9 @@
 mod app_search;
 pub(crate) mod arg_helpers;
 mod health_check;
+mod history;
 pub(crate) mod paginate;
+mod upgrade_check;
 
 use serde_json::{Value, json};
 use thiserror::Error;
@@ -299,6 +301,12 @@ async fn dispatch_action(
 
     match action {
         "health_check" => health_check::run(state).await,
+        "metric_history" => {
+            let hours = arg!(usize_arg(args, "hours"));
+            history::metrics(state, string_arg(args, "metric"), hours).await
+        }
+        "config_changes" => history::changes(state, arg!(usize_arg(args, "days"))).await,
+        "upgrade_check" => upgrade_check::run(state, string_arg(args, "version").as_deref()).await,
         "array" => svc!(state.service.array()),
         "disks" => svc!(state.service.disks()),
 
@@ -1261,7 +1269,7 @@ async fn dispatch_local(state: &AppState, action: &str, args: &Value) -> Result<
                     "pid": std::process::id(),
                 },
                 "counters": snap,
-                "host_helper": host_actions::status(state.servers.host()).await,
+                "host_helper": host_actions::status(&state.servers).await,
             }))
         }
 

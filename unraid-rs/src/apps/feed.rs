@@ -59,6 +59,8 @@ pub(super) struct App {
     /// Community Applications keeps it out of its own list.
     pub hidden: bool,
     pub deprecated: bool,
+    /// Deprecated only on Unraid versions after this one.
+    pub deprecated_after: String,
     pub min_version: String,
     pub max_version: String,
     pub requires: String,
@@ -200,6 +202,7 @@ struct RawApp {
     privileged: Text,
     blacklist: Text,
     deprecated: Text,
+    deprecated_max_ver: Text,
     #[serde(rename = "CABlacklist")]
     ca_blacklist: Text,
     #[serde(rename = "hideFromCA")]
@@ -246,6 +249,7 @@ impl App {
             privileged: raw.privileged.is_true(),
             blacklisted: raw.blacklist.is_true(),
             deprecated: raw.deprecated.is_true(),
+            deprecated_after: clean(&raw.deprecated_max_ver.0, MAX_SHORT),
             hidden: raw.ca_blacklist.is_true() || raw.hide_from_ca.is_true(),
             min_version: clean(&raw.min_ver.0, MAX_SHORT),
             max_version: clean(&raw.max_ver.0, MAX_SHORT),

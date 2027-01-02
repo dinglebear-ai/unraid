@@ -4,19 +4,24 @@
 //! arguments, so an action never sees it, and what an action gets instead is a
 //! [`ServerContext`] that can only reach the chosen server.
 
+use std::sync::Arc;
+
 use rmcp::ErrorData;
 use serde_json::{Value, json};
 
 use crate::{
     app::UnraidService,
+    apps::AppCatalog,
     config::McpConfig,
+    history::History,
     observability::Counters,
     servers::{Access, ServerIdentity, UnraidServer, UnraidServers},
 };
 
 use super::{
     AppState,
-    schemas::{ACTIONS, Scope, atomic_action_from_tool_name},
+    host_actions::HOST_ACTIONS_THAT_CHANGE,
+    schemas::{ACTIONS, ActionSpec, Scope, atomic_action_from_tool_name},
 };
 
 /// The argument that names the server.
@@ -33,6 +38,9 @@ pub(super) const LOCAL_ACTIONS: &[&str] = &["app_search", "servers_configured", 
 pub(crate) struct ServerContext<'a> {
     pub config: &'a McpConfig,
     pub counters: &'a Counters,
+    /// What the internet knows about apps and releases.
+    pub apps: &'a AppCatalog,
+    pub history: Option<&'a Arc<History>>,
     pub service: &'a UnraidService,
     pub identity: &'a ServerIdentity,
 }
@@ -42,6 +50,8 @@ impl<'a> ServerContext<'a> {
         Self {
             config: &state.config,
             counters: &state.counters,
+            apps: &state.apps,
+            history: state.history.as_ref(),
             service: &server.service,
             identity: &server.identity,
         }
@@ -99,16 +109,15 @@ pub(super) fn take_target<'a>(
     };
     let server = state
         .servers
-        .select(requested, access(spec.scope))
+        .select(requested, access(spec))
         .map_err(|error| format!("action={action}: {error}"))?;
     Ok(Target::Server(ServerContext::new(state, server)))
 }
 
-fn access(scope: Scope) -> Access {
-    match scope {
+fn access(spec: &ActionSpec) -> Access {
+    match spec.scope {
         Scope::Write => Access::Change,
-        // The host helper refuses a call that isn't for its own box, so leaving the
-        // name out can't make a host action land on the wrong one.
+        Scope::Host if HOST_ACTIONS_THAT_CHANGE.contains(&spec.name) => Access::Change,
         Scope::Read | Scope::Host | Scope::None => Access::Read,
     }
 }
@@ -156,7 +165,7 @@ pub(super) fn add_server_argument(
         // say when a name is needed.
         let must_name = action
             .and_then(|action| ACTIONS.iter().find(|spec| spec.name == action))
-            .is_some_and(|spec| !servers.may_omit(access(spec.scope)));
+            .is_some_and(|spec| !servers.may_omit(access(spec)));
         if must_name {
             tool.pointer_mut("/inputSchema/required")
                 .and_then(Value::as_array_mut)

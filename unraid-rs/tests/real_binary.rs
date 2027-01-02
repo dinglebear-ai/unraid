@@ -272,6 +272,24 @@ async fn cli_commands_go_to_the_named_server() {
 
     let (stdout, _, ok) = run(&["servers-configured"]);
     assert!(ok && stdout.contains("tootie") && stdout.contains("shart"));
+
+    // Pairing names one server, asks nothing of it, and keeps the key it made.
+    assert!(!run(&["host", "add"]).2);
+    let (first, stderr, ok) = run(&["--server", "shart", "host", "add"]);
+    assert!(ok, "{stderr}");
+    let link = format!("{shart_url}/Settings/UnraidMCP?pair=ssh-ed25519+");
+    assert!(first.contains(&link), "{first}");
+    assert!(first.contains("UNRAID_SERVER_SHART_HELPER_SSH="), "{first}");
+    assert_eq!(run(&["--server", "shart", "host", "add"]).0, first);
+
+    // What the box's page gives back has to be whole, or nothing starts.
+    let mut env = env.to_vec();
+    env.push(("UNRAID_SERVER_SHART_HELPER_SSH", "shart.lan:22"));
+    let (_, stderr, ok) = run_clean(home.path(), &["servers-configured"], &env);
+    assert!(
+        !ok && stderr.contains("UNRAID_SERVER_SHART_HELPER_SSH"),
+        "{stderr}"
+    );
 }
 
 #[tokio::test]
@@ -464,4 +482,16 @@ async fn doctor_checks_each_server_with_its_own_key() {
     assert_eq!(reachable("shart"), true);
     assert_eq!(reachable("away"), false);
     assert!(!format!("{stdout}{stderr}").contains("-key"));
+}
+
+/// The settings page writes this command into root's SSH keys, so its name is fixed.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_relay_says_when_there_is_no_helper() {
+    let home = tempfile::tempdir().unwrap();
+    let (_, stderr, ok) = run_clean(home.path(), &["host-relay"], &[]);
+    assert!(
+        !ok && stderr.contains("isn't running on this box"),
+        "{stderr}"
+    );
 }

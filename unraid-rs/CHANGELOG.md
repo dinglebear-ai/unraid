@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0](https://github.com/dinglebear-ai/unraid/compare/unraid-rs-v0.8.0...unraid-rs-v0.9.0) (2027-01-02)
+
+
+### Features
+
+* **unraid-rs:** app backups, history, upgrade and security checks, and more host actions ([#602](https://github.com/dinglebear-ai/unraid/issues/602)) ([a42b07a](https://github.com/dinglebear-ai/unraid/commit/a42b07ad72f88482eab5ab796617b825a0a80de6))
+
 ## [0.8.0](https://github.com/dinglebear-ai/unraid/compare/unraid-rs-v0.7.1...unraid-rs-v0.8.0) (2027-01-01)
 
 

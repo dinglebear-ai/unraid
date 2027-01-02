@@ -17,7 +17,7 @@ import run  # noqa: E402
 import stub  # noqa: E402
 
 SPEC = contract.load()
-ROW = re.compile(r"^\| `(\w+)` \| (R|W!?|H) \| (.*?) \| .+ \|$", re.MULTILINE)
+ROW = re.compile(r"^\| `(\w+)` \| (R|W!?|H!?) \| (.*?) \| .+ \|$", re.MULTILINE)
 
 
 class SkillTests(unittest.TestCase):
@@ -29,7 +29,7 @@ class SkillTests(unittest.TestCase):
 
     def test_reference_marks_writes_and_server_prompts(self):
         for name, mark, _ in self.rows():
-            expected = "W!" if name in SPEC.destructive else {"Write": "W", "Host": "H"}.get(SPEC.scopes[name], "R")
+            expected = {"Write": "W", "Host": "H"}.get(SPEC.scopes[name], "R") + "!" * (name in SPEC.destructive)
             self.assertEqual(mark, expected, name)
 
     def test_reference_parameters_match_the_server(self):
@@ -79,6 +79,12 @@ class EvalTests(unittest.TestCase):
         self.assertFalse(self.answer(servers, "array")[0])
         failed, text = self.answer({"faults": {"array": {"then_containers": []}}}, "array")
         self.assertTrue(failed and "\nUNRAID_API_TIMEOUT_SECS" in text, text)
+
+    def test_stub_answers_helper_actions(self):
+        for action in ("security_check", "cleanup_find", "task_status", *stub.HOST):
+            values = dict.fromkeys(SPEC.required.get(action, []), "x")
+            failed, text = self.answer({"host_helper": True}, action, **values)
+            self.assertFalse(failed, text)
 
     def test_stub_local_actions_survive_a_server_that_is_down(self):
         with tempfile.TemporaryDirectory() as folder:

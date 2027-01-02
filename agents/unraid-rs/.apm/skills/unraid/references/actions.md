@@ -7,9 +7,10 @@ takes `server`, and every change requires it.
 - **R**: read, needs `unraid:read`
 - **W**: change, needs `unraid:admin`
 - **W!**: change that the server confirms with the user first
-- **H**: runs in the host helper, needs `unraid:host`, and is listed only while the owner has it switched on
+- **H**: runs in the host helper, needs `unraid:host`, and is listed only while the owner has it switched on. With a paired box it is always listed. With several servers, name one: each box needs its own helper
+- **H!**: the same, confirmed with the user first
 
-Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk-usage), [Docker](#docker), [Docker folders](#docker-folders), [Virtual machines](#virtual-machines), [Notifications](#notifications), [System](#system), [UPS](#ups), [Apps](#apps), [Plugins](#plugins), [API keys and permissions](#api-keys-and-permissions), [Backup](#backup), [Remote access and Unraid Connect](#remote-access-and-unraid-connect), [Single sign-on](#single-sign-on), [Look and first setup](#look-and-first-setup)
+Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk-usage), [Security](#security), [Maintenance](#maintenance), [App backups and cleanup](#app-backups-and-cleanup), [User scripts](#user-scripts), [Docker](#docker), [Docker folders](#docker-folders), [Virtual machines](#virtual-machines), [Notifications](#notifications), [System](#system), [UPS](#ups), [Apps](#apps), [Plugins](#plugins), [API keys and permissions](#api-keys-and-permissions), [Backup](#backup), [Remote access and Unraid Connect](#remote-access-and-unraid-connect), [Single sign-on](#single-sign-on), [Look and first setup](#look-and-first-setup)
 
 ## Array, disks and parity
 
@@ -39,6 +40,50 @@ Contents: [Array, disks and parity](#array-disks-and-parity), [Disk usage](#disk
 | `disk_usage` | H | `shares`, `disks`, `wake_disks`, `max_minutes`, `dry_run` | Start a background scan. The reply's `plan` says which disks it reads and skips. `dry_run=true` only returns the plan |
 | `disk_usage_result` | H | `id`, `share`, `depth`, `limit` | Progress, or totals in bytes by disk, share and folder. The newest scan if `id` is left out. `depth` is 1 (shares) to 3, `limit` up to 100 |
 | `disk_usage_cancel` | H | `id` | Stop the scan and keep what it has counted |
+
+## Security
+
+| Action | | Arguments | What it does |
+| --- | --- | --- | --- |
+| `security_check` | H |  | What is exposed: open shares, a missing root password, Telnet, an unencrypted web page, remote access, and apps that are privileged, control Docker or listen on the network. `not_checked` lists the gaps |
+
+## Maintenance
+
+| Action | | Arguments | What it does |
+| --- | --- | --- | --- |
+| `mover_status` | H |  | Whether the mover runs. `disks_to_empty` lists disks it would also empty |
+| `mover_start` | H! |  | Start the mover |
+| `mover_stop` | H! |  | Stop it. Files not moved yet stay where they are |
+| `smart_report` | H | **`disk`**, `wake_disk` | SMART health, attributes, error log and self-test results of one disk, as text |
+| `smart_test` | H! | **`disk`**, `long`, `wake_disk` | Start a self-test on the disk itself. Short unless `long=true`, which takes hours. Only the long one is confirmed |
+| `smart_test_stop` | H | **`disk`** | End a self-test |
+| `snapshot_list` | H |  | Snapshots, and `shares_that_can_have_them` |
+| `snapshot_take` | H | **`disk`**, **`share`** | Snapshot one share on one disk or pool. Not a backup |
+| `snapshot_delete` | H! | **`disk`**, **`share`**, **`snapshot`** | Delete a snapshot this server took |
+| `share_create` | H! | **`new_share`** | New share with default settings. Unraid chooses its disk or pool, which the answer names |
+
+## App backups and cleanup
+
+| Action | | Arguments | What it does |
+| --- | --- | --- | --- |
+| `app_backups` | H |  | Backups of this server and of the Appdata Backup plugin |
+| `app_backup` | H! | **`app`**, **`share`**, `dry_run` | Back up an app's appdata and template to a share. Stops the app meanwhile. `dry_run=true` only returns the plan |
+| `app_backup_check` | H | **`backup`** | Unpack a backup and test it |
+| `app_restore` | H! | **`backup`** | Replace an app's data with a backup. The old data is kept beside it |
+| `cleanup_find` | H |  | Look for what removed apps left behind |
+| `cleanup_set_aside` | H! | **`folder`** | Move an unused folder out of appdata. Frees no space yet |
+| `cleanup_put_back` | H! | **`set_aside`** | Undo that |
+| `cleanup_delete` | H! | **`set_aside`** | Delete a folder set aside at least a day ago |
+| `task_status` | H |  | Progress, then the result, of the last backup, check, restore or cleanup job |
+| `task_cancel` | H |  | Stop that job |
+
+## User scripts
+
+| Action | | Arguments | What it does |
+| --- | --- | --- | --- |
+| `script_list` | H |  | User scripts and which ones the owner allowed |
+| `script_run` | H! | **`script_name`** | Run an allowed script as root |
+| `script_log` | H | **`script_name`** | The end of what it printed |
 
 ## Docker
 
@@ -115,6 +160,9 @@ Folders on Unraid's Docker page. They change the layout, not the containers. No 
 | Action | | Arguments | What it does |
 | --- | --- | --- | --- |
 | `health_check` | R |  | One report on what's wrong, most serious first, with evidence, likely causes and what couldn't be checked |
+| `upgrade_check` | R | `version` | What a newer Unraid would break: plugins by strength of evidence, known issues, rollback notes. The newest release if `version` is left out |
+| `metric_history` | R | `metric`, `hours` | CPU, memory, and each disk's temperature, free space and errors over time. `metric` is the start of a name, such as `temp_c:` or `free_bytes:disk1`. Up to three series come with points |
+| `config_changes` | R | `days` | What changed in settings, shares, apps, plugins and disks, and between which hours |
 | `info` | R |  | OS, CPU, memory layout, Unraid and kernel versions |
 | `metrics` | R |  | CPU, memory and temperature sensors right now. `unit` is `CELSIUS`, `FAHRENHEIT`, `KELVIN` or `RANKINE` |
 | `server` | R |  | Name, addresses, online status |

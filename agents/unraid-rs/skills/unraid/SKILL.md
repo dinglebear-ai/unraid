@@ -50,7 +50,7 @@ Reads are free. For changes, what matters is whether the user already decided.
 - **They asked, but you found something they may not know** that changes the picture,
   such as a parity check that's already running: tell them before you act.
 
-The server asks for confirmation itself before 31 actions, marked **W!** in the reference.
+The server asks for confirmation itself before 42 actions, marked **W!** or **H!** in the reference.
 Call the action and let that prompt be the question: it names the container, VM or
 API key where it can, and lists every value that will be sent. Send only the parameters the
 action takes, because an unknown or mistyped one is refused before the user is asked, and so
@@ -198,19 +198,84 @@ for another way: without it there are only totals per disk.
 - **`stuck_files`** are on a disk where the share's setting makes the mover leave them. Running
   the mover doesn't fix that.
 - Folder names can be private, so show what was asked for.
-- With several servers it works for one, the box this server is installed on. For another it says
-  so, and there's no other way to scan that one.
+- **Each box needs its own helper.** With several servers, name the one the user means. If that box
+  has none, the call says so and `status` shows which do. Only the owner can add one, starting with
+  `runraid --server <name> host add` on the machine this server runs on. Tell them that. Don't try it
+  yourself, and don't answer with another box's figures.
 
-There is no action to run the mover or a SMART self-test, create or edit containers,
-VMs or shares, take snapshots, delete one notification, read files other than logs, or
-run a command. Say so and point to the Unraid web page instead of trying a near match:
-`delete_archived_notifications`, for one, deletes the whole archive.
+## Upgrading Unraid
+
+`upgrade_check` answers "will the new version break anything?". It works without the helper.
+
+- **Never call an upgrade safe.** Give the strength of each group as it stands: `certain`,
+  `strong`, `likely`. A `likely` line is often just a mention, so read it before you call it a
+  problem.
+- **Name the plugins under `no_information`.** Nothing was found about them, good or bad.
+- **Pass on `before_you_upgrade` and `not_checked`,** and advise a new boot drive backup.
+- **It can't upgrade anything.** That's done on the Unraid web page.
+
+## What changed, and how it was before
+
+`config_changes` and `metric_history` only know what was recorded while the owner had history
+on. If it's off, say where to turn it on, and that it can't look back before that.
+
+- **A change near a problem isn't its cause.** Say that it happened between those two times.
+- **An app's `id` changed** means it was updated, edited or reinstalled, not which of them.
+- **Give a forecast with its `based_on_days`.** With no forecast, don't work one out yourself.
+- **Mention gaps** that touch the time the user asks about. Nothing is known about them.
+
+## What's exposed
+
+`security_check` also needs the helper, with a switch of its own. It reports settings, not bugs.
+
+- **No findings isn't "secure".** Say what `not_checked` lists, above all that it can't see the
+  router's port forwards or known bugs inside apps.
+- **"On the network" means the user's own network,** not the internet, unless a finding says so.
+- **Some findings are choices.** A public media share or a privileged app may be what the user
+  wants, so explain the risk and let them decide. Change nothing because of a finding.
+
+## Changes on the box itself
+
+The mover, SMART self-tests, snapshots, app backups, cleanup, user scripts and new shares also need
+the helper, each with a switch of its own. An action that isn't listed is off: say which switch in
+Settings > Unraid MCP turns it on.
+
+- **Long jobs go on after the reply.** `app_backup`, `app_backup_check`, `app_restore`,
+  `cleanup_find` and `cleanup_delete` only start one. Ask `task_status` for the result, and don't
+  call the job done before its `state` is `done`.
+- **A failed job can leave an app stopped.** If `error` says so, tell the user first.
+- **Backup:** use `dry_run=true` first and name what is under `not_part_of_it` and
+  `apps_that_may_open_the_backup`, because a backup can hold passwords. Say so too if `cant_be_restored_from_here` names a folder or
+  `apps_that_need_a_restart_after_it` names an app. Ask which share to use. A backup nobody checked isn't known to be good, so offer `app_backup_check`. `passed` doesn't
+  cover what is in `not_checked`.
+- **Snapshots aren't backups,** because they are on the same disk.
+- **Cleanup:** only `unused_folders` can be set aside. Explain `why_not_offered` for the rest and
+  don't suggest deleting those another way. Setting aside frees no space. Deleting takes a day's
+  wait and its own yes.
+- **Mover:** it won't fix `stuck_files`. If `disks_to_empty` has any, the user starts it on the web
+  page.
+- **SMART:** the short test takes about two minutes, the long one hours. Read the result with
+  `smart_report`. A test that passes doesn't promise a healthy disk.
+- **User scripts:** run only the one the user asked for. Only the owner can allow one, and an exit
+  code isn't known, so read `script_log` and say what it shows.
+
+There is no action to create or edit containers or VMs, change or delete a share, go back to a
+snapshot, delete one notification, read files other than logs, or run a command. Say so and point
+to the Unraid web page instead of trying a near match: `delete_archived_notifications`, for one,
+deletes the whole archive.
 
 ## Common jobs
 
 | Job | Calls |
 | --- | --- |
 | Quick health check | `health_check` |
+| What's exposed? | `security_check` |
+| Back up an app | `app_backup(dry_run=true)`, then `app_backup`, `task_status`, and `app_backup_check` with the backup's name |
+| What can I clean up? | `cleanup_find`, then `task_status` |
+| Test a disk | `smart_test(disk=...)`. If `test_running` is true, `smart_report` after two minutes. If not, the `answer` says why |
+| Can I upgrade Unraid? | `upgrade_check` |
+| What changed since yesterday? | `config_changes` with `days=2` |
+| When will a disk be full? | `metric_history` with `metric=free_bytes:` and `hours=720` |
 | Is a disk failing? | `health_check`, then `array` for its counters or `log_file` on the syslog for more lines |
 | Why did a container stop? | `health_check` or `docker` for its ID and exit status, then `docker_logs` with that ID and `tail=200` |
 | Update a container | `docker` (`isUpdateAvailable`), `docker_update_container`, then `docker` again. `refresh_docker_digests` rechecks what's available |

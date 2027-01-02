@@ -47,6 +47,18 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
         scope: Scope::Read,
     },
     ActionSpec {
+        name: "upgrade_check",
+        scope: Scope::Read,
+    },
+    ActionSpec {
+        name: "metric_history",
+        scope: Scope::Read,
+    },
+    ActionSpec {
+        name: "config_changes",
+        scope: Scope::Read,
+    },
+    ActionSpec {
         name: "app_search",
         scope: Scope::Read,
     },
@@ -631,6 +643,102 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
         scope: Scope::Host,
     },
     ActionSpec {
+        name: "security_check",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "mover_status",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "mover_start",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "mover_stop",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "smart_report",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "smart_test",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "smart_test_stop",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "snapshot_list",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "snapshot_take",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "snapshot_delete",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "app_backups",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "app_backup",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "app_backup_check",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "app_restore",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "task_status",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "task_cancel",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "cleanup_find",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "cleanup_set_aside",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "cleanup_put_back",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "cleanup_delete",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "script_list",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "script_run",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "script_log",
+        scope: Scope::Host,
+    },
+    ActionSpec {
+        name: "share_create",
+        scope: Scope::Host,
+    },
+    ActionSpec {
         name: "servers_configured",
         scope: Scope::Read,
     },
@@ -646,7 +754,12 @@ pub(super) const ACTIONS: &[ActionSpec] = &[
 ];
 
 /// Read actions that ask Unraid for more than one GraphQL query. They have their own tests.
-const NOT_ONE_QUERY: &[&str] = &["health_check"];
+const NOT_ONE_QUERY: &[&str] = &[
+    "health_check",
+    "upgrade_check",
+    "metric_history",
+    "config_changes",
+];
 
 /// The upstream-GraphQL-backed data actions (every read-only action that is one
 /// query, so not the local ones or [`NOT_ONE_QUERY`]). Re-exported so
@@ -822,9 +935,23 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 "disks": { "type": "array", "items": { "type": "string" }, "description": "Array disk and pool names, or omit for all (disk_usage)." },
                 "wake_disks": { "type": "boolean", "description": "Also read sleeping disks, which wakes them (disk_usage)." },
                 "max_minutes": { "type": "integer", "description": "Stop the scan after this long, 1-240, default 30 (disk_usage)." },
-                "dry_run": { "type": "boolean", "description": "Only say what a scan would read (disk_usage)." },
-                "share": { "type": "string", "description": "Show one share (disk_usage_result)." },
-                "depth": { "type": "integer", "description": "Folder levels to show, 1-3, default 2 (disk_usage_result)." }
+                "dry_run": { "type": "boolean", "description": "Only say what would be read or stopped (disk_usage, app_backup)." },
+                "share": { "type": "string", "description": "A share's name: the one to show (disk_usage_result) or to work on (snapshot_*)." },
+                "depth": { "type": "integer", "description": "Folder levels to show, 1-3, default 2 (disk_usage_result)." },
+                "metric": { "type": "string", "description": "Start of a series name: cpu_percent, memory_percent, temp_c:<disk>, free_bytes:<disk> or errors:<disk>. Omit for all (metric_history)." },
+                "hours": { "type": "integer", "minimum": 1, "maximum": 4320, "description": "How far back, default 24 (metric_history)." },
+                "days": { "type": "integer", "minimum": 1, "maximum": 365, "description": "How far back, default 7 (config_changes)." },
+                "disk": { "type": "string", "description": "A disk or pool by Unraid's name for it, such as disk1 or cache (smart_*, snapshot_*)." },
+                "long": { "type": "boolean", "description": "Test the whole surface, which takes hours, not two minutes (smart_test)." },
+                "wake_disk": { "type": "boolean", "description": "Go on if the disk is asleep, which wakes it (smart_report, smart_test)." },
+                "app": { "type": "string", "description": "A Docker app's name (app_backup)." },
+                "backup": { "type": "string", "description": "A backup's name from app_backups (app_backup_check, app_restore)." },
+                "folder": { "type": "string", "description": "The name of an unused folder from cleanup_find (cleanup_set_aside)." },
+                "set_aside": { "type": "string", "description": "The name that cleanup_find shows under set_aside (cleanup_put_back, cleanup_delete)." },
+                "script_name": { "type": "string", "description": "A script's name from script_list (script_run, script_log)." },
+                "new_share": { "type": "string", "description": "The name for a new share (share_create)." },
+                "snapshot": { "type": "string", "description": "A snapshot's name from snapshot_list (snapshot_delete)." },
+                "version": { "type": "string", "description": "Unraid release to compare with, or omit for the newest (upgrade_check)." }
     })
     .as_object()
     .expect("tool properties must be a JSON object")
@@ -924,7 +1051,7 @@ fn atomic_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                     "readOnlyHint": read_only,
                     "destructiveHint": destructive,
                     "idempotentHint": idempotent_hint(spec),
-                    "openWorldHint": *action == "app_search"
+                    "openWorldHint": matches!(*action, "app_search" | "upgrade_check")
                 }
             })
         })
@@ -1042,10 +1169,20 @@ const NON_IDEMPOTENT_WRITE_ACTIONS: &[&str] = &[
     "initiate_flash_backup",
 ];
 
+/// Host actions that do their work again when they are asked again.
+const NON_IDEMPOTENT_HOST_ACTIONS: &[&str] = &[
+    "app_backup",
+    "app_restore",
+    "mover_start",
+    "script_run",
+    "smart_test",
+    "snapshot_take",
+];
+
 fn idempotent_hint(spec: &ActionSpec) -> bool {
     match spec.scope {
-        // Asking for a scan twice doesn't start a second one.
-        Scope::None | Scope::Read | Scope::Host => true,
+        Scope::None | Scope::Read => true,
+        Scope::Host => !NON_IDEMPOTENT_HOST_ACTIONS.contains(&spec.name),
         Scope::Write => {
             if IDEMPOTENT_WRITE_ACTIONS.contains(&spec.name) {
                 true
@@ -1315,6 +1452,20 @@ mod tests {
             .map(|spec| spec.name)
             .collect::<HashSet<_>>();
         assert_eq!(classified, writes, "every write action must be classified");
+    }
+
+    #[test]
+    fn host_actions_that_repeat_their_work_say_so() {
+        let hint = |name: &str| {
+            let spec = ACTIONS.iter().find(|spec| spec.name == name);
+            idempotent_hint(spec.expect(name))
+        };
+        for name in NON_IDEMPOTENT_HOST_ACTIONS {
+            assert!(!hint(name), "{name}");
+        }
+        for name in ["security_check", "mover_stop", "snapshot_delete"] {
+            assert!(hint(name), "{name}");
+        }
     }
 
     /// help must be present in the canonical list (it is reachable with no scope).

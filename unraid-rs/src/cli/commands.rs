@@ -199,6 +199,8 @@ pub enum CliCommand {
     /// Lists the configured servers. Not a service method: it asks all of them.
     ServersConfigured,
     Doctor,
+    /// Says how to let this server use the host helper on a server's box.
+    HostAdd,
     Setup(SetupCommand),
 }
 

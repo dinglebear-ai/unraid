@@ -266,6 +266,9 @@ Selectors are applied to canonical actions before projection, so the same `[mcp.
 | Action | Description | Required params | Optional params |
 |---|---|---|---|
 | `health_check` | One report on what's wrong: disks, parity, disk temperatures, space, containers, UPS, alerts and syslog errors. See [Health check](#health-check). | none | none |
+| `upgrade_check` | What a newer Unraid would break or change on this server. See [Upgrade check](#upgrade-check). | none | `version` |
+| `metric_history` | CPU, memory and disk readings over time, with a forecast of when disks fill up. See [History](#history). | none | `metric`, `hours` |
+| `config_changes` | Which settings, shares, apps, plugins and disks changed, and when. See [History](#history). | none | `days` |
 | `app_search` | Search Community Applications for Docker apps and plugins. See [App search](#app-search). | `query` | `kind`, `limit`, `offset` |
 | `array` | Array state, disk health, parity check status, and capacity. | none | none |
 | `disks` | Physical disks with SMART status, temperature, size, interface, and partitions. | none | `limit`, `offset`, `name` |
@@ -296,6 +299,51 @@ one call. It only reads.
 
 The syslog check reads the newest 5,000 lines of `/var/log/syslog`, which Unraid starts
 afresh at each boot.
+
+### Upgrade Check
+
+`upgrade_check` compares your server with a newer Unraid release, or with one you name in
+`version`. It only reads, and never says that an upgrade is safe.
+
+- **Installed plugins** are sorted by the evidence against them. `certain`: the plugin's own
+  file or the new release's start-up script rules it out. `strong`: Community Applications
+  marks it. `likely`: release notes mention it, or its installed version decides and isn't
+  known. All others are named under `no_information`.
+- **Release notes** of every release in between are read for known issues and rolling back,
+  each quoted with its link.
+- **Before you upgrade** lists disabled disks. With the host helper's **Upgrade check
+  details** it also covers each plugin's own version limit, free space on the boot drive, and
+  changes to its start-up file and driver settings.
+- **`not_checked`** names what it couldn't see. How old your boot drive backup is always
+  stays there, because Unraid keeps no record.
+- **Internet access:** it reads `releases.unraid.net`, `raw.githubusercontent.com` and the
+  app list. Your plugin names are compared on this server and aren't sent anywhere. To turn
+  it off, add `upgrade_check` to `UNRAID_RMCP_DISABLED_TOOLS`.
+
+There is no CLI command for it.
+
+### History
+
+Unraid keeps no record of past readings or settings. With **Keep history** on (or
+`UNRAID_RMCP_HISTORY=true`), this server does, in `history.db` in its data directory. It is off
+by default, starts from the moment you turn it on, and needs the HTTP server, not stdio.
+
+- **`metric_history`** has CPU and memory use, and each disk's temperature, free space and error
+  count. Each minute is kept for two days and each hour for 180 days. `metric` picks a series,
+  such as `free_bytes:disk1`.
+- **Forecasts** say when a disk would be full if it kept filling as it did, and how many days of
+  readings that is based on. There is none from fewer than three days.
+- **Gaps** are listed. They are times when this server or Unraid's API was down.
+- **Another box:** readings are kept under the server's name in this server's settings. Delete
+  `history.db` if you point that name, or an unnamed server, at another box.
+- **`config_changes`** compares settings, shares, apps, plugins and disks once an hour, and keeps
+  the differences for a year. It can't say who made a change.
+- **Files:** with the host helper's **Change log of files**, it also covers settings files on the
+  boot drive. Values that could be secret are left out. For app templates, passwords and the
+  start-up file it only notes that they were edited. Only callers with `unraid:host` see these.
+- **Disks:** readings wake no sleeping disk. But the file is written every minute, so keep the
+  data directory on a pool, not on an array disk that you want to sleep.
+- **Turned-off actions** aren't recorded. `UNRAID_RMCP_DISABLED_TOOLS=docker` leaves out apps.
 
 ### App Search
 
@@ -392,7 +440,10 @@ runraid setup check [--json]
 runraid setup repair [--json]
 ```
 
-`status` is MCP-only; `setup` and `doctor` are CLI-only.
+These actions are MCP-only: `status`, `app_search`, `upgrade_check`, `metric_history`,
+`config_changes` and everything that needs the [host helper](#host-helper). `setup`, `doctor` and
+`runraid host add`, which pairs this server with [another box](#helpers-on-other-boxes), are
+CLI-only.
 
 ## Configuration
 
@@ -419,8 +470,10 @@ inherit persisted `.env` values instead of clearing them. A present but malforme
 | `UNRAID_RMCP_PROJECTION` | `legacy` | MCP tool projection: `legacy`, `atomic`, or `both`. |
 | `UNRAID_RMCP_ENABLED_TOOLS` | unset | Comma-separated MCP tool/action allowlist; empty means all. |
 | `UNRAID_RMCP_DISABLED_TOOLS` | unset | Comma-separated MCP tool/action denylist; deny rules win. |
+| `UNRAID_RMCP_HISTORY` | `false` | Keep readings and changes to settings for [history](#history). |
 | `UNRAID_RMCP_ALLOW_HOST_ACTIONS` | `false` | Let this server grant `unraid:host`, which the [host helper](#host-helper) actions need. |
 | `UNRAID_HELPER_SOCKET` | unset | Local socket of the host helper. The Unraid plugin sets it. |
+| `UNRAID_HELPER_SSH` | unset | Address and SSH host key of the first server's box, for [its host helper](#helpers-on-other-boxes). Named servers use `UNRAID_SERVER_<NAME>_HELPER_SSH`. |
 | `UNRAID_RMCP_SERVER_NAME` | `unraid-rmcp` | Advertised MCP server name. |
 | `UNRAID_RMCP_TOKEN` | unset | Static bearer token for HTTP MCP. |
 | `UNRAID_RMCP_NO_AUTH` | `false` | Disable auth only for loopback development. |
@@ -523,18 +576,56 @@ It is off until you switch it on in **Settings > Unraid MCP**, under **Host
 helper**. Three switches have to be on:
 
 1. **Run the host helper** starts the process.
-2. **Disk usage** allows that group of actions. The MCP server can't change this
-   or the first switch.
+2. One switch for each group of actions below, such as **Disk usage** or **App backups**.
+   **Upgrade check details** adds to `upgrade_check`, and **Change log of files** adds to
+   `config_changes`. The MCP server can't change these or the first switch. Each switch also
+   gives the helper only the root rights that its group needs.
 3. **Let MCP clients use it** lets this server grant the `unraid:host` scope.
 
 Host actions also need sign-in, so they are unavailable over stdio, with HTTP auth
 disabled, and on a loopback bind. While they can't be used they are left out of the
-tool list, and `status` says why. Everything else works the same without the helper.
+tool list, and `status` says why. With a [paired box](#helpers-on-other-boxes) they stay in
+the list, and a call that can't run says why. Everything else works the same without the helper.
 
 The helper works only for the box it runs on. With [several servers](#several-unraid-servers),
-name that box's server: a call for any other is refused. The helper compares its own
+name that box's server: a call for any other is refused, unless that box is
+[paired](#helpers-on-other-boxes). The helper compares its own
 GUIDs with the ones that server's Unraid API reports, so it doesn't matter which
 address you use, and host actions need that API to answer.
+
+### Helpers on other boxes
+
+A helper on another Unraid box answers this server over SSH once that box's owner lets
+it in. This is also how a server that doesn't run on Unraid, such as the container or
+the npm package, gets host actions. The box needs the Unraid MCP plugin, whose own
+server can stay off, and SSH switched on.
+
+1. Add the box as [a server](#several-unraid-servers) if it isn't one yet, then run
+   `runraid --server shart host add`. It makes an SSH key for this server the first time
+   and prints a link to the box's settings page. Leave `--server` out if you only have one.
+2. Open the link and sign in. Under **Other servers**, compare the fingerprint, give this
+   server a name and choose **Allow this server**. Under **Host helper**, switch on what it
+   may use.
+3. Copy the line the page shows into this server's settings and restart it:
+
+   ```bash
+   UNRAID_SERVER_SHART_HELPER_SSH='shart.lan:22 ssh-ed25519 AAAA...'
+   UNRAID_RMCP_ALLOW_HOST_ACTIONS=true
+   ```
+
+   For the first server the variable is `UNRAID_HELPER_SSH`. In `config.toml` it is
+   `ssh` in `[unraid.helper]` or `[servers.shart.helper]`.
+
+- The key can do one thing on the box: pass a request to the helper. It opens no shell
+  and forwards nothing, and the helper makes the same checks as for a local request.
+- The line holds the box's own SSH host key, so a machine that takes over its address is
+  refused, from the first connection.
+- The key is `host-helper-ssh-key` in the data directory. Keep it private. In a container,
+  that directory has to be a volume, or the key is gone with the container.
+- To stop, choose **Remove** on the box's settings page. The key gets no new connection from
+  then on. One that is already open ends by itself; to cut it at once, switch the host helper off.
+  Then take the line out of this server's settings.
+- No MCP client can add, allow or remove a box.
 
 ### Disk usage
 
@@ -555,6 +646,90 @@ address you use, and host actions need that API to answer.
 - Snapshots and copies that share blocks aren't told apart, so a disk's own used figure
   can differ. The result shows both.
 
+### Security check
+
+`security_check` reports what the box's settings leave open. It takes no arguments and only
+reads.
+
+- Settings: shares and the boot drive that guests can open over SMB or NFS, a missing root
+  password, Telnet, UPnP, a web page without encryption, and Unraid Connect's remote access.
+- Apps: which ones are privileged or were given Docker's socket, and which listen on your
+  network, also through another app's network.
+- It can't see your router's port forwards and doesn't look for known bugs inside apps. It also
+  doesn't look at SSH, VM screens, or other folders and devices that apps were given.
+  `not_checked` says so, along with anything it couldn't read.
+- It asks Docker and reads Unraid's files, and never returns a password or its hash.
+
+### Maintenance
+
+| Action | What it does | Arguments |
+|---|---|---|
+| `mover_status` | Whether the mover runs, and how far it is | none |
+| `mover_start`, `mover_stop` | Start or stop it, after you confirm | none |
+| `smart_report` | A disk's SMART health, error log and self-tests | `disk`, `wake_disk` |
+| `smart_test` | Have a disk test itself: about two minutes, or hours with `long`, which you confirm | `disk`, `long`, `wake_disk` |
+| `smart_test_stop` | End a self-test | `disk` |
+| `snapshot_list` | Snapshots, and the shares that can have them | none |
+| `snapshot_take` | Take a snapshot of one share on one ZFS or Btrfs disk or pool | `disk`, `share` |
+| `snapshot_delete` | Delete a snapshot this server took, after you confirm | `disk`, `share`, `snapshot` |
+| `share_create` | Make a share with Unraid's default settings, after you confirm | `new_share` |
+
+- The mover isn't started during a parity check, or while a disk is marked to be emptied.
+- Sleeping disks aren't woken for SMART unless `wake_disk` says so, and `snapshot_list` skips them.
+- `test_running` says whether the disk really started its test. Some can't.
+- A snapshot is refused on a disk that is 90% full, and past 50 per share. Nothing here goes
+  back to a snapshot. It is on the same disk as its share, so it isn't a backup.
+- A share needs its own ZFS dataset or Btrfs subvolume for this. Unraid gives every new share on
+  ZFS a dataset, but on Btrfs it makes a plain folder, so those have no snapshots.
+- A new share gets a free name only. Unraid chooses its disk or pool, which the answer names, and
+  its settings are changed on Unraid's own page.
+
+These, and the groups below, only make changes on Unraid 7.
+
+### App backups
+
+| Action | What it does | Arguments |
+|---|---|---|
+| `app_backup` | Back up one app's appdata folders and template to a share, after you confirm | `app`, `share`, `dry_run` |
+| `app_backups` | List backups, also those of the Appdata Backup plugin | none |
+| `app_backup_check` | Unpack a backup and test it | `backup` |
+| `app_restore` | Put a backup in place of the app's folders, after you confirm | `backup` |
+| `task_status`, `task_cancel` | Progress and result of the last long job, or stop it | none |
+
+- The app is stopped while its data is packed, and is started again even if the backup fails.
+- Only folders in the appdata share are included. The plan names what isn't, such as volumes.
+- An app that was made with `--rm` is refused while it runs, because Docker deletes it on stopping.
+- Backups are in `runraid-backups` in the share you choose. They can hold
+  passwords. Other users can't open them, but an app that runs as root and was given that share
+  can, and could also change them. The plan names such apps. Nothing here deletes backups.
+- A check compares checksums, reads the whole archive and runs SQLite's own check on each
+  database. It can't check PostgreSQL or MariaDB, or whether the app starts.
+- A restore keeps the folders it replaces beside the new ones. It can't replace a folder that is a
+  ZFS dataset or has one in it; the plan of a backup names those. Backups of the Appdata Backup
+  plugin can be checked here but are restored on that plugin's page.
+- A job that writes doesn't start, and stops, when there is less than 5% or 5 GiB of space left.
+
+### Cleaning up after removed apps
+
+`cleanup_find` looks for appdata folders that nothing uses, and lists unused images and volumes.
+`task_status` has the result. A folder can then be set aside with `cleanup_set_aside`, put back
+with `cleanup_put_back`, and deleted a day later with `cleanup_delete`. You confirm each of
+those three.
+
+- A folder counts as used if a container, app template, Compose stack, VM, user script or
+  plugin setting mentions it. In doubt it is listed under `not_sure` and can't be touched.
+- Unraid keeps an app's template after the app is removed. Delete the template on the Docker
+  page first if the app won't come back.
+- This server's own `unraid-mcp` folder and its backups are never listed.
+- ZFS datasets and folders on several disks are only reported, and so are images and volumes.
+
+### User scripts
+
+`script_list`, `script_run` and `script_log` work with the User Scripts plugin. The owner allows
+scripts one by one in **Settings > Unraid MCP**. After an edit, a script has to be allowed again.
+Each run is confirmed, and a script's own rules, such as `noParity`, hold. Scripts run as root.
+They can't be created, edited, scheduled or given arguments from here.
+
 ## Safety And Trust Model
 
 - Unraid API keys are loaded from config/env only.
@@ -573,13 +748,13 @@ address you use, and host actions need that API to answer.
   form elicitation can confirm over stdio.
 - The client shows the form and returns the answer, so a confirmation is only as
   trustworthy as the client. It stops an agent working through a client that asks
-  you. It does not stop a program that holds an `unraid:admin` token and answers
-  its own form. Keep admin tokens out of an agent's reach, or disable actions with
+  you. It does not stop a program that holds an `unraid:admin` or `unraid:host` token
+  and answers its own form. Keep such tokens out of an agent's reach, or disable actions with
   the tool policy.
 - Ordinary mutations remain directly available after `unraid:admin` authorization;
   the server does not add a second confirmation parameter or disable writes.
 - The host helper takes a fixed set of typed requests. None carries a command or a
-  path, and names are checked against the disks and shares Unraid lists.
+  path, and names are checked against lists from Unraid, Docker and the owner.
 - The helper limits what an agent can do, not what a stolen Unraid API key can. An
   admin key can install a plugin through the Unraid API, and plugins run as root.
 - `log_file` reads through the Unraid GraphQL API, not arbitrary local files.

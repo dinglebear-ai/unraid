@@ -177,7 +177,7 @@ jobs:
           fi
           grep -qx 'src/main.rs' <<<"$files"
           grep -qx 'schema/unraid-schema.graphql' <<<"$files"
-          test "$(wc -l <<<"$files")" -lt 90
+          test "$(wc -l <<<"$files")" -lt 120
 
   macos-arm64:
     name: Apple Silicon CLI

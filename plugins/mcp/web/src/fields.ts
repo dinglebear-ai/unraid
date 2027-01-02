@@ -156,6 +156,12 @@ export const SECTIONS: Section[] = [
         mono: true,
         placeholder: "vm_reset,array_stop",
       },
+      {
+        key: "UNRAID_RMCP_HISTORY",
+        label: "Keep history",
+        help: "Records CPU, memory and disk readings every minute and changes to settings every hour, so MCP clients can ask what changed. It writes to this plugin's appdata folder every minute, which keeps the disk under it awake. Turning it off keeps what was recorded.",
+        kind: "toggle",
+      },
     ],
   },
   {
@@ -165,13 +171,73 @@ export const SECTIONS: Section[] = [
       {
         key: "HOST_HELPER",
         label: "Run the host helper",
-        help: "A small root process that does what the Unraid API can't. It listens on this server only, never on the network, and does nothing until a switch below is on. The MCP server can't change these switches.",
+        help: "A small root process that does what the Unraid API can't. It never listens on the network, and does nothing until a switch below is on. The MCP server can't change these switches.",
         kind: "toggle",
       },
       {
         key: "HOST_HELPER_DISK_USAGE",
         label: "Disk usage",
         help: "Lets the helper add up what fills your disks. It only reads, and it skips sleeping disks unless a request asks for them. Results include share names and the top two levels of folder names in each share.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_SECURITY_CHECK",
+        label: "Security check",
+        help: "Lets the helper report what is exposed: shares open to guests, a missing root password, remote access, and apps that are privileged, control Docker or listen on your network. It only reads, and never returns a password or its hash.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_UPGRADE_CHECK",
+        label: "Upgrade check details",
+        help: "Lets the helper add to the upgrade check: the Unraid versions each plugin allows, free space on the boot drive, and whether its start-up file and driver settings were changed. It only reads, and never returns what is in those files.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_CHANGE_LOG",
+        label: "Change log of files",
+        help: "Lets the helper add the boot drive's settings files to the change log, which needs Keep history too. Values that could be secret are left out. For app templates, passwords and the start-up file it only notes that they were edited.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_MOVER",
+        label: "Mover",
+        help: "Lets the helper show whether the mover runs, and start and stop it. Starting it is refused while a parity check runs, and while a disk is marked to be emptied.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_SMART",
+        label: "Disk self-tests",
+        help: "Lets the helper read a disk's SMART report and have a disk test itself. It gives the helper the right to send commands straight to disks.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_SNAPSHOTS",
+        label: "Snapshots",
+        help: "Lets the helper take snapshots of shares on ZFS and Btrfs, and delete the ones it took. It can't go back to a snapshot.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_BACKUPS",
+        label: "App backups",
+        help: "Lets the helper back up one app's appdata and template to a share, test backups, and put one back. The app is stopped meanwhile. Backups can hold passwords, so choose a share that no app was given.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_CLEANUP",
+        label: "Clean up after removed apps",
+        help: "Lets the helper look for appdata folders that nothing uses. It can set one aside, and delete it a day later. In doubt it only reports a folder.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_USER_SCRIPTS",
+        label: "Run user scripts",
+        help: "Lets the helper run scripts of the User Scripts plugin that you allow one by one below. They run as root.",
+        kind: "toggle",
+      },
+      {
+        key: "HOST_HELPER_CREATE_SHARES",
+        label: "Create shares",
+        help: "Lets the helper make a new share with Unraid's default settings. It can't change or delete a share.",
         kind: "toggle",
       },
       {

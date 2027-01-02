@@ -6,7 +6,9 @@ use std::{collections::BTreeMap, sync::Arc};
 use tracing::info;
 
 use unraid_rmcp::{
-    config::{AuthMode, Config},
+    config::{AuthMode, Config, default_data_dir},
+    history::{self, History},
+    host::ssh,
     mcp::{self, AppState, AuthPolicy},
     observability::Counters,
     servers::{Access, UnraidServers},
@@ -38,6 +40,9 @@ async fn main() -> Result<()> {
                 .init();
             return unraid_rmcp::host::helper::run(rest).await;
         }
+        // Started by another server's SSH key. It reads no settings either.
+        #[cfg(target_os = "linux")]
+        [f] if f == "host-relay" => unraid_rmcp::host::relay::run().await,
         _ => {}
     }
 
@@ -143,6 +148,7 @@ async fn serve_mcp() -> Result<()> {
     let config = Config::load()?;
     validate_bind_security(&config)?;
     let state = build_state(config).await?;
+    history::start(&state);
 
     info!(
         bind = %state.config.bind_addr(),
@@ -177,6 +183,7 @@ async fn serve_stdio_mcp() -> Result<()> {
         auth_policy: AuthPolicy::LoopbackDev,
         servers,
         apps: Arc::default(),
+        history: None,
         counters: Counters::new(),
     };
     let svc = mcp::rmcp_server(state).serve(stdio()).await?;
@@ -226,17 +233,36 @@ async fn run_cli(mut args: Vec<String>) -> Result<()> {
     {
         eprintln!("Server: {name}");
     }
+    if matches!(cmd, cli::CliCommand::HostAdd) {
+        let (_, api_url, _) = server.service.raw_client_parts();
+        let key = ssh::public_key(&ssh::key_file())?;
+        let steps = ssh::pairing_steps(
+            server.identity.name(),
+            api_url,
+            &server.identity.helper_variable(),
+            &key,
+        )?;
+        println!("{steps}");
+        return Ok(());
+    }
     cli::run(&server.service, cmd, json).await
 }
 
 async fn build_state(config: Config) -> Result<AppState> {
     let auth_policy = build_auth_policy(&config).await?;
     let servers = UnraidServers::new(&config)?;
+    // A damaged history file is no reason to go without the rest of the server.
+    let history = config.mcp.history.then(|| {
+        History::open(&default_data_dir().join("history.db"))
+            .inspect_err(|error| tracing::error!(%error, "history is off: couldn't open its file"))
+    });
+    let history = history.and_then(Result::ok).map(Arc::new);
     Ok(AppState {
         config: config.mcp,
         auth_policy,
         servers,
         apps: Arc::default(),
+        history,
         counters: Counters::new(),
     })
 }
@@ -355,6 +381,8 @@ Several servers:
   unraid servers-configured [--json]    Configured servers and which ones answer
   unraid --server <name> <command>      Run a command on that server. A command
                                         that changes something always needs it.
+  unraid --server <name> host add       Let this server use the host helper on
+                                        that server's box, over SSH
 
 Core:
   unraid health-check [--json]          What's wrong with the server, in one report

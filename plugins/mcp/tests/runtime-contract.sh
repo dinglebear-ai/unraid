@@ -55,6 +55,12 @@ grep -Fq 'UNRAID_RMCP_PROJECTION must be legacy, atomic, or both' <<<"$projectio
 
 switch_output="$(php "$plugin_dir/tests/config-endpoint.php" invalid-switch)"
 grep -Fq 'HOST_HELPER must be true or false' <<<"$switch_output"
+key_output="$(php "$plugin_dir/tests/config-endpoint.php" key-already-there)"
+grep -Fq 'already in the SSH keys of root' <<<"$key_output"
+# Another server's request has to arrive as the user that the helper answers.
+grep -Fq -- "$(. "$plugin_dir/source/usr/local/emhttp/plugins/unraid-mcp/scripts/unraid-mcp-paths.sh" \
+    && echo "--reuid=${UNRAID_MCP_SERVER_UID} --regid=${UNRAID_MCP_SERVER_GID}")" \
+    "$plugin_dir/source/usr/local/emhttp/plugins/unraid-mcp/include/config.php"
 
 # Sourcing the environment must select the exact persistent directory without
 # creating /mnt/user paths merely for status/stop operations.
@@ -206,24 +212,38 @@ test_helper_switch() {
     # Read by the function above.
     # shellcheck disable=SC2034
     local SWITCHES_FILE="${fixture}/host-helper.cfg"
-    if switched_on; then
+    if switched_on HELPER; then
         echo "the helper was on with no switches file" >&2
         return 1
     fi
     printf 'HELPER="enabled"\r\nDISK_USAGE="disabled"\r\n' >"${SWITCHES_FILE}"
-    switched_on
+    switched_on HELPER
     local off
     for off in 'HELPER="disabled"' 'HELPER="true"' '#HELPER="enabled"' 'DISK_USAGE="enabled"' \
         $'HELPER="enabled"\nHELPER="disabled"' 'HELPER="$(echo enabled)"'; do
         printf '%s\n' "${off}" >"${SWITCHES_FILE}"
-        if switched_on; then
+        if switched_on HELPER; then
             echo "the helper was switched on by: ${off}" >&2
             return 1
         fi
     done
     rm -rf "${fixture}"
 }
+
+# Each right comes with the switch of the feature that needs it, and goes with it.
+test_helper_rights() {
+    local fixture
+    fixture="$(mktemp -d)"
+    eval "$(sed -n '/^switched_on() {/,/^}/p;/^rights() {/,/^}/p' "$helper_rc")"
+    local SWITCHES_FILE="${fixture}/host-helper.cfg"
+    printf 'HELPER="enabled"\nDISK_USAGE="enabled"\nSMART="disabled"\n' >"${SWITCHES_FILE}"
+    test "$(rights)" = "+dac_read_search"
+    printf 'SNAPSHOTS="enabled"\n' >>"${SWITCHES_FILE}"
+    test "$(rights)" = "+dac_read_search,+sys_admin,+fowner"
+    rm -rf "$fixture"
+}
 test_helper_switch
+test_helper_rights
 
 # Root must run the packaged binary only, with nothing taken from the MCP
 # server's settings.
@@ -231,7 +251,7 @@ if grep -Eq 'unraid-mcp-env\.sh|OVERLAY|appdata/' "$helper_rc"; then
     echo "the helper's script reaches for the MCP server's settings or binary" >&2
     exit 1
 fi
-grep -Fq -- '--bounding-set=-all,+dac_read_search' "$helper_rc"
+grep -Fq -- '--bounding-set="-all,$(rights)"' "$helper_rc"
 grep -Fq 'env -i' "$helper_rc"
 grep -Fq 'host-helper.cfg' "$verifier"
 grep -Fq 'rc.unraid-mcp-helper' "$verifier"

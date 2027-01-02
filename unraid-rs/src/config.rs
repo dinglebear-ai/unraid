@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroU64;
 
+use anyhow::Context;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -113,6 +115,9 @@ pub struct McpConfig {
     /// carries it, and an OAuth client may ask for it. Off by default, so a
     /// token issued before the owner turned this on gains nothing.
     pub allow_host_actions: bool,
+    /// Keep readings and changes to settings in the data directory
+    /// (UNRAID_RMCP_HISTORY). Only the HTTP server records.
+    pub history: bool,
     pub auth: AuthConfig,
 }
 
@@ -358,6 +363,7 @@ impl Default for McpConfig {
             projection: McpProjectionMode::default(),
             tools: McpToolsConfig::default(),
             allow_host_actions: false,
+            history: false,
             auth: AuthConfig::default(),
         }
     }
@@ -420,6 +426,7 @@ impl Config {
             "UNRAID_RMCP_ALLOW_HOST_ACTIONS",
             &mut config.mcp.allow_host_actions,
         )?;
+        env_bool("UNRAID_RMCP_HISTORY", &mut config.mcp.history)?;
         env_opt_str("UNRAID_RMCP_PUBLIC_URL", &mut config.mcp.auth.public_url);
         env_str(
             "UNRAID_RMCP_AUTH_ADMIN_EMAIL",
@@ -543,6 +550,16 @@ fn env_api(server: &ServerIdentity, api: &mut UnraidConfig) -> anyhow::Result<()
         &mut api.skip_tls_verify,
     )?;
     env_opt_str(&server.variable("CA_BUNDLE"), &mut api.ca_bundle);
+    let helper = server.helper_variable();
+    if let Some(value) = std::env::var(&helper)
+        .ok()
+        .filter(|value| !value.is_empty())
+    {
+        let target = value
+            .parse()
+            .with_context(|| format!("{helper} is not valid"))?;
+        api.helper.ssh = Some(target);
+    }
     env_parse(&server.variable("TIMEOUT_SECS"), &mut api.timeout_secs)
 }
 

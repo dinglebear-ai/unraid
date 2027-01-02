@@ -75,7 +75,7 @@ pub(super) fn action_is_enabled(config: &McpToolsConfig, action: &str) -> bool {
 
 /// Whether a deny rule names this action. Unlike [`action_is_enabled`], an action
 /// that is only missing from the allowlist doesn't count.
-pub(super) fn action_is_denied(config: &McpToolsConfig, action: &str) -> bool {
+pub(crate) fn action_is_denied(config: &McpToolsConfig, action: &str) -> bool {
     config
         .disabled
         .iter()

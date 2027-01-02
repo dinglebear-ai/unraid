@@ -67,7 +67,7 @@ pub(super) struct Storage {
     pub parity_running: bool,
 }
 
-fn read_ini(locations: &Locations, file: &str) -> Result<Vec<Section>, HostError> {
+pub(super) fn read_ini(locations: &Locations, file: &str) -> Result<Vec<Section>, HostError> {
     fs::read(locations.state.join(file))
         .map(|bytes| parse_ini(&String::from_utf8_lossy(&bytes)))
         .map_err(|error| {
@@ -78,8 +78,21 @@ fn read_ini(locations: &Locations, file: &str) -> Result<Vec<Section>, HostError
         })
 }
 
-fn find<'a>(sections: &'a [Section], key: &str) -> Option<&'a str> {
+pub(super) fn find<'a>(sections: &'a [Section], key: &str) -> Option<&'a str> {
     sections.iter().find_map(|section| section.get(key))
+}
+
+/// Refuse to change anything on a version of Unraid this wasn't written for.
+pub(super) fn known_version(locations: &Locations) -> Result<(), HostError> {
+    let vars = read_ini(locations, "var.ini")?;
+    let version = find(&vars, "version").unwrap_or("unknown");
+    if version.starts_with("7.") {
+        return Ok(());
+    }
+    Err(HostError::new(
+        ErrorCode::Unavailable,
+        format!("The helper only makes changes on Unraid version 7, and this box runs {version}."),
+    ))
 }
 
 /// Refuse a request that is meant for another Unraid box. The MCP server can
@@ -97,7 +110,7 @@ pub(super) fn ensure_this_box(locations: &Locations, boxes: &[String]) -> Result
     Err(HostError::new(
         ErrorCode::OtherBox,
         "This is about another Unraid box than the one the host helper runs on. It only works for \
-         the box that the Unraid MCP plugin is installed on.",
+         the box it is on. Another box needs the plugin too, and has to be paired with this server.",
     ))
 }
 
@@ -243,7 +256,7 @@ fn is_single_folder(name: &str) -> bool {
 pub(super) struct Mount {
     point: PathBuf,
     pub fs_type: String,
-    source: String,
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -272,6 +285,11 @@ impl Mounts {
     /// The file system mounted at exactly `path`. The newest one hides the rest.
     pub fn at(&self, path: &Path) -> Option<&Mount> {
         self.0.iter().rev().find(|mount| mount.point == path)
+    }
+
+    /// Whether anything is mounted at `path` or below it.
+    pub fn any_below(&self, path: &Path) -> bool {
+        self.0.iter().any(|mount| mount.point.starts_with(path))
     }
 
     /// Whether the mount at `path` is a ZFS dataset inside the pool or disk
@@ -311,13 +329,13 @@ fn unescape(field: &[u8]) -> Vec<u8> {
 // ── ini files ─────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Default)]
-struct Section {
-    name: String,
+pub(super) struct Section {
+    pub name: String,
     values: Vec<(String, String)>,
 }
 
 impl Section {
-    fn get(&self, key: &str) -> Option<&str> {
+    pub fn get(&self, key: &str) -> Option<&str> {
         self.values
             .iter()
             .rev()
@@ -328,7 +346,7 @@ impl Section {
 
 /// Parse `["section"]` headers and `key="value"` lines. A quoted value may run
 /// over several lines, and text inside it is never read as a header.
-fn parse_ini(text: &str) -> Vec<Section> {
+pub(super) fn parse_ini(text: &str) -> Vec<Section> {
     let mut sections = vec![Section::default()];
     let mut lines = text.lines();
     while let Some(line) = lines.next() {
