@@ -1,43 +1,47 @@
-# Tool Schema Documentation
+# The Tool's Parameters
 
 ## Overview
 
-Tool schemas in unraid-mcp are defined using Python type hints and Pydantic models, validated at runtime by FastMCP. The primary `unraid` tool uses `Literal` types for action routing and optional typed parameters for domain-specific operations.
+The schema of the `unraid` tool tells an app which parameters it takes. It comes from Python type hints, and FastMCP checks every call against it.
 
-## Action Type
+## Actions
 
 ```python
 UNRAID_ACTIONS = Literal[
     "array",
+    "connect",
     "customization",
     "disk",
     "docker",
     "health",
+    "help",
     "key",
     "live",
     "notification",
     "oidc",
+    "onboarding",
     "plugin",
     "rclone",
     "setting",
+    "subscriptions",
     "system",
     "user",
     "vm",
 ]
 ```
 
-This `Literal` type is registered as an enum in the MCP tool schema, ensuring clients can only pass valid action values.
+An app sees this as a fixed list, so it can only send one of these.
 
-## Tool Function Signature
+## All parameters
 
-The `unraid` tool accepts all possible parameters as optional keyword arguments:
+Only `action` is always needed. Each subaction uses the ones it needs and says so when one is missing:
 
 ```python
 async def unraid(
-    action: UNRAID_ACTIONS,           # Required: domain selector
-    subaction: str,                    # Required: operation within domain
-    ctx: Context | None = None,       # MCP context for elicitation
-    confirm: bool = False,            # Destructive action bypass
+    action: UNRAID_ACTIONS,
+    subaction: str = "",
+    ctx: Context | None = None,
+    confirm: bool = False,
     # system
     device_id: str | None = None,
     # array + disk
@@ -54,6 +58,10 @@ async def unraid(
     # docker
     container_id: str | None = None,
     network_id: str | None = None,
+    container_ids: list[str] | None = None,
+    with_image: bool = False,
+    autostart_entries: list[dict[str, Any]] | None = None,
+    organizer_input: dict[str, Any] | None = None,
     # vm
     vm_id: str | None = None,
     # notification
@@ -72,45 +80,61 @@ async def unraid(
     name: str | None = None,
     roles: list[str] | None = None,
     permissions: list[str] | None = None,
+    permissions_input: list[dict[str, Any]] | None = None,
     # plugin
     names: list[str] | None = None,
     bundled: bool = False,
     restart: bool = True,
+    url: str | None = None,
+    plugin_name: str | None = None,
+    forced: bool = False,
+    operation_id: str | None = None,
     # rclone
     provider_type: str | None = None,
     config_data: dict[str, Any] | None = None,
     # setting
     settings_input: dict[str, Any] | None = None,
     ups_config: dict[str, Any] | None = None,
+    config_input: dict[str, Any] | None = None,
+    comment: str | None = None,
+    sys_model: str | None = None,
+    # connect
+    connect_input: dict[str, Any] | None = None,
+    # onboarding
+    onboarding_input: dict[str, Any] | None = None,
     # customization
     theme_name: str | None = None,
+    locale: str | None = None,
     # oidc
     provider_id: str | None = None,
     token: str | None = None,
+    # subscriptions
+    subscription_query: str | None = None,
     # live
     path: str | None = None,
     collect_for: float = 5.0,
     timeout: float = 10.0,
+    # log filtering (disk/logs + live/log_tail)
+    level: str | None = None,
+    context: int = 2,
 ) -> dict[str, Any] | str:
 ```
 
-## Elicitation Models
+## The question before risky actions
 
-Elicitation is used only for destructive action confirmation. Credential setup is
-handled by the plugin's `userConfig` form + `setup plugin-hook` (no elicitation model).
-
-### Destructive action confirmation
+The server only asks a question before an action that can lose data or stop things. Your Unraid address
+and key are set in the plugin's form or the settings file.
 
 ```python
 class _ConfirmAction(BaseModel):
     confirmed: bool = Field(False, description="Check the box to confirm and proceed")
 ```
 
-Used by `elicit_destructive_confirmation()` to gate destructive operations.
+`elicit_destructive_confirmation()` shows it as a check box.
 
 ## GraphQL Query Organization
 
-Each domain module defines query dicts:
+Each area keeps its GraphQL requests in dicts:
 
 ```python
 # Example from _docker.py
@@ -125,11 +149,11 @@ _DOCKER_MUTATIONS = {
 }
 ```
 
-Mutations are handled with early-return blocks before the query dict lookup to prevent `KeyError`.
+Mutations (requests that change something) are handled first and return before the lookup in the query dict. Otherwise they would fail with a `KeyError`.
 
-## Destructive Action Sets
+## Risky actions
 
-Each domain with destructive operations defines a frozenset:
+Each area lists its risky subactions in a set:
 
 ```python
 _ARRAY_DESTRUCTIVE = {"stop_array", "remove_disk", "clear_disk_stats"}
@@ -174,6 +198,6 @@ _NOTIFICATION_DESTRUCTIVE = {"delete", "delete_archived"}
 
 ## See Also
 
-- [TOOLS.md](TOOLS.md) -- Full action/subaction reference
-- [PATTERNS.md](PATTERNS.md) -- Code patterns for query dict and handler organization
-- [../upstream/CLAUDE.md](../upstream/CLAUDE.md) -- GraphQL schema reference
+- [TOOLS.md](TOOLS.md): every action and subaction
+- [PATTERNS.md](PATTERNS.md): how the code is written
+- [../upstream/CLAUDE.md](../upstream/CLAUDE.md): Unraid's GraphQL schema

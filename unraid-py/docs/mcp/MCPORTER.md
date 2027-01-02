@@ -1,13 +1,12 @@
 # Live Smoke Testing
 
-End-to-end verification for `unraid-mcp` is split between the canonical live
-runner and the destructive-action mcporter harness.
+These tests run against a real Unraid server. There are 2: one that only reads, and one for actions
+that lose data or stop things.
 
-## Canonical Runner
+## The one that only reads
 
-Use [`tests/test_live.sh`](../../tests/test_live.sh) for non-destructive live
-coverage. It drives the MCP server directly with JSON-RPC over HTTP, Docker, or
-stdio; it does not require mcporter.
+[`tests/test_live.sh`](../../tests/test_live.sh) talks to the MCP server with JSON-RPC over HTTP, in
+Docker, or over stdio. It doesn't change anything on Unraid, and it doesn't need mcporter.
 
 ```bash
 ./tests/test_live.sh
@@ -18,42 +17,36 @@ stdio; it does not require mcporter.
 ./tests/test_live.sh --mode http --url https://unraid.example.internal/mcp --skip-auth
 ```
 
-The live tool phase covers read-only subactions across all domains. Schema-drift
-coverage includes:
+It calls subactions that only read, in every area. To notice changes in Unraid's API, it also tries:
 
 - `system/network_interfaces`
 - `onboarding/internal_boot_context`
 - `live/network_metrics`
 - `subscriptions/test_query` for `systemMetricsNetwork`
 
-Live API/config-dependent probes may report `SKIP` when the upstream appliance
-does not expose the newer field yet or an optional subsystem has no data. Skips
-are explicit in the summary so coverage gaps are visible without failing an
-otherwise healthy transport smoke-test.
+Some of these say `SKIP` when your Unraid doesn't have the newer field yet, or has nothing to show for
+it. The summary lists every skip, so you can see what wasn't tested. A skip doesn't make the run fail.
 
-See [`tests/TEST_COVERAGE.md`](../../tests/TEST_COVERAGE.md) for the full phase
-breakdown and assertion model.
+[`tests/TEST_COVERAGE.md`](../../tests/TEST_COVERAGE.md) describes every part and what it checks.
 
-## mcporter Harness
+## The one for risky actions
 
-mcporter is still used for destructive-action testing in
-[`tests/mcporter/test-destructive.sh`](../../tests/mcporter/test-destructive.sh).
-The script is dry-run by default and requires `--confirm` before it executes any
-destructive test case.
+[`tests/mcporter/test-destructive.sh`](../../tests/mcporter/test-destructive.sh) tests actions that lose
+data or stop things. It uses mcporter, a command-line tool that calls MCP servers. Without
+`--confirm` it only shows what it would do.
 
 ```bash
 ./tests/mcporter/test-destructive.sh
 ./tests/mcporter/test-destructive.sh --confirm
 ```
 
-The destructive harness uses create-to-delete patterns where safe, skips global
-blast-radius actions, and runs over stdio by spawning `uv run unraid-mcp-server`
-per call.
+Where it can, it makes something and then deletes that. It skips actions that would affect the whole
+server. Each call starts `uv run unraid-mcp-server` over stdio.
 
-## Operation Inventory
+## The list of requests
 
-Before adding or changing live smoke coverage, compare the script against the
-generated operation inventory and parity report:
+Before you add or change a live test, compare it with what the server can send and with
+Unraid's schema:
 
 ```bash
 scripts/list_graphql_operations.py
@@ -62,16 +55,15 @@ scripts/report_api_parity.py
 scripts/report_api_parity.py --json
 ```
 
-The inventory is derived from the same action/subaction query and mutation
-dictionaries used by the schema dispatch tests.
+The list comes from the same queries and mutations that the schema tests use.
 
-## CI Integration
+## In CI
 
-The CI MCP integration workflow runs `tests/test_live.sh` for same-repo pushes
-and PRs where the required Unraid secrets are available.
+The `mcp-integration` job in `ci.yml` runs `tests/test_live.sh` once a week, or when you start
+it by hand. It needs a runner that can reach an Unraid server. It doesn't run on pull requests.
 
 ## See Also
 
-- [TESTS.md](TESTS.md) -- Unit and specialized test suites
-- [CICD.md](CICD.md) -- CI workflow configuration
-- [../../tests/mcporter/README.md](../../tests/mcporter/README.md) -- mcporter-specific destructive test details
+- [TESTS.md](TESTS.md): the tests that need no server
+- [CICD.md](CICD.md): the workflows
+- [../../tests/mcporter/README.md](../../tests/mcporter/README.md): more on the risky actions

@@ -1,138 +1,122 @@
-# Rollback / Yank Runbook -- unraid-mcp
+# Taking Back a Bad Release: unraid-mcp
 
-What to do when a bad release ships. Merging the release-please PR fires a chain:
+What to do when a release is broken. Merging release-please's pull request starts this chain:
 
-1. **PyPI publish** -- `publish-pypi.yml` on the GitHub Release (`release: published`).
-2. **Docker publish** -- `docker-publish.yml` on the `v*` tag push.
-3. **MCP Registry publish** -- its independent job stamps `server.json` from the tag.
-4. **GitHub Release assets** -- the exact attested wheel, sdist, and `SHA256SUMS`.
+1. **PyPI**: `publish-pypi.yml` runs when the GitHub release is published.
+2. **Docker**: `docker-publish.yml` runs on the same release.
+3. **MCP Registry**: `mcp-registry.yml` runs on the same release and publishes `server.json`.
+4. **GitHub release**: gets the same signed wheel and source package, and `SHA256SUMS`.
 
-The published tool surface includes **destructive Unraid actions** (`array stop_array`,
-`array remove_disk`, `docker remove_container`, `vm force_stop`, `key delete`, ...). A bad
-release has real blast radius, so treat rollback as an incident, not housekeeping.
+This server can do things that **lose data or stop things** (`array stop_array`,
+`array remove_disk`, `docker remove_container`, `vm force_stop`, `key delete`, and more). A bad
+release can do real damage, so deal with it right away.
 
-> **First rule of releases:** versions are immutable. You cannot un-publish and re-use a
-> version number on any immutable channel. Recovery is always **yank/re-pin the bad
-> version + ship a forward-fix patch**, never "re-upload the same version with the fix."
+> **First rule of releases:** a version is used once. You cannot take a version off a channel
+> and use its number again. The way out is always to **hide the bad version, or go back to an
+> older one, and release a fix as a new version**. Never upload the same version again with the fix.
 
 ---
 
 ## Partial release recovery
 
-A channel failure after another channel succeeds is not a rollback. Keep the existing tag
-and source SHA, then rerun only the failed job in `Release Artifacts` or `Container Artifact`.
-The jobs reuse the internal artifact and reconcile existing channel state.
+If one channel failed after another one worked, you don't need to go back. Keep the tag and the
+commit it points to, and run only the failed job again in `Release Artifacts` or `Container Artifact`.
+The jobs use the files that were already built, and check what each channel already has.
 
-1. Download the workflow artifact and run `(cd dist && sha256sum --check SHA256SUMS)`.
-2. Inspect PyPI JSON, GitHub Release assets, the exact MCP Registry version endpoint,
-   and the GHCR semver digest to identify the missing channel.
-3. Rerun the failed channel job for the same `vX.Y.Z` tag.
-4. Rerun `Release Reconciliation`; completion requires matching checksums, versions,
-   and GHCR `X.Y.Z`/`latest` digests.
+1. Download the files from the workflow run and check them with
+   `(cd dist && sha256sum --check SHA256SUMS)`.
+2. Find the channel that misses the version. Look at PyPI's JSON, the files on the GitHub release,
+   that version in the MCP Registry, and the image's `X.Y.Z` tag on GHCR.
+3. Run the failed job again for the same `vX.Y.Z` tag.
+4. Run `Release Reconciliation` again. It passes only when the checksums and versions match and
+   the image's `X.Y.Z` and `latest` tags are the same image.
 
-If the internal artifact is gone, do not rebuild under the same version. Yank/deprecate
-the partial release and ship a forward-fix version.
+If the built files are gone, do not build them again under the same version. Hide the half-published
+release and release a fix as a new version.
 
 ---
 
-## 1. PyPI -- yank + forward-fix
+## 1. PyPI: hide it, then release a fix
 
-PyPI does **not** allow re-uploading files for a version, even after you delete or yank it.
-You cannot "fix `X.Y.Z` in place." Recovery is two independent actions:
+PyPI does **not** let you upload files for a version again, even after you delete or hide it. So
+you can't repair `X.Y.Z`. Do these 2 things.
 
-**Yank the bad version** (hides it from new resolves; existing pins that request it exactly
-still install it, so in-flight deployments don't break):
+**Hide the bad version.** PyPI calls this "yank". New installs then skip it. Anyone who asks for
+exactly that version still gets it, so setups that use it don't break.
 
-```bash
-# Via twine (preferred, scriptable)
-uv run twine yank unraid-mcp X.Y.Z --reason "broken release: <short reason>"
+Open `https://pypi.org/manage/project/unraid-mcp/release/X.Y.Z/`, choose **Yank**, and give a short
+reason. PyPI only offers this on its website.
 
-# Or via the web UI: pypi.org/manage/project/unraid-mcp/release/X.Y.Z/ -> "Yank"
-```
-
-**Ship a forward-fix patch.** release-please makes this fast -- land a `fix:` commit on
-`main`, merge the release PR it opens, and the chain republishes a clean `X.Y.(Z+1)`:
+**Release a fix.** Put a `fix:` commit on `main` and merge the release pull request that
+release-please opens. The chain then publishes a good `X.Y.(Z+1)`:
 
 ```bash
 git commit -m "fix: <what was broken in X.Y.Z>"
-# push -> merge the release-please PR -> publish-pypi.yml ships X.Y.(Z+1)
+# push -> merge release-please's pull request -> publish-pypi.yml publishes X.Y.(Z+1)
 ```
 
-Tell consumers to upgrade (`uvx unraid-mcp-server@X.Y.(Z+1)`, `uv add unraid-mcp@>=X.Y.(Z+1)`).
-Yanking alone does not move anyone forward; the patch is what fixes them.
+Tell people to update (`uvx unraid-mcp@X.Y.(Z+1)`, or `uv add "unraid-mcp>=X.Y.(Z+1)"`).
+Hiding a version doesn't move anyone to a new one. The fix does.
 
 ---
 
-## 2. Docker -- re-pin to a prior immutable tag/digest
+## 2. Docker: go back to an older image
 
-The GHCR image is at `ghcr.io/<owner>/unraid-mcp`. You cannot delete a tag and expect
-consumers to recover -- you tell them to **re-pin to a known-good prior image by digest**.
+The image is at `ghcr.io/dinglebear-ai/unraid-mcp`. Deleting a tag doesn't help people who
+already use it. Tell them to **go back to an older image that worked, by its digest**. A digest is
+an image's fingerprint, and it always names the same image.
 
-`docker/metadata-action` tags every build addressably, so a prior good build is always
-reachable even if the moving tags (`latest`, `X`, `X.Y`) now point at the bad release:
+Every release keeps its own tags, so you can still get an older good image when the moving tags
+(`latest`, `X`, `X.Y`) already point to the bad one:
 
-- `type=semver` -> `X.Y.Z`, `X.Y`, `X` (immutable version tags)
-- `type=sha` -> `sha-<commit>` (immutable per-commit tag)
-- every build is also addressable by `@sha256:<digest>`
+- `X.Y.Z` is that version
+- `sha-<commit>` is the image of that commit
+- `@sha256:<digest>` is that exact image
 
-**Recovery -- pin consumers to the prior digest:**
+**Go back to the older image:**
 
 ```bash
-# Find the last-good version's digest (use the prior X.Y.Z tag)
-docker buildx imagetools inspect ghcr.io/<owner>/unraid-mcp:<prior-version>
+# Find the digest of the last good version
+docker buildx imagetools inspect ghcr.io/dinglebear-ai/unraid-mcp:<prior-version>
 # -> copy the Digest: sha256:... line
 
-# Pin deployments to that immutable digest (compose / run)
-image: ghcr.io/<owner>/unraid-mcp@sha256:<prior-digest>
+# Use exactly that image (compose / run)
+image: ghcr.io/dinglebear-ai/unraid-mcp@sha256:<prior-digest>
 ```
 
-Pinning by `@sha256:...` (not a moving tag) guarantees the rolled-back deploy can't drift
-back onto the bad image. Then ship the forward-fix patch (section 1) so `latest`/`X.Y` move
-to a clean build, and consumers can return to tag-based pins.
+With `@sha256:...`, a setup can't move back to the bad image by itself. Then release the fix
+(section 1), so `latest` and `X.Y` point to a good image and people can use tags again.
 
-To list available tags/digests when you don't know the prior version:
+To list the tags when you don't know the older version:
 
 ```bash
-gh api /users/<owner>/packages/container/unraid-mcp/versions \
+gh api /orgs/dinglebear-ai/packages/container/unraid-mcp/versions \
   --jq '.[] | {tags: .metadata.container.tags, created: .created_at}'
 ```
 
 ---
 
-## 3. MCP Registry -- republish the prior version
+## 3. MCP Registry: release the fix
 
-The registry entry is driven by `server.json`, whose version is stamped from the git tag at
-publish time. Recovery is the same forward pattern: **republish the last-good version**, then
-let the forward-fix patch publish a clean newer one.
+The registry's entry comes from `server.json`, which has the real version in it. release-please
+changes that version together with the others. So the fix from section 1 also publishes a good entry
+with the newer version, and apps that ask for the latest get that one.
 
-```bash
-# Re-stamp server.json to the known-good prior version and republish
-jq --arg v "<prior-version>" '
-  .version = $v |
-  .packages = [.packages[] | if .registryType == "pypi" then .version = $v else . end]
-' server.json > server.tmp && mv server.tmp server.json
-
-./mcp-publisher login dns --domain example.internal --private-key "$MCP_PRIVATE_KEY"
-./mcp-publisher publish
-```
-
-In normal operation `server.json` is a `0.0.0` placeholder in-repo and is set from the tag by
-`publish-pypi.yml` -- only stamp it by hand for an out-of-band rollback republish. The forward-
-fix patch will publish the clean `X.Y.(Z+1)` through the normal chain.
+If only the registry step failed, run **MCP Registry** (`mcp-registry.yml`) by hand on GitHub. Choose
+the component `unraid-py`, and give the release's tag as `ref` and `expected-version`. It signs in to
+the registry with the key in the repo's secrets, for the domain `dinglebear.ai`. Do not change
+`server.json` by hand to publish an older version.
 
 ---
 
-## Prevention
+## How bad releases are caught
 
-These guards exist to catch a bad release before (or just after) it ships -- keep them green:
+These checks exist to catch a bad release before it goes out, or just after. Keep them passing:
 
-- **Version-sync guard.** Both `publish-pypi.yml` and `docker-publish.yml` assert the git tag
-  matches `pyproject.toml` before publishing, so a tag<->source drift fails the build instead
-  of shipping a mismatched version. `ci.yml`'s version-sync job checks the manifests on PRs.
-- **Trivy scan (advisory).** `docker-publish.yml` runs Trivy on the built image and uploads
-  SARIF to GitHub Security. It is **advisory** -- it surfaces CRITICAL/HIGH CVEs but does not
-  block the publish. Review the Security tab after a release; a flagged image is a candidate
-  for a forward-fix rebuild.
-- **Don't hand-edit versions.** Let release-please own the bump (see `docs/PUBLISHING.md` and
-  `docs/CHECKLIST.md`). Forward-fixing via a `fix:` commit is the supported fast path back to a
-  clean release.
+- **Same version everywhere.** `publish-pypi.yml` and `docker-publish.yml` check that the tag
+  and `pyproject.toml` have the same version before they publish. If not, the build fails.
+  On pull requests, the `version-sync` job in `ci.yml` checks the other files.
+- **Scan for known security problems.** The image is scanned before it is published. A High or
+  Critical problem that has a fix stops the release.
+- **No versions by hand.** release-please changes them (see [PUBLISHING.md](PUBLISHING.md) and
+  [CHECKLIST.md](CHECKLIST.md)). A `fix:` commit is the fast way back to a good release.

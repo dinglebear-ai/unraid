@@ -27,7 +27,7 @@ same way, and the full guide is [soma/docs/RUST.md](https://github.com/dinglebea
 ## Global Cargo config
 
 How fast builds are depends on `~/.cargo/config.toml` on your own computer. See [soma/docs/RUST.md](https://github.com/dinglebear-ai/soma/blob/main/docs/RUST.md)
-for how to tune the compiler and linker. CI uses the shared Kache @KACHE@ action on
+for how to tune the compiler and linker. CI uses the shared Kache 2.6.1 action on
 trusted Linux runners, with a runtime of its own for each job. Elsewhere it uses a
 Cargo cache that needs no keys. The cache's address comes from a variable of the
 organization. No keys or runner settings belong in this repository. CI for Apple
