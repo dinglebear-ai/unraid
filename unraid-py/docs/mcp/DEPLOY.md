@@ -125,12 +125,13 @@ If the container stops right away with `required environment variables not set`,
 
 ## Behind a reverse proxy
 
-A reverse proxy such as SWAG, nginx, Caddy or Traefik gives the server an HTTPS address. Point it at
-`http://unraid-mcp:6970/mcp`, from the same Docker network. For nginx:
+A reverse proxy such as SWAG, nginx, Caddy or Traefik gives the server an HTTPS address. Give the server a host name of
+its own, and send everything on it to `http://unraid-mcp:6970`, from the same Docker network. Signing in with Google uses
+more addresses than `/mcp`, such as `/auth/callback` and `/.well-known/`. For nginx:
 
 ```nginx
-location /mcp {
-    proxy_pass http://unraid-mcp:6970/mcp;
+location / {
+    proxy_pass http://unraid-mcp:6970;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -140,7 +141,7 @@ location /mcp {
 }
 ```
 
-Keep the token on, unless the proxy asks people to sign in itself.
+Your apps then connect to `https://<your host name>/mcp`. Keep the token on, unless the proxy asks people to sign in itself.
 
 ### If the proxy checks people instead
 
