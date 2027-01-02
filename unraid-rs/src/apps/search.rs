@@ -191,7 +191,8 @@ pub(super) fn search(feed: &Feed, text: &str, kind: Option<Kind>) -> Found {
             .collect();
         let hits = scores.iter().filter(|score| **score > 0).count();
         let mut score: u32 = scores.iter().sum();
-        if !whole.is_empty() && lowered.name == whole {
+        let is_name = !whole.is_empty() && lowered.name == whole;
+        if is_name {
             score += 100;
         } else if words.len() > 1 && lowered.name.contains(&whole) {
             score += 40;
@@ -201,7 +202,7 @@ pub(super) fn search(feed: &Feed, text: &str, kind: Option<Kind>) -> Found {
             // "password manager" as such beats a proxy manager with a password.
             score += 40;
         }
-        if hits == words.len() || score >= 100 {
+        if hits == words.len() || is_name {
             every_word.push((score, app));
         } else if hits > 0 {
             // Matching more words beats matching one of them better.
@@ -209,8 +210,20 @@ pub(super) fn search(feed: &Feed, text: &str, kind: Option<Kind>) -> Found {
         }
     }
 
-    let partial = every_word.is_empty() && !some_words.is_empty();
-    let mut ranked = if partial { some_words } else { every_word };
+    // An app that can't be offered must not stand in the way of one that can.
+    let any_listed = |apps: &[(u32, &App)]| apps.iter().any(|(_, app)| is_listed(app));
+    let partial = !any_listed(&every_word)
+        && (any_listed(&some_words) || every_word.is_empty() && !some_words.is_empty());
+    let mut ranked = every_word;
+    if partial {
+        // Of the apps that can't be offered, count only the best kind of match.
+        let count_all = ranked.is_empty();
+        ranked.extend(
+            some_words
+                .into_iter()
+                .filter(|(_, app)| count_all || is_listed(app)),
+        );
+    }
     let mut not_listed = NotListed::default();
     ranked.retain(|(_, app)| {
         if app.blacklisted {
@@ -373,6 +386,36 @@ mod tests {
         assert_eq!((names(&some).len(), some.partial), (2, true));
         let none = search(&feed, "spaceship", None);
         assert_eq!((names(&none).len(), none.partial), (0, false));
+    }
+
+    #[test]
+    fn an_app_that_is_not_offered_does_not_hide_partial_matches() {
+        let mut old = app("Mealie", "a", "A recipe manager", 5);
+        old["Deprecated"] = true.into();
+        let mut other = app("Cookbook", "c", "Recipes", 5);
+        other["Deprecated"] = true.into();
+        let feed = feed(serde_json::json!([
+            old,
+            other,
+            app("Tandoor", "b", "Recipes", 5)
+        ]));
+        let found = search(&feed, "recipe manager", None);
+        assert_eq!(names(&found), ["b/Tandoor"]);
+        assert!(found.partial);
+        assert_eq!(found.not_listed.deprecated, 1);
+    }
+
+    #[test]
+    fn a_high_score_is_no_match_of_every_word() {
+        let feed = feed(serde_json::json!([app(
+            "Plex Media Server",
+            "a",
+            "video music streaming",
+            5
+        )]));
+        let text = "plex media server video music streaming offline";
+        assert!(search(&feed, text, None).partial);
+        assert!(!search(&feed, "plex media server", None).partial);
     }
 
     #[test]

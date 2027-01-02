@@ -117,7 +117,8 @@ impl Totals {
         if let Some(index) = self.index.get(&key) {
             return Some(*index);
         }
-        if self.folders.len() >= MAX_NAMED_FOLDERS {
+        // A share always gets its entry: nothing else could hold its totals.
+        if parent.is_some() && self.folders.len() >= MAX_NAMED_FOLDERS {
             return None;
         }
         self.folders.push(Folder {
@@ -200,7 +201,6 @@ impl Walk<'_> {
                 return Ok(());
             }
         };
-        // A box can't have 100,000 shares, so there is always room for one.
         let Some(folder) = self.totals.folder(None, name) else {
             return Ok(());
         };
@@ -435,6 +435,33 @@ mod tests {
         let share = &totals.folders[0];
         assert_eq!(share.on.len(), 2);
         assert!(share.total().bytes >= 150_000);
+    }
+
+    #[test]
+    fn a_share_is_counted_after_the_folder_names_ran_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let mnt = dir.path();
+        write(&mnt.join("disk1/media/films/one"), 10);
+        let mut totals = Totals::default();
+        for index in 0..MAX_NAMED_FOLDERS {
+            totals.folder(None, OsStr::new(&format!("other{index}")));
+        }
+        Walk {
+            disk: 0,
+            root: &mnt.join("disk1"),
+            mounts: &Mounts::default(),
+            limits: limits(),
+            progress: &Progress::default(),
+            totals: &mut totals,
+        }
+        .share(&open_disk(mnt, "disk1").unwrap(), "media")
+        .unwrap();
+        let share = totals.folders.last().unwrap();
+        assert_eq!(
+            (share.name.as_os_str(), share.total().files),
+            (OsStr::new("media"), 1)
+        );
+        assert_eq!(totals.unnamed, 1);
     }
 
     #[test]

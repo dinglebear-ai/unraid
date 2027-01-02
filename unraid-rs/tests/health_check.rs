@@ -634,6 +634,68 @@ async fn parity_uses_the_newest_check_whatever_the_order() {
 }
 
 #[tokio::test]
+async fn a_paused_check_with_errors_is_reported_once() {
+    let paused = json!({ "date": "2026-06-01T04:00:00Z", "duration": 1, "speed": "1",
+        "status": "PAUSED", "errors": 5, "progress": 40, "correcting": false, "paused": true,
+        "running": false });
+    let array = array_with(|a| a["parityCheckStatus"] = paused.clone());
+    let report = check("healthy", [("array", array.clone())]).await;
+    let parity = finding(&report, "Parity");
+    assert_eq!(parity["severity"], "warning");
+    assert!(
+        parity["problem"].to_string().contains("paused"),
+        "{parity:#}"
+    );
+    assert!(parity["evidence"].to_string().contains("5 errors at 40%"));
+
+    let history = json!({ "parityHistory": [paused.clone()] });
+    let report = check("healthy", [("array", array), ("parity_history", history)]).await;
+    let all = findings(&report);
+    let warnings = all
+        .iter()
+        .filter(|finding| finding["severity"] == "warning");
+    assert_eq!(warnings.count(), 1, "{report:#}");
+
+    let unknown = array_with(|a| {
+        a["parityCheckStatus"] = paused.clone();
+        a["parityCheckStatus"]["errors"] = Value::Null;
+    });
+    let report = check("healthy", [("array", unknown)]).await;
+    assert!(gaps(&report).contains("current parity check"), "{report:#}");
+}
+
+#[tokio::test]
+async fn a_stopped_check_with_errors_is_reported_without_a_history() {
+    let stopped = json!({ "date": "2026-06-01T04:00:00Z", "duration": 1, "speed": "1",
+        "status": "CANCELLED", "errors": 5, "progress": 40, "correcting": false, "paused": false,
+        "running": false });
+    let array = array_with(|a| a["parityCheckStatus"] = stopped.clone());
+    for history in [json!([]), json!([stopped])] {
+        let history = json!({ "parityHistory": history });
+        let replaced = [("array", array.clone()), ("parity_history", history)];
+        let report = check("healthy", replaced).await;
+        let all = findings(&report);
+        let warnings = all
+            .iter()
+            .filter(|finding| finding["severity"] == "warning");
+        assert_eq!(warnings.count(), 1, "{report:#}");
+    }
+}
+
+#[tokio::test]
+async fn unknown_free_space_is_a_gap_and_not_a_full_disk() {
+    let array = array_with(|a| {
+        a["disks"][0]["fsFree"] = Value::Null;
+        a["caches"][0]["fsFree"] = Value::Null;
+        a["boot"]["fsFree"] = Value::Null;
+    });
+    let report = check("healthy", [("array", array)]).await;
+    assert!(findings(&report).is_empty(), "{report:#}");
+    let gaps = gaps(&report);
+    assert!(gaps.contains("free space of some disks") && gaps.contains("the boot drive"));
+}
+
+#[tokio::test]
 async fn a_disks_own_space_limit_wins() {
     let mut array = fixture("healthy", "array");
     array["array"]["caches"][0]["fsFree"] = json!(50_000_000);

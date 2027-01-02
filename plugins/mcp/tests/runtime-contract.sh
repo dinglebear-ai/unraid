@@ -329,6 +329,38 @@ test -z "$(run_env_case false)"
 test -z "$(run_env_case /nonexistent/ca.pem)"
 rm -rf "$ca_tmp"
 
+# The server's own user can't read the flash drive, so it gets a copy of every CA
+# bundle: the default server's and each named server's.
+(
+    eval "$(sed -n '/^publish_ca_bundles() {/,/^}/p' "$rc_script")"
+    log() { echo "$*"; }
+    bundles="$(mktemp -d)"
+    trap 'rm -rf "$bundles"' EXIT
+    UNRAID_MCP_RUNTIME_DIR="$bundles/run"
+    mkdir "$UNRAID_MCP_RUNTIME_DIR"
+    echo default >"$bundles/default.pem"
+    echo attic >"$bundles/attic.pem"
+    touch "$UNRAID_MCP_RUNTIME_DIR/ca-bundle-old.pem"
+    export UNRAID_API_CA_BUNDLE="$bundles/default.pem"
+    export UNRAID_SERVER_ATTIC_API_CA_BUNDLE="$bundles/attic.pem"
+    export UNRAID_SERVER_SHED_API_CA_BUNDLE=""
+    publish_ca_bundles
+    test "$(dirname "$UNRAID_API_CA_BUNDLE")" = "$UNRAID_MCP_RUNTIME_DIR"
+    test "$(dirname "$UNRAID_SERVER_ATTIC_API_CA_BUNDLE")" = "$UNRAID_MCP_RUNTIME_DIR"
+    test "$(cat "$UNRAID_API_CA_BUNDLE")" = default
+    test "$(cat "$UNRAID_SERVER_ATTIC_API_CA_BUNDLE")" = attic
+    test "$(stat -c %a "$UNRAID_SERVER_ATTIC_API_CA_BUNDLE")" = 640
+    test "$(find "$UNRAID_MCP_RUNTIME_DIR" -type f | wc -l)" = 2
+    export UNRAID_API_CA_BUNDLE=""
+    export UNRAID_SERVER_ATTIC_API_CA_BUNDLE="$bundles/missing.pem"
+    said="$(publish_ca_bundles 2>/dev/null)"
+    grep -Fq 'WARNING: UNRAID_SERVER_ATTIC_API_CA_BUNDLE is not readable' <<<"$said"
+    export UNRAID_API_CA_BUNDLE="$bundles/missing.pem"
+    if said="$(publish_ca_bundles 2>/dev/null)"; then exit 1; fi
+    grep -Fq 'FATAL: UNRAID_API_CA_BUNDLE is not readable' <<<"$said"
+)
+grep -Fq 'publish_ca_bundles || return 1' "$rc_script"
+
 # An unmappable legacy value must be reported, not silently dropped.
 grep -Fq 'warn_legacy_ca_bundle' "$rc_script"
 grep -Fq 'UNRAID_API_CA_BUNDLE' "$plugin_dir/source/usr/local/emhttp/plugins/unraid-mcp/include/config.php"

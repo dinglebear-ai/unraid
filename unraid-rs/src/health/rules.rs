@@ -110,6 +110,11 @@ fn number(value: &Option<BigInt>) -> f64 {
     value.as_ref().and_then(BigInt::as_f64).unwrap_or(0.0)
 }
 
+/// Whether the API gave the size of a disk's filesystem, but not what is free.
+pub(super) fn lacks_free_space(disk: &ArrayDisk) -> bool {
+    number(&disk.fs_size) > 0.0 && disk.fs_free.as_ref().and_then(BigInt::as_f64).is_none()
+}
+
 fn label(disk: &ArrayDisk) -> String {
     match (disk.name.as_deref(), disk.device.as_deref()) {
         (Some(name), Some(device)) if !device.is_empty() => format!("{name} ({device})"),
@@ -629,7 +634,7 @@ fn space(array: &Array, thresholds: Option<&Thresholds>, out: &mut Vec<Finding>)
         if size <= 0.0 {
             return None;
         }
-        let free = number(&disk.fs_free);
+        let free = disk.fs_free.as_ref().and_then(BigInt::as_f64)?;
         let used = (100.0 * (size - free) / size).clamp(0.0, 100.0);
         // A disk's own limit wins, and 0 turns a limit off.
         let critical = disk.critical.unwrap_or(limits.critical);
@@ -733,6 +738,18 @@ pub(super) fn is_checking(check: &Parity) -> bool {
     check.running == Some(true) || matches!(check.status, ParityCheckStatus::Running)
 }
 
+pub(super) fn is_paused(check: &Parity) -> bool {
+    matches!(check.status, ParityCheckStatus::Paused)
+}
+
+fn is_unfinished_with_errors(check: &Parity) -> bool {
+    check.errors.unwrap_or(0) > 0
+        && !matches!(
+            check.status,
+            ParityCheckStatus::Completed | ParityCheckStatus::Failed
+        )
+}
+
 /// `disk_trouble`: a disk, the CPU or memory is a suspect already.
 fn parity(r: &Readings, disk_trouble: bool, out: &mut Vec<Finding>) {
     if let Some(array) = &r.array
@@ -757,27 +774,56 @@ fn parity(r: &Readings, disk_trouble: bool, out: &mut Vec<Finding>) {
         }
         return;
     }
-    if let Some(current) = r
+    let current = r
         .array
         .as_ref()
-        .map(|a| &a.parity_check_status)
-        .filter(|check| is_checking(check) && check.errors.unwrap_or(0) > 0)
+        .map(|array| &array.parity_check_status)
+        .filter(|check| check.errors.unwrap_or(0) > 0);
+    let is_paused = current.is_some_and(is_paused);
+    if let Some(current) = current.filter(|check| is_paused || is_checking(check)) {
+        let (problem, next) = if is_paused {
+            (
+                "The parity check that's paused has found errors.",
+                "Resume it and let it finish, then look at the total.",
+            )
+        } else {
+            (
+                "The parity check that's running has found errors.",
+                "Let it finish, then look at the total.",
+            )
+        };
+        out.push(
+            Finding::new(Severity::Warning, "Parity", problem)
+                .evidence(evidence(
+                    "array",
+                    format!(
+                        "{} errors at {}%",
+                        current.errors.unwrap_or(0),
+                        current.progress.unwrap_or(0)
+                    ),
+                ))
+                .next(next),
+        );
+    }
+
+    // The history has a stopped check too, unless it couldn't be read or is behind.
+    let in_history = r
+        .parity_history
+        .iter()
+        .flatten()
+        .any(is_unfinished_with_errors);
+    if let Some(current) = current
+        && matches!(current.status, ParityCheckStatus::Cancelled)
+        && !in_history
     {
         out.push(
             Finding::new(
                 Severity::Warning,
                 "Parity",
-                "The parity check that's running has found errors.",
+                "A parity check that was stopped had found errors.",
             )
-            .evidence(evidence(
-                "array",
-                format!(
-                    "{} errors at {}%",
-                    current.errors.unwrap_or(0),
-                    current.progress.unwrap_or(0)
-                ),
-            ))
-            .next("Let it finish, then look at the total."),
+            .evidence(evidence("array", parity_line(current)))
+            .next("Look for disk errors, then let a check run to its end."),
         );
     }
 
@@ -829,7 +875,8 @@ fn parity(r: &Readings, disk_trouble: bool, out: &mut Vec<Finding>) {
         .iter()
         .take_while(|check| !matches!(check.status, ParityCheckStatus::Completed))
         .find(|check| {
-            check.errors.unwrap_or(0) > 0 && !matches!(check.status, ParityCheckStatus::Failed)
+            // A paused one with errors is reported from the array already.
+            is_unfinished_with_errors(check) && !(is_paused && self::is_paused(check))
         });
     if let Some(check) = unfinished {
         out.push(
