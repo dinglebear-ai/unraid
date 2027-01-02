@@ -57,7 +57,7 @@ rights() {
 pid_matches() {
     local pid="$1"
     [ -n "${pid}" ] && [ -d "/proc/${pid}" ] || return 1
-    tr '\0' ' ' <"/proc/${pid}/cmdline" 2>/dev/null | grep -qE '(^|/)runraid host-helper '
+    tr '\0' ' ' 2>/dev/null <"/proc/${pid}/cmdline" | grep -qE '(^|/)runraid host-helper '
 }
 
 is_running() {
@@ -143,11 +143,22 @@ stop_quietly() {
 # come back, nothing else starts that app. A restart also waits for a pending stop.
 # While the array stops, Docker is off already, so this does nothing.
 start_left_app() {
-    local note="${SOCKET%/*}/stopped-app" app
+    local note="${SOCKET%/*}/stopped-app" half="${SOCKET%/*}/half-restored" app
     app="$(cat "${note}" 2>/dev/null)"
     [ -n "${app}" ] || return 0
-    log "starting an app that a backup left stopped (${app})"
-    (timeout 300 docker restart "${app}" && rm -f "${note}") >/dev/null 2>&1 &
+    # Its folders are a mix of old and restored ones, so it must not start.
+    if [ "$(head -n1 "${half}" 2>/dev/null)" = "${app}" ]; then
+        log "$(tail -n +2 "${half}")"
+        return 0
+    fi
+    log "starting an app that a backup left stopped (${app}), unless it was started since"
+    (
+        started="$(timeout 30 docker inspect -f '{{.State.StartedAt}}' "${app}")" || exit 1
+        if [ "$(date -d "${started}" +%s)" -gt "$(stat -c %Y "${note}")" ] \
+            || timeout 300 docker restart "${app}"; then
+            rm -f "${note}"
+        fi
+    ) >/dev/null 2>&1 &
 }
 
 status() {

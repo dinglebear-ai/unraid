@@ -153,8 +153,10 @@ The MCP server can be reached from your network, so it doesn't run as root. It r
 - **A port below 1024** adds only the right to use that port.
 - **A certificate file you set** is copied to `/var/run/unraid-mcp/`, because other users can't read
   the flash drive.
-- **If that user can't use the program or `state/`**, the server writes a warning to the log and
-  starts as root, as it used to. Host helper actions then stay off.
+- **If that user can't use the program or `state/`**, the server doesn't start, and the log says what
+  to check. It never runs as root.
+- **A server that updated itself** keeps its program in appdata. It is used only while it is newer than
+  the one that came with the plugin, and root never runs it, not even to ask for its version.
 
 `rc.unraid-mcp-helper` runs the [host helper](../../unraid-rs/README.md#host-helper)
 while its switch is on. The helper is root, but with only one of root's rights, reading any folder,

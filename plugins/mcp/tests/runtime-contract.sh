@@ -204,6 +204,33 @@ test_state_folder() {
 }
 test_state_folder
 
+# A self-updated binary is used only while it is newer than the plugin's own, and
+# neither root nor a stale copy may get in the way of a plugin update.
+test_active_binary() (
+    unraid_mcp_overlay_valid() { [ -e "$1" ]; }
+    unraid_mcp_version() { cat "$1"; }
+    fixture="$(mktemp -d)"
+    bundled="${fixture}/bundled" overlay="${fixture}/overlay"
+    active() { echo "$2" >"${overlay}"; echo "$1" >"${bundled}"; unraid_mcp_active_binary "${bundled}" "${overlay}"; }
+    test "$(active 0.9.0 0.10.0)" = "${overlay}"
+    test "$(active 0.10.0 0.9.0)" = "${bundled}"
+    test "$(active 0.9.0 0.9.0)" = "${bundled}"
+    test "$(active 0.9.0 unknown)" = "${bundled}"
+    rm "${overlay}"
+    test "$(unraid_mcp_active_binary "${bundled}" "${overlay}")" = "${bundled}"
+    rm -rf "${fixture}"
+)
+test_active_binary
+# Root may start a binary only through the two functions that give up its rights.
+if grep -nE '"?\$\{?\(?(bin|candidate|active_binary|OVERLAY_BIN)[)}]?"?\)?"? --version' "$rc_script" "$update_script"; then
+    echo "a script runs a binary from appdata as root" >&2
+    exit 1
+fi
+grep -Fq 'choose_server_user "${bin}" || return 1' "$rc_script"
+if [ "$(id -u)" = 0 ] && command -v setpriv >/dev/null; then
+    test "$(unraid_mcp_as_server id -u)" = 40010
+fi
+
 # The helper is off without its switch, and only the exact word turns it on.
 test_helper_switch() {
     local fixture
