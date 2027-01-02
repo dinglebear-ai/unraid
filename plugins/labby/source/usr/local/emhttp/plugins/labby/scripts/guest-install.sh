@@ -2,10 +2,10 @@
 # Runs only inside the explicitly owned Ubuntu guest, not on the Unraid host.
 set -euo pipefail
 umask 077
-[[ $# -eq 6 && "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$2" =~ ^[1-9][0-9]{0,4}$ && "$2" -le 65535 &&
+[[ $# -eq 7 && "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$2" =~ ^[1-9][0-9]{0,4}$ && "$2" -le 65535 &&
    "$3" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$4" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ &&
-   "$5" =~ ^[a-f0-9]{64}$ && "$6" =~ ^[a-f0-9]{64}$ ]] || exit 2
-version="$1" port="$2" node_version="$3" uv_version="$4" node_sha="$5" uv_sha="$6"
+   "$5" =~ ^[a-f0-9]{64}$ && "$6" =~ ^[a-f0-9]{64}$ && ( "$7" == managed || "$7" == external ) ]] || exit 2
+version="$1" port="$2" node_version="$3" uv_version="$4" node_sha="$5" uv_sha="$6" mode="$7"
 [[ "$(uname -m)" == x86_64 ]] || exit 1
 # Validate OS from its stock os-release file without sourcing it.
 grep -qx 'ID=ubuntu' /etc/os-release
@@ -18,8 +18,12 @@ fi
 install -d -o labby -g labby -m 0700 /var/lib/labby
 # Ubuntu image's preinstalled signed package sources provide the OS runtime
 # floor. No externally supplied installation script or extra repository.
+# The exact Ubuntu rootfs lacks guest eth0 configuration when cloud-init
+# disables itself in an Incus container.
+source /run/labby-install/network.sh
+labby_network_prepare "$mode" /var/lib/labby/.labby /etc /run
 export DEBIAN_FRONTEND=noninteractive
-apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any update
 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -o DPkg::Lock::Timeout=120 --no-install-recommends -y \
     python3 python3-venv python-is-python3 ca-certificates openssh-client ffmpeg
 # Install only the two pinned upstream runtime archives into guest-local

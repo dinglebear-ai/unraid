@@ -214,7 +214,8 @@ install_guest() {
   incus file push "$stage/node.tar.xz" "local:$instance/run/labby-install/node.tar.xz" --project "$project" --mode 0600 >/dev/null || die "Node upload failed"
   incus file push "$stage/uv.tar.gz" "local:$instance/run/labby-install/uv.tar.gz" --project "$project" --mode 0600 >/dev/null || die "uv upload failed"
   incus file push "$base/scripts/guest-runtime-check.sh" "local:$instance/run/labby-install/runtime-check.sh" --project "$project" --mode 0700 >/dev/null || die "Runtime check upload failed"
-  guest /bin/bash /run/labby-install/install.sh "$version" "$HTTP_PORT" "$node_version" "$uv_version" "$node_sha" "$uv_sha" >/dev/null || die "Guest service setup failed"
+  incus file push "$base/scripts/guest-network.sh" "local:$instance/run/labby-install/network.sh" --project "$project" --mode 0700 >/dev/null || die "Guest network helper upload failed"
+  guest /bin/bash /run/labby-install/install.sh "$version" "$HTTP_PORT" "$node_version" "$uv_version" "$node_sha" "$uv_sha" "$runtime_mode" >/dev/null || die "Guest service setup failed"
 }
 
 start_guest() {
