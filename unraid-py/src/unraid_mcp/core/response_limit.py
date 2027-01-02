@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pydantic_core
 from fastmcp.server.middleware.middleware import Middleware
@@ -115,7 +115,9 @@ class StructuredResponseLimitingMiddleware(Middleware):
         # cases a full serialization is the only exact measure.
         return len(pydantic_core.to_json(result, fallback=str))
 
-    def _marker_result(self, original_bytes: int) -> ToolResult:
+    def _marker_result(
+        self, original_bytes: int, structured: dict[str, Any] | None = None
+    ) -> ToolResult:
         """Build a ToolResult wrapping the structured truncation marker."""
         marker = {
             "error": "response_truncated",
@@ -124,12 +126,20 @@ class StructuredResponseLimitingMiddleware(Middleware):
             "limit_bytes": self.max_size,
             "hint": _TRUNCATION_HINT,
         }
-        # meta={} ensures to_mcp_result() returns a CallToolResult, bypassing MCP
-        # SDK outputSchema validation — a truncation marker is not the tool's
-        # declared structured output shape.
+        # Preserve the old text marker. For the consolidated Unraid wrapper,
+        # also return a small marker matching its declared truncation branch.
+        bounded = None
+        if structured and "action" in structured and "subaction" in structured:
+            bounded = {
+                "action": structured["action"],
+                "subaction": structured["subaction"],
+                "truncated": True,
+                "result": marker,
+            }
         return ToolResult(
             content=[TextContent(type="text", text=json.dumps(marker))],
-            meta={},
+            structured_content=bounded,
+            meta={"fastmcp": {"wrap_result": True}} if bounded else {},
         )
 
     async def on_call_tool(
@@ -154,4 +164,4 @@ class StructuredResponseLimitingMiddleware(Middleware):
             size,
             self.max_size,
         )
-        return self._marker_result(size)
+        return self._marker_result(size, result.structured_content)

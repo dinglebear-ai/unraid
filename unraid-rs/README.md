@@ -253,6 +253,17 @@ as action arguments.
 
 ## MCP Tool Reference
 
+Both MCP projections advertise action-specific output schemas. Successful calls
+retain the original JSON text block and provide structured content with
+`action`, `truncated`, and `result` (the unchanged JSON payload). The legacy
+tool discriminates the schema by the enabled action. The documented root and
+selected nested fields describe the supported response fragments; additional
+upstream fields remain allowed. When the existing text-size limit is exceeded,
+the structured response sets `truncated: true` and `result: null`, with
+`original_bytes` and `limit_bytes`; it does not expose the oversized payload.
+Error and confirmation handling is unchanged.
+
+
 MCP projection is configurable with `UNRAID_RMCP_PROJECTION` (or `mcp.projection`):
 
 - `legacy` (default) exposes the compatibility tool `unraid`; pass its required `action` argument.

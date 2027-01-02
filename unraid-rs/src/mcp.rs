@@ -10,6 +10,7 @@ mod confirmation_names;
 mod elicitation;
 mod host_actions;
 pub(crate) mod host_filter;
+mod output;
 mod prompts;
 mod rmcp_server;
 mod routes;

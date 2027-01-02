@@ -181,6 +181,14 @@ async fn stdio_child_process_lists_tools_and_calls_queries() {
         )
         .await
         .unwrap();
+    let structured = status
+        .structured_content
+        .as_ref()
+        .expect("structured result");
+    assert_eq!(structured["action"], "status");
+    assert_eq!(structured["truncated"], false);
+    assert_eq!(structured["result"], text_content_json(&status));
+    assert!(tools.tools[0].output_schema.is_some());
     let status = text_content_json(&status);
     assert_eq!(status["status"], "ok");
 
@@ -541,6 +549,10 @@ async fn stdio_atomic_projection_lists_focused_tools_and_calls_status() {
             .is_none()
     );
     assert_eq!(docker_logs["inputSchema"]["required"], json!(["id"]));
+    assert_eq!(
+        docker_logs["outputSchema"]["oneOf"][0]["properties"]["action"]["const"],
+        "docker_logs"
+    );
     assert_eq!(docker_logs["annotations"]["readOnlyHint"], true);
     assert_eq!(docker_logs["annotations"]["destructiveHint"], false);
 

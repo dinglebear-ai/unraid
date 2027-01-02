@@ -778,7 +778,7 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 "ids": { "type": "array", "items": { "type": "string" }, "description": "Container IDs (docker_update_containers) / API key IDs (api_key_delete)." },
                 "api_key_id": { "type": "string", "description": "API key ID (api_key_add_role/remove_role)." },
                 "role": { "type": "string", "description": "Role name (api_key_add_role/remove_role)." },
-                "permissions": { "type": "array", "items": { "type": "object" }, "description": "Permissions [{resource, actions}] (api_key_create/update, preview_effective_permissions)." },
+                "permissions": { "type": "array", "items": { "type": "object", "properties": {"resource": {"type": "string"}, "actions": {"type": "array", "items": {"type": "string"}}}, "required": ["resource"] }, "description": "Permissions [{resource, actions}] (api_key_create/update, preview_effective_permissions)." },
                 "overwrite": { "type": "boolean", "description": "Overwrite existing key (api_key_create)." },
                 "url": { "type": "string", "description": "Plugin .plg URL (unraid_plugins_install_*)." },
                 "forced": { "type": "boolean", "description": "Force install (unraid_plugins_install_*)." },
@@ -798,7 +798,7 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                 "new_name": { "type": "string", "description": "New folder name (docker_rename_folder)." },
                 "view_id": { "type": "string", "description": "Organizer view ID, default \"default\" (docker_update_view_preferences)." },
                 "prefs": { "type": "object", "description": "Organizer view preferences JSON (docker_update_view_preferences)." },
-                "entries": { "type": "array", "items": { "type": "object" }, "description": "Autostart entries [{id, auto_start, wait}] (docker_update_autostart_configuration)." },
+                "entries": { "type": "array", "items": { "type": "object", "properties": {"id": {"type": "string"}, "auto_start": {"type": "boolean"}, "wait": {"type": ["integer", "null"]}}, "required": ["id", "auto_start"] }, "description": "Autostart entries [{id, auto_start, wait}] (docker_update_autostart_configuration)." },
                 "persist_user_preferences": { "type": "boolean", "description": "Persist as user preference (docker_update_autostart_configuration)." },
                 "locale": { "type": "string", "description": "Locale code (customization_set_locale)." },
                 "theme": { "type": "string", "enum": ["azure", "black", "gray", "white"], "description": "Theme name (customization_set_theme)." },
@@ -853,6 +853,7 @@ pub(super) fn legacy_tool_definitions(action_names: &[&str]) -> Vec<Value> {
     vec![json!({
         "name": "unraid",
         "description": description,
+        "outputSchema": super::output::output_schema(action_names),
         "inputSchema": {
             "type": "object",
             "properties": properties,
@@ -919,6 +920,7 @@ fn atomic_tool_definitions(action_names: &[&str]) -> Vec<Value> {
                     "Run the Unraid {action} action. Requires {scope}. Atomic projection of unraid(action={action:?})."
                 ),
                 "inputSchema": input,
+                "outputSchema": super::output::output_schema(&[action]),
                 "annotations": {
                     "title": format!("Unraid: {action}"),
                     "readOnlyHint": read_only,

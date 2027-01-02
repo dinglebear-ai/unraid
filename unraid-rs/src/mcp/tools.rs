@@ -8,7 +8,6 @@ use thiserror::Error;
 
 use crate::graphql::UpstreamError;
 use crate::servers::ServerIdentity;
-use crate::token_limit::truncate_if_needed;
 
 use self::arg_helpers::{i64_arg, string_arg, string_array_arg, usize_arg};
 use self::paginate::paginate_array;
@@ -196,12 +195,6 @@ pub(super) async fn execute_tool_on(
             )))
         }
     }
-}
-
-/// Serialize `value` to pretty JSON and apply the 40 KB token-cap truncation.
-pub(super) fn serialize_response(value: Value) -> anyhow::Result<String> {
-    let text = serde_json::to_string_pretty(&value)?;
-    Ok(truncate_if_needed(text))
 }
 
 // ── dispatch ──────────────────────────────────────────────────────────────────

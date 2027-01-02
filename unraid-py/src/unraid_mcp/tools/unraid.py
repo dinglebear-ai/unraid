@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 
 from ..config.logging import logger
 from ..core.exceptions import ToolError
+from ..core.tool_output import StructuredUnraidOutputMiddleware, output_schema
 from ..core.utils import validate_subaction
 
 # Re-exports: domain modules' constants and helpers needed by tests
@@ -752,7 +753,9 @@ def register_unraid_tool(
 
     dispatch = {**_ACTION_DISPATCH, "health": dispatch_health}
 
-    @mcp.tool(timeout=120)
+    mcp.add_middleware(StructuredUnraidOutputMiddleware())
+
+    @mcp.tool(timeout=120, output_schema=output_schema(_OPERATION_REGISTRY))
     async def unraid(
         action: UNRAID_ACTIONS,
         subaction: str = "",

@@ -30,7 +30,7 @@ use super::{
     schemas::{ACTIONS, atomic_action_from_tool_name, projected_tool_definitions},
     server_selection::{add_server_argument, take_target},
     tool_filter::{ensure_tool_call_enabled, tool_is_enabled},
-    tools::{execute_tool_on, serialize_response},
+    tools::execute_tool_on,
 };
 
 const READ_SCOPE: &str = "unraid:read";
@@ -211,8 +211,12 @@ impl ServerHandler for UnraidRmcpServer {
             Ok(result) => {
                 let elapsed = started.elapsed().as_millis();
                 tracing::info!(tool = %tool_name, elapsed_ms = elapsed, "MCP tool execution completed");
-                match serialize_response(result) {
-                    Ok(text) => Ok(CallToolResult::success(vec![ContentBlock::text(text)]).into()),
+                match super::output::serialize(&action, result) {
+                    Ok((text, structured)) => {
+                        let mut response = CallToolResult::success(vec![ContentBlock::text(text)]);
+                        response.structured_content = Some(structured);
+                        Ok(response.into())
+                    }
                     Err(e) => {
                         self.state.counters.inc_errors();
                         Ok(CallToolResult::error(vec![ContentBlock::text(format!(
@@ -423,6 +427,9 @@ fn rmcp_tool_from_json(value: Value) -> Result<Tool, ErrorData> {
     );
     if let Some(annotations) = annotations {
         tool = tool.annotate(annotations);
+    }
+    if let Some(schema) = value.get("outputSchema").and_then(Value::as_object) {
+        tool = tool.with_raw_output_schema(Arc::new(schema.clone()));
     }
     Ok(tool)
 }

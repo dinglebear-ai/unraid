@@ -22,6 +22,14 @@ The Python runtime supports Python 3.12 and later; CI exercises both 3.12 and
 checkouts use `uv sync --locked --group dev` so that the verified FastMCP 3.4.x
 compatibility range and its authentication adapters are retained.
 
+The consolidated MCP tool advertises a response schema by action and subaction.
+The original text content and FastMCP `result` wrapper are unchanged; structured
+content also includes the selected `action`, `subaction` and response-level
+`truncated` flag. On oversized responses, `result` contains the existing
+parseable truncation marker rather than the oversized payload. Use the tool's
+list parameters to page or narrow results. GraphQL fields not guaranteed across
+Unraid versions remain extensible.
+
 ### Claude Code (plugin + marketplace)
 
 Add this repo as a marketplace, then install the plugin:
