@@ -106,7 +106,7 @@ pub(super) fn destructive_action_description(action: &str, args: &Value) -> Opti
             "Back up an app's data. The app is stopped until its data is packed, and then started again.".to_string()
         }
         "app_restore" => {
-            "Replace an app's data with the data from a backup. The app is stopped for a moment, and its data of today is kept beside the restored folders.".to_string()
+            "Replace an app's data with the data from a backup. The app is stopped meanwhile, which can take long if its folder is a ZFS dataset. Its data of today is kept.".to_string()
         }
         "app_backup" => return None,
         "cleanup_set_aside" => {

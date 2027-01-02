@@ -708,9 +708,13 @@ These, and the groups below, only make changes on Unraid 7.
   can, and could also change them. The plan names such apps. Nothing here deletes backups.
 - A check compares checksums, reads the whole archive and runs SQLite's own check on each
   database. It can't check PostgreSQL or MariaDB, or whether the app starts.
-- A restore keeps the folders it replaces beside the new ones. It can't replace a folder that is a
-  ZFS dataset or has one in it; the plan of a backup names those. Backups of the Appdata Backup
-  plugin can be checked here but are restored on that plugin's page.
+- A restore keeps the folders it replaces beside the new ones. A folder that is a ZFS dataset stays
+  the same dataset, with its settings and snapshots, and only its contents are replaced. What was in
+  it is kept inside it, in `.before-restore-` and the time, which later backups leave out. The app
+  stays stopped while such a backup is unpacked, so that it can't interfere.
+- A folder with another dataset or file system inside it can't be restored from here. The plan of a
+  backup names those. Backups of the Appdata Backup plugin can be checked here but are restored on
+  that plugin's page.
 - A job that writes doesn't start, and stops, when there is less than 5% or 5 GiB of space left.
 
 ### Cleaning up after removed apps

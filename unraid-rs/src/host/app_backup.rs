@@ -4,6 +4,7 @@
 //! hold passwords, so only root can open them. Nothing here deletes a backup.
 
 use std::{
+    ffi::OsString,
     fs::{self, File, OpenOptions},
     io::{ErrorKind, Read, Write},
     os::{fd::OwnedFd, unix::fs::OpenOptionsExt},
@@ -25,8 +26,11 @@ use super::{
 
 /// In the share that the backups go to.
 pub(super) const FOLDER: &str = "runraid-backups";
-/// In the appdata folder, for unpacking. It is emptied before and after use.
+/// In the appdata folder, for unpacking. It is emptied before and after use. For an
+/// app on its own ZFS dataset it is in there, and is taken away afterwards.
 const WORK: &str = ".runraid-work";
+/// Starts the name of the folder that keeps what a restore replaced in a dataset.
+const KEPT: &str = ".before-restore-";
 /// Starts the name of a backup that isn't complete.
 const PART: &str = ".part-";
 const MANIFEST: &str = "backup.json";
@@ -263,12 +267,15 @@ impl Plan {
             "not_part_of_it": self.left_out,
             "running_apps_that_use_the_same_folders": self.shared_with,
             "apps_that_need_a_restart_after_it": self.on_its_network(),
+            "stays_stopped_while_a_restore_unpacks": self.folders.iter().any(
+                |place| dataset(place, locations, storage).is_some()),
             "cant_be_restored_from_here": self.with_mounts(locations, storage),
         })
     }
 
-    /// Folders that are a ZFS dataset or have another file system in them. Those
-    /// can't be swapped for a restored folder: the dataset would come back over it.
+    /// Folders that have another file system in them. Those can't be swapped for a
+    /// restored folder: what is mounted there would come back over it. A folder that
+    /// is one ZFS dataset gets other contents instead.
     fn with_mounts(&self, locations: &Locations, storage: &Storage) -> Vec<PathBuf> {
         let has_one = |place: &&Place| {
             let disks = storage.disks.iter().map(|disk| disk.name.as_str());
@@ -283,9 +290,38 @@ impl Plan {
                     storage.mounts.any_below(&there.path(&locations.mnt))
                 })
         };
-        let found = self.folders.iter().filter(has_one);
+        let found = self
+            .folders
+            .iter()
+            .filter(has_one)
+            .filter(|place| dataset(place, locations, storage).is_none());
         found.map(|place| place.path(&locations.mnt)).collect()
     }
+}
+
+/// The folder on its own disk, if it is there only and is one ZFS dataset with
+/// nothing else mounted in it.
+fn dataset(place: &Place, locations: &Locations, storage: &Storage) -> Option<Place> {
+    let on = |disk: &str| Place {
+        root: disk.to_owned(),
+        ..place.clone()
+    };
+    let mut found = storage
+        .disks
+        .iter()
+        .filter(|disk| disk.mounted && (place.root == "user" || place.root == disk.name))
+        .map(|disk| on(&disk.name))
+        .filter(|there| there.path(&locations.mnt).symlink_metadata().is_ok());
+    let (Some(one), None) = (found.next(), found.next()) else {
+        return None;
+    };
+    let path = one.path(&locations.mnt);
+    let is_one = storage
+        .mounts
+        .is_child_dataset(&locations.mnt.join(&one.root), &path)
+        && !storage.mounts.any_inside(&path)
+        && (place.root != "user" || !storage.mounts.any_below(&place.path(&locations.mnt)));
+    is_one.then_some(one)
 }
 
 /// Keep the app stopped during `work`, and start it again whatever comes of it.
@@ -529,6 +565,10 @@ fn run_backup(
                 let args = [
                     "-c",
                     "--zstd",
+                    "--anchored",
+                    // What an earlier restore replaced isn't the app's data.
+                    "--exclude=./.before-restore-*",
+                    "--exclude=./.runraid-work",
                     "--numeric-owner",
                     "--acls",
                     "--xattrs",
@@ -1150,8 +1190,8 @@ pub(super) fn restore(
     let blocked = plan.with_mounts(locations, &storage);
     if !blocked.is_empty() {
         return Err(fail(format!(
-            "Nothing was changed. These are ZFS datasets or have another file system in them, and only \
-             plain folders can be swapped: {blocked:?}. The owner can unpack the backup by hand."
+            "Nothing was changed. These have another file system in them, or are on several disks with a \
+             ZFS dataset on one: {blocked:?}. The owner can unpack the backup by hand."
         )));
     }
     plan.ensure_it_can_stop()?;
@@ -1185,27 +1225,49 @@ fn run_restore(
     let appdata = folders::appdata(&locations.mnt, &sources.docker_config)?;
     let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
     let mut swaps = Vec::new();
+    let mut datasets = Vec::new();
     let mut kept = Vec::new();
     let result = (|| {
         let mut works = Vec::new();
         for place in &plan.folders {
+            if let Some(place) = dataset(place, locations, storage) {
+                datasets.push(place.open(locations, storage)?);
+                works.push(None);
+                continue;
+            }
             // Next to the app's folder, because only a rename there is instant.
             let top = Place {
                 root: place.root.clone(),
                 ..appdata.clone()
             };
-            works.push(private(&top.open(locations, storage)?, WORK)?);
+            works.push(Some(private(&top.open(locations, storage)?, WORK)?));
         }
         // All before the first is filled: a pool and the user share can lead to the
         // same one.
-        for work in &works {
+        for work in works.iter().flatten() {
             sweep(work, "")?;
         }
+        let mut in_datasets = Vec::new();
         let folders = plan.folders.iter().zip(&manifest.folders).zip(works);
         for (number, ((place, archive), work)) in folders.enumerate() {
             let (parent, name) = place
                 .parent()
                 .ok_or_else(|| fail("It has no folder above it."))?;
+            let step = format!("{} of {}", number + 1, manifest.folders.len());
+            task.step(format!("checking {step}"));
+            let go_on = || task.check(&Space::default());
+            if sha256(&found.folder, &archive.file, &go_on)? != archive.sha256 {
+                return Err(fail(format!(
+                    "{} has changed since it was written, so nothing was replaced.",
+                    archive.file
+                )));
+            }
+            let Some(work) = work else {
+                // So that the app isn't stopped for nothing.
+                Space::for_writing(locations, storage, &datasets[in_datasets.len()])?;
+                in_datasets.push((name, step, archive));
+                continue;
+            };
             let swap = Swap {
                 work,
                 number: number.to_string(),
@@ -1213,62 +1275,69 @@ fn run_restore(
                 old: format!("{name}.before-restore-{stamp}"),
                 name,
             };
-            task.step(format!(
-                "unpacking {} of {}",
-                number + 1,
-                manifest.folders.len()
-            ));
+            task.step(format!("unpacking {step}"));
             let space = Space::for_writing(locations, storage, &swap.work)?;
-            let go_on = || task.check(&space);
-            if sha256(&found.folder, &archive.file, &go_on)? != archive.sha256 {
-                return Err(fail(format!(
-                    "{} has changed since it was written, so nothing was replaced.",
-                    archive.file
-                )));
-            }
             let into = private(&swap.work, &swap.number)?;
             swaps.push(swap);
-            unpack(
-                &found.folder,
-                &archive.file,
-                &into,
-                &["--same-owner", "--same-permissions", "--acls", "--xattrs"],
-                &go_on,
-            )?;
+            unpack_all(&found.folder, &archive.file, &into, &|| task.check(&space))?;
         }
         while_stopped(locations, sources, plan, task, true, || {
+            let mut refills = Vec::new();
+            for (folder, (name, step, archive)) in datasets.iter().zip(&in_datasets) {
+                // Only now, because an app that runs as root could put links in the
+                // way of files that are unpacked inside its own folder.
+                task.step(format!("unpacking {step}"));
+                clear_work(folder)?;
+                let new = private(&private(folder, WORK)?, "new")?;
+                let space = Space::for_writing(locations, storage, &new)?;
+                unpack_all(&found.folder, &archive.file, &new, &|| task.check(&space))?;
+                refills.push(Refill {
+                    folder,
+                    new,
+                    name,
+                    old: format!("{KEPT}{stamp}"),
+                });
+            }
             // Stopping can take minutes, and this is the last chance to cancel.
             task.check(&Space::default())?;
             task.step("swapping the folders");
-            let mut done: Vec<(&Swap, bool)> = Vec::new();
-            for swap in &swaps {
-                let had_one = match swap.forward() {
-                    Ok(had_one) => had_one,
-                    Err(error) => {
-                        let undone = done
-                            .iter()
-                            .rev()
-                            .all(|(swap, had_one)| swap.back(*had_one).is_ok());
-                        return Err(fail(format!(
-                            "Couldn't swap {}: {error}. {}",
-                            swap.name,
-                            if undone {
-                                "The app has its old data."
-                            } else {
-                                "Some folders are still the restored ones, and the old ones are beside them."
-                            }
-                        )));
+            let mut undo: Vec<Box<dyn Fn() -> bool + '_>> = Vec::new();
+            let failed = |name: &str, error: String, undone: bool| {
+                fail(format!(
+                    "Couldn't swap {name}: {error}. {}",
+                    if undone {
+                        "The app has its old data."
+                    } else {
+                        "Some folders are still the restored ones, and the old ones are beside or in them."
                     }
-                };
-                done.push((swap, had_one));
+                ))
+            };
+            let take_back =
+                |undo: &[Box<dyn Fn() -> bool + '_>]| undo.iter().rev().all(|one| one());
+            for swap in &swaps {
+                let had_one = swap
+                    .forward()
+                    .map_err(|error| failed(&swap.name, error.to_string(), take_back(&undo)))?;
+                undo.push(Box::new(move || swap.back(had_one).is_ok()));
+                if had_one {
+                    kept.push(swap.old.clone());
+                }
             }
-            let old = done.into_iter().filter(|(_, had_one)| *had_one);
-            kept = old.map(|(swap, _)| swap.old.clone()).collect();
+            for refill in &refills {
+                refill.forward().map_err(|(error, undone)| {
+                    failed(refill.name, error.to_string(), take_back(&undo) && undone)
+                })?;
+                undo.push(Box::new(move || refill.back().is_ok()));
+                kept.push(format!("{}/{}", refill.name, refill.old));
+            }
             Ok(())
         })
     })();
     for swap in &swaps {
         let _ = sweep(&swap.work, "");
+    }
+    for folder in &datasets {
+        let _ = clear_work(folder);
     }
     let was_running = result?;
     Ok(json!({
@@ -1279,6 +1348,132 @@ fn run_restore(
         "note": "The app's data is from the backup. Its settings in Unraid weren't changed. The old \
                  folders take up space until the owner deletes them.",
     }))
+}
+
+fn unpack_all(
+    from: &OwnedFd,
+    file: &str,
+    into: &OwnedFd,
+    go_on: &dyn Fn() -> Result<(), HostError>,
+) -> Result<(), HostError> {
+    let as_it_was = ["--same-owner", "--same-permissions", "--acls", "--xattrs"];
+    unpack(from, file, into, &as_it_was, go_on)
+}
+
+/// Take the folder for unpacking out of a dataset.
+fn clear_work(folder: &OwnedFd) -> Result<(), HostError> {
+    let Some(work) = existing_private(folder, WORK)? else {
+        return Ok(());
+    };
+    sweep(&work, "")?;
+    rustix::fs::unlinkat(folder, WORK, rustix::fs::AtFlags::REMOVEDIR)
+        .map_err(|error| fail(format!("Couldn't remove {WORK}: {error}")))
+}
+
+/// A ZFS dataset that gets other contents. It stays where it is, so its settings,
+/// snapshots and copies elsewhere go on. `new` is inside it, as only a rename there
+/// is instant.
+struct Refill<'a> {
+    folder: &'a OwnedFd,
+    new: OwnedFd,
+    name: &'a str,
+    old: String,
+}
+
+impl Refill<'_> {
+    /// An error comes with whether everything is as it was.
+    fn forward(&self) -> Result<(), (std::io::Error, bool)> {
+        let old = self.make_old().map_err(|error| (error, true))?;
+        let emptied = copy_rights(self.folder, &old).and_then(|()| move_all(self.folder, &old));
+        if let Err(error) = emptied {
+            return Err((error, self.put_back(&old).is_ok()));
+        }
+        move_all(&self.new, self.folder)
+            .and_then(|()| copy_rights(&self.new, self.folder))
+            .map_err(|error| (error, self.back().is_ok()))
+    }
+
+    fn back(&self) -> std::io::Result<()> {
+        let old = self.open_old()?;
+        move_all(self.folder, &self.new)?;
+        self.put_back(&old)
+    }
+
+    fn put_back(&self, old: &OwnedFd) -> std::io::Result<()> {
+        move_all(old, self.folder)?;
+        copy_rights(old, self.folder)?;
+        Ok(rustix::fs::unlinkat(
+            self.folder,
+            &self.old,
+            rustix::fs::AtFlags::REMOVEDIR,
+        )?)
+    }
+
+    fn make_old(&self) -> std::io::Result<OwnedFd> {
+        rustix::fs::mkdirat(self.folder, &self.old, rustix::fs::Mode::RWXU)?;
+        self.open_old()
+    }
+
+    fn open_old(&self) -> std::io::Result<OwnedFd> {
+        use rustix::fs::{Mode, OFlags, openat};
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        Ok(openat(self.folder, &self.old, flags, Mode::empty())?)
+    }
+}
+
+/// Move what is in one folder to another, except our own folders and the one in
+/// which ZFS can show snapshots.
+fn move_all(from: &OwnedFd, to: &OwnedFd) -> std::io::Result<()> {
+    let names = fs::read_dir(path_of(from))?
+        .map(|entry| entry.map(|entry| entry.file_name()))
+        .collect::<std::io::Result<Vec<OsString>>>()?;
+    for name in names {
+        if name == WORK || name == ".zfs" || name.as_encoded_bytes().starts_with(KEPT.as_bytes()) {
+            continue;
+        }
+        rustix::fs::renameat(from, &name, to, &name)?;
+    }
+    Ok(())
+}
+
+/// Give a folder the owner, mode, ACL and other attributes of another.
+fn copy_rights(from: &OwnedFd, to: &OwnedFd) -> std::io::Result<()> {
+    use rustix::fs::{
+        Gid, Mode, Uid, XattrFlags, fchmod, fchown, fgetxattr, flistxattr, fremovexattr, fsetxattr,
+        fstat,
+    };
+    // The most that Linux allows for either.
+    const MOST: usize = 64 * 1024;
+    let list = |folder: &OwnedFd| -> std::io::Result<Vec<Vec<u8>>> {
+        let mut names = Vec::with_capacity(MOST);
+        flistxattr(folder, rustix::buffer::spare_capacity(&mut names))?;
+        let names = names.split(|byte| *byte == 0);
+        Ok(names
+            .filter(|name| !name.is_empty())
+            .map(<[u8]>::to_vec)
+            .collect())
+    };
+    let is = fstat(from)?;
+    let (wanted, present) = (list(from)?, list(to)?);
+    fchown(
+        to,
+        Some(Uid::from_raw(is.st_uid)),
+        Some(Gid::from_raw(is.st_gid)),
+    )?;
+    for name in present.iter().filter(|name| !wanted.contains(name)) {
+        fremovexattr(to, name.as_slice())?;
+    }
+    fchmod(to, Mode::from_raw_mode(is.st_mode))?;
+    for name in &wanted {
+        let mut value = Vec::with_capacity(MOST);
+        fgetxattr(
+            from,
+            name.as_slice(),
+            rustix::buffer::spare_capacity(&mut value),
+        )?;
+        fsetxattr(to, name.as_slice(), &value, XattrFlags::empty())?;
+    }
+    Ok(())
 }
 
 impl Swap {
@@ -1415,6 +1610,51 @@ mod tests {
         assert!(at("appdata/plex/new") && at("appdata/plex.before-restore-1/old"));
         swap.back(true).unwrap();
         assert!(at("appdata/plex/old") && !at("appdata/plex.before-restore-1"));
+    }
+
+    #[test]
+    fn a_dataset_gets_other_contents_and_can_get_the_old_ones_back() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("plex");
+        let at = |path: &str| app.join(path).exists();
+        let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
+        fs::create_dir_all(app.join(".runraid-work/new/both")).unwrap();
+        fs::write(app.join(".runraid-work/new/new"), "").unwrap();
+        fs::create_dir_all(app.join("both/old")).unwrap();
+        // From an earlier restore, which stays as it is.
+        fs::create_dir(app.join(".before-restore-0")).unwrap();
+        let set = |path: &str, mode| {
+            fs::set_permissions(app.join(path), fs::Permissions::from_mode(mode)).unwrap();
+        };
+        set(".", 0o750);
+        set(".runraid-work/new", 0o711);
+        let open = |path: &str| OwnedFd::from(File::open(app.join(path)).unwrap());
+        let folder = open(".");
+        let refill = |new| Refill {
+            folder: &folder,
+            new,
+            name: "plex",
+            old: ".before-restore-1".into(),
+        };
+
+        let good = refill(open(".runraid-work/new"));
+        good.forward().unwrap();
+        assert!(at("new") && at("both") && !at("both/old"));
+        assert!(at(".before-restore-1/both/old") && at(".before-restore-0"));
+        assert_eq!(
+            (mode(&app), mode(&app.join(".before-restore-1"))),
+            (0o711, 0o750)
+        );
+        good.back().unwrap();
+        assert!(at("both/old") && !at("new") && !at(".before-restore-1"));
+        assert!(at(".runraid-work/new/new") && at(".before-restore-0"));
+        assert_eq!(mode(&app), 0o750);
+
+        // What was unpacked can't be read, after the folder was emptied.
+        let (_, undone) = refill(open(".runraid-work/new/new")).forward().unwrap_err();
+        assert!(undone && at("both/old") && !at(".before-restore-1"));
+        assert_eq!(mode(&app), 0o750);
     }
 
     #[test]

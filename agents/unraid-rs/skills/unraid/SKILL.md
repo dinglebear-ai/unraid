@@ -248,6 +248,8 @@ Settings > Unraid MCP turns it on.
   `apps_that_may_open_the_backup`, because a backup can hold passwords. Say so too if `cant_be_restored_from_here` names a folder or
   `apps_that_need_a_restart_after_it` names an app. Ask which share to use. A backup nobody checked isn't known to be good, so offer `app_backup_check`. `passed` doesn't
   cover what is in `not_checked`.
+- **Restore:** if `stays_stopped_while_a_restore_unpacks` is true in the plan, say that the app is off
+  for as long as unpacking takes, which can be long for a large one.
 - **Snapshots aren't backups,** because they are on the same disk.
 - **Cleanup:** only `unused_folders` can be set aside. Explain `why_not_offered` for the rest and
   don't suggest deleting those another way. Setting aside frees no space. Deleting takes a day's
