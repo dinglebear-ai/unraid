@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "architecture": "x86_64",
+  "complete": false,
+  "distribution": "Debian 13 trixie / Zabbly Incus 7.0 LTS",
+  "upstream": "https://pkgs.zabbly.com/incus/lts-7.0",
+  "signed_index": {
+    "fingerprint": "4EFC590696CB15B87C73A3AD82CC8797C838DCFD",
+    "inrelease_sha256": "e54a7a0eb4496b9fb5bec6a6c854d530a77774667dd631b02e28f800ecafdd8d",
+    "packages_sha256": "3f2c8a5a7b440d1e692025d9dd9dfd315e67c86d4e2a6b7b40b2838d3471ecbd"
+  },
+  "packages": [
+    {
+      "name": "incus-base",
+      "version": "1:7.0.2-debian13-202612191430",
+      "path": "pool/main/i/incus/incus-base_7.0.2-debian13-202612191430_amd64.deb",
+      "size": 53868740,
+      "sha256": "7212fc2c01491c7332836d939e3492973732fa70136ff43ccdd19455558da54d"
+    },
+    {
+      "name": "incus-client",
+      "version": "1:7.0.2-debian13-202612191430",
+      "path": "pool/main/i/incus/incus-client_7.0.2-debian13-202612191430_amd64.deb",
+      "size": 7853932,
+      "sha256": "ede1463831eab6de04373898f9cb3ee8cc08bd292f712cc53ebd6431582e14b8"
+    }
+  ],
+  "qualification_blockers": [
+    "Resolve and lock the complete private runtime library and host utility dependencies, including transitive dependencies, from signed immutable upstream package indexes.",
+    "Build a separate Slackware-style runtime archive from verified upstream packages, not the legacy mixed archive. Preserve license notices and qualify runtime path relocation.",
+    "Qualify standalone Incus daemon/lxcfs lifecycle and isolated pool/bridge setup on stock Unraid 7 with a disposable local container test."
+  ]
+}

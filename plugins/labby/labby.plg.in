@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<PLUGIN name="labby" author="Dinglebear AI" version="@VERSION@" launch="Settings/LabbySettings" min="7.3.2" pluginURL="https://github.com/dinglebear-ai/unraid/releases/download/labby-plugin-latest/labby.plg" support="https://github.com/dinglebear-ai/unraid/issues">
+<CHANGES>
+###@VERSION@
+- Labby Gateway with an isolated Linux guest for stdio servers.
+</CHANGES>
+@FILES@
+<FILE Run="/bin/bash">
+<INLINE><![CDATA[
+set -euo pipefail
+@CHECKS@
+upgradepkg --install-new --reinstall "@LEASE@"
+/usr/local/incus-runtime/bin/lease restore
+upgradepkg --install-new --reinstall "@APP@"
+cfg=/boot/config/plugins/labby/labby.cfg
+if [ ! -e "$cfg" ]; then
+  umask 077
+  printf '%s\n' SERVICE=disabled RUNTIME=managed HTTP_HOST=127.0.0.1 HTTP_PORT=8765 > "$cfg"
+fi
+echo "Open Settings > Labby Gateway to configure the service."
+]]></INLINE>
+</FILE>
+<FILE Run="/bin/bash" Method="remove">
+<INLINE><![CDATA[
+set -eu
+/usr/local/emhttp/plugins/labby/scripts/rc.labby uninstall
+removepkg labby
+echo "Gateway configuration, guest data and shared runtime retained."
+]]></INLINE>
+</FILE>
+</PLUGIN>

@@ -1,0 +1,98 @@
+#!/bin/bash
+# Read-only guard for a provider-owned hidden physical path. The shfs alias
+# can exist locally, but no SMB/NFS share may cover it or its direct disk.
+set -euo pipefail
+fixture=""
+if [[ -n "${INCUS_RUNTIME_TEST_ROOT:-}" ]]; then
+  [[ $EUID != 0 && "$INCUS_RUNTIME_TEST_ROOT" == /tmp/* ]] || exit 2
+  fixture="$INCUS_RUNTIME_TEST_ROOT"
+elif [[ $EUID != 0 ]]; then
+  echo "Export verification requires root" >&2; exit 1
+fi
+fail() { echo "$*" >&2; exit 1; }
+[[ $# == 1 ]] || fail "Expected the private runtime root"
+private="$1"
+parent="$(dirname "$private")"
+name="${parent##*/}"
+[[ "$parent" == "$fixture/mnt/$name" && "$name" =~ ^[a-zA-Z0-9_-]+$ &&
+   "$private" == "$parent/.incus-runtime" && "$name" != user && "$name" != user0 ]] ||
+  fail "Expected a hidden root on a physical mount"
+# Inspect explicit share registration as well as effective export paths.
+if [[ -e "$fixture/boot/config/shares/.incus-runtime.cfg" ||
+      -L "$fixture/boot/config/shares/.incus-runtime.cfg" ]]; then
+  fail "Private Incus runtime root has an explicit user-share configuration; remove that export configuration explicitly"
+fi
+if [[ -f "$fixture/var/local/emhttp/shares.ini" ]] &&
+   grep -Eq '^\[\.incus-runtime\]$|^shareName="?\.incus-runtime"?$' "$fixture/var/local/emhttp/shares.ini"; then
+  fail "Private Incus runtime root is registered as a user share"
+fi
+
+protected=("$private" "$fixture/mnt/user/.incus-runtime" "$fixture/mnt/user0/.incus-runtime")
+check_path() {
+  local path="$1" target canonical
+  path="${path//\\040/ }"
+  # Trim only surrounding whitespace/quotes from the configured path.
+  path="${path#"${path%%[![:space:]]*}"}"
+  path="${path%"${path##*[![:space:]]}"}"
+  [[ "$path" == \"*\" ]] && path="${path:1:${#path}-2}"
+  [[ "$path" == /* ]] || return 0
+  if [[ -n "$fixture" ]]; then path="$fixture$path"; fi
+  # A templated path may cover any descendant of its fixed prefix. Do not
+  # assume that a dynamic share under /mnt/user excludes this hidden root.
+  path="${path%%[%$]*}"
+  path="${path%/}"
+  [[ -n "$path" ]] || fail "An export may cover the filesystem root"
+  canonical="$(readlink -m -- "$path")" || fail "Cannot resolve configured export path"
+  for target in "${protected[@]}"; do
+    if [[ "$path" == "$target" || "$path" == "$target/"* || "$target" == "$path/"* ||
+          "$canonical" == "$target" || "$canonical" == "$target/"* || "$target" == "$canonical/"* ]]; then
+      fail "An SMB/NFS export covers the private Incus runtime path: $path"
+    fi
+  done
+}
+
+inspect_smb() {
+  local line pattern='^[[:space:]]*[Pp][Aa][Tt][Hh][[:space:]]*=[[:space:]]*(.+)$'
+  while IFS= read -r line; do
+    if [[ "$line" =~ $pattern ]]; then check_path "${BASH_REMATCH[1]}"; fi
+  done
+}
+inspect_nfs() {
+  local line trimmed path
+  while IFS= read -r line; do
+    trimmed="${line#"${line%%[![:space:]]*}"}"
+    case "$trimmed" in
+      \"/*) path="${trimmed#\"}"; path="${path%%\"*}" ;;
+      /*) path="${trimmed%%[[:space:]]*}" ;;
+      *) continue ;;
+    esac
+    check_path "$path"
+  done
+}
+
+if [[ -n "$fixture" ]]; then
+  # Isolated tests feed effective config fixtures; no host daemon queried.
+  [[ ! -f "$fixture/etc/samba/smb-shares.conf" ]] || inspect_smb <"$fixture/etc/samba/smb-shares.conf"
+  [[ ! -f "$fixture/etc/exports" ]] || inspect_nfs <"$fixture/etc/exports"
+else
+  if command -v testparm >/dev/null; then
+    smb="$(testparm -s 2>/dev/null)" ||
+      fail "Cannot verify effective Samba exports; inspect Samba configuration"
+    inspect_smb <<<"$smb"
+  elif [[ -e /etc/samba/smb.conf || -e /etc/samba/smb-shares.conf ]]; then
+    fail "Cannot verify configured Samba exports without testparm"
+  fi
+  # Check both configured and effective NFS exports; disabled NFS may have
+  # no active table. An unreadable nonempty table is not safe to assume away.
+  for file in /etc/exports /etc/exports.d/*.exports; do
+    [[ -f "$file" ]] || continue
+    inspect_nfs <"$file"
+  done
+  if command -v exportfs >/dev/null; then
+    if active="$(exportfs -v 2>/dev/null)"; then
+      inspect_nfs <<<"$active"
+    elif [[ -s /var/lib/nfs/etab ]]; then
+      fail "Cannot verify active NFS exports"
+    fi
+  fi
+fi

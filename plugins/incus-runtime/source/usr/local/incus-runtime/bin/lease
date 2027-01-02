@@ -1,0 +1,437 @@
+#!/bin/bash
+# Host-side runtime ownership and consumer lease registry. Never pass this
+# socket or script into a guest. No instance creation/deletion is performed.
+set -euo pipefail
+umask 077
+
+root=""
+if [[ -n "${INCUS_RUNTIME_TEST_ROOT:-}" ]]; then
+  [[ $EUID != 0 && "$INCUS_RUNTIME_TEST_ROOT" == /tmp/* ]] || {
+    echo "Fixture path is allowed only to an unprivileged test process" >&2; exit 2;
+  }
+  root="$INCUS_RUNTIME_TEST_ROOT"
+elif [[ $EUID != 0 ]]; then
+  echo "Incus runtime leases require root" >&2; exit 1
+fi
+state="$root/boot/config/plugins/incus-runtime"
+lock="$root/var/run/incus-runtime.lock"
+prefix="$root/usr/local/incus"
+client="$prefix/bin/incus"
+legacy_config="$root/boot/config/plugins/incus/incus.cfg"
+config="$legacy_config"
+provider="$root/usr/local/incus-runtime"
+managed="$state/managed.json"
+service="$root/etc/rc.d/rc.incus-runtime"
+guest_project="labby-gateway"
+guest_name="labby-gateway"
+
+die() { printf '%s\n' "$*" >&2; exit 1; }
+usage() { echo "usage: lease acquire <labby|incus> [--external] | status <owner> | release <owner> | restore | guard-incus-uninstall" >&2; exit 2; }
+[[ $# -ge 1 ]] || usage
+action="$1"
+shift
+inherited_lock=false
+if [[ "$action" == guard-incus-uninstall || "$action" == restore ]]; then
+  if [[ "$action" == guard-incus-uninstall && $# == 1 && "$1" == --inherited-lock ]]; then
+    inherited_lock=true; shift
+  fi
+  [[ $# == 0 ]] || usage
+else
+  [[ $# -ge 1 && ( "$1" == labby || "$1" == incus ) ]] || usage
+  owner="$1"; shift
+fi
+
+mkdir -p -- "$state/leases" "$(dirname "$lock")"
+[[ ! -L "$state" && ! -L "$state/leases" && ! -L "$lock" ]] || die "Unsafe runtime state path"
+if [[ "$inherited_lock" == true ]]; then
+  [[ -e /proc/self/fd/8 && /proc/self/fd/8 -ef "$lock" ]] ||
+    die "Incus uninstall must hold the runtime registry lock"
+  flock -x -n 8 || die "Incus uninstall lock is not held"
+else
+  exec 9>"$lock"
+  flock -x -w 15 9 || die "Incus runtime registry is busy"
+fi
+
+# The Incus plugin writes a root-owned quoted INCUS_DIR entry. Parse that
+# single value rather than sourcing arbitrary shell content.
+config_value() {
+  local key="$1" line value=""
+  local pattern="^[[:space:]]*${key}=\"([^\"]+)\"[[:space:]]*(#.*)?$"
+  local found=0
+  [[ -f "$config" ]] || die "No existing Incus configuration"
+  while IFS= read -r line; do
+    if [[ "$line" =~ $pattern ]]; then
+      value="${BASH_REMATCH[1]}"; found=$((found+1))
+    fi
+  done < "$config"
+  [[ $found == 1 && "$value" != *\$* && "$value" != *\`* && "$value" != *\\* ]] ||
+    die "Incus configuration must contain exactly one literal $key"
+  printf '%s' "$value"
+}
+
+incus_dir() {
+  local path
+  path="$(config_value INCUS_DIR)" || return 1
+  [[ "$path" == /* ]] || die "INCUS_DIR must be absolute"
+  printf '%s%s' "$root" "$path"
+}
+
+# Use the local Unix remote regardless of the operator's usual CLI current
+# remote or profile. A private throwaway Incus client configuration is used
+# only for read-only readiness/dependency queries.
+query() {
+  local conf
+  conf="$(mktemp -d "$root/var/run/incus-runtime-query.XXXXXX")" || return 1
+  local rc=0
+  INCUS_CONF="$conf" INCUS_DIR="$dir" LD_LIBRARY_PATH="$prefix/lib" \
+    "$client" "$@" 8>&- 9>&- </dev/null || rc=$?
+  rm -rf -- "$conf"
+  return "$rc"
+}
+
+verify_runtime() {
+  [[ -x "$client" ]] || die "Incus client is unavailable"
+  dir="$(incus_dir)" || die "Invalid Incus state directory"
+  [[ -S "$dir/unix.socket" || -n "$root" && -f "$dir/unix.socket" ]] ||
+    die "Incus local Unix socket is not available; start the existing runtime first"
+  local info
+  info="$(query query local:/1.0)" || die "Incus local runtime is unreachable"
+  version="$(jq -er '.environment.server_version // .metadata.environment.server_version' <<<"$info")" ||
+    die "Cannot identify Incus server version"
+  [[ "$version" =~ ^7\.0(\.[0-9]+)?([-+][A-Za-z0-9.-]+)?$ ]] ||
+    die "Incus runtime must be a supported 7.0 LTS server"
+  pool="$(config_value STORAGE_POOL_NAME)" || die "No approved storage pool"
+  network="$(config_value JAIL_BRIDGE)" || die "No approved bridge"
+  [[ "$pool" =~ ^[a-zA-Z0-9_-]+$ && "$network" =~ ^[a-zA-Z0-9_-]+$ ]] ||
+    die "Invalid Incus resource name"
+  acl="$(config_value ACL_NAME)" || die "No approved network ACL"
+  [[ "$acl" =~ ^[a-zA-Z0-9_-]+$ ]] || die "Invalid Incus ACL name"
+  local pool_info network_info
+  pool_info="$(query query "local:/1.0/storage-pools/$pool")" || die "Approved storage pool is unavailable"
+  jq -e --arg pool "$pool" '(.metadata // .) | .name == $pool and (.driver == "dir" or .driver == "zfs") and .status == "Created"' <<<"$pool_info" >/dev/null ||
+    die "Approved storage pool is not initialized with a compatible driver"
+  network_info="$(query query "local:/1.0/networks/$network")" || die "Approved bridge is unavailable"
+  jq -e --arg network "$network" --arg acl "$acl" '(.metadata // .) | .name == $network and .type == "bridge" and .managed == true and .status == "Created" and ((.config["security.acls"] // "" | split(",") | map(gsub(" "; ""))) | index($acl) != null)' <<<"$network_info" >/dev/null ||
+    die "Approved managed bridge does not have an initialized ACL"
+
+}
+
+# External reuse never establishes package ownership. Record only the exact
+# classic plugin package identity when a unique installed package, boot cache
+# archive and matching embedded build-id prove it. A manually managed external
+# daemon without that evidence is reusable but not eligible for automatic
+# classic reinstall at boot.
+verify_managed_exports() {
+  # The unmanaged external runtime's export policy belongs to its operator.
+  if [[ "$mode" == managed && -z "$root" ]]; then
+    "$provider/defaults/verify-private-exports" "$(dirname "$dir")" ||
+      die "Managed runtime storage must not be exposed by SMB/NFS"
+  fi
+}
+
+classic_identity() {
+  classic_package=""; classic_sha256=""; classic_build_id=""
+  local log name archive installed_build embedded_build
+  local logs=()
+  for log in "$root"/var/log/packages/incus-unraid-7.0.*-x86_64-*; do
+    [[ -f "$log" && ! -L "$log" ]] || continue
+    logs+=("$log")
+  done
+  [[ ${#logs[@]} == 1 ]] || return 0
+  name="${logs[0]##*/}"
+  [[ "$name" =~ ^incus-unraid-7\.0\.[0-9]+-[0-9]+-x86_64-[0-9]+$ ]] || return 0
+  archive="$root/boot/config/plugins/incus/$name.txz"
+  installed_build="$root/usr/local/emhttp/plugins/incus/build-id"
+  [[ -f "$archive" && ! -L "$archive" && -f "$installed_build" && ! -L "$installed_build" ]] || return 0
+  embedded_build="$(tar -xOJf "$archive" usr/local/emhttp/plugins/incus/build-id 2>/dev/null)" || return 0
+  [[ "$embedded_build" =~ ^[0-9]{8}\.[0-9]{3}\+[0-9]+$ && "$embedded_build" == "$(cat "$installed_build")" ]] || return 0
+  # Confirm the package build component matches its exact filename.
+  [[ "$name" == *"-${embedded_build##*+}-x86_64-"* ]] || return 0
+  classic_sha256="$(sha256sum "$archive" | awk '{print $1}')" || return 0
+  [[ "$classic_sha256" =~ ^[a-f0-9]{64}$ ]] || { classic_sha256=""; return 0; }
+  classic_package="$name.txz"; classic_build_id="$embedded_build"
+}
+
+record() {
+  local tmp
+  tmp="$(mktemp "$state/leases/.lease.XXXXXX")"
+  jq -n --arg owner "$owner" --arg mode "$mode" --arg version "$version" \
+    --arg client "$client" --arg incus_dir "$dir" --arg socket "$dir/unix.socket" --arg storage_pool "$pool" --arg network "$network" \
+    --arg classic_package "$classic_package" --arg classic_sha256 "$classic_sha256" --arg classic_build_id "$classic_build_id" \
+    '{owner:$owner,mode:$mode,version:$version,client:$client,incus_dir:$incus_dir,socket:$socket,storage_pool:$storage_pool,network:$network,classic_package:$classic_package,classic_sha256:$classic_sha256,classic_build_id:$classic_build_id}' >"$tmp"
+  mv -f -- "$tmp" "$state/leases/$owner.json"
+}
+
+read_mode() {
+  local file="$state/leases/$owner.json"
+  [[ -f "$file" && ! -L "$file" ]] || die "No lease for $owner"
+  mode="$(jq -er --arg owner "$owner" 'select(.owner == $owner) | .mode' "$file")" || die "Invalid lease"
+  [[ "$mode" == external || "$mode" == managed ]] || die "Invalid lease mode"
+}
+
+assert_lease_identity() {
+  jq -e --arg dir "$dir" --arg client "$client" --arg pool "$pool" --arg network "$network" \
+    '.incus_dir == $dir and .client == $client and .storage_pool == $pool and .network == $network' \
+    "$state/leases/$owner.json" >/dev/null ||
+    die "Incus runtime location or approved resources changed; verify ownership before continuing"
+}
+
+# A preserved stopped guest still depends on the runtime. Fail closed when
+# the daemon or provenance of the complete instance list cannot be verified.
+assert_no_labby_guest() {
+  local instances
+  instances="$(query list local: --all-projects --format json)" || die "Cannot verify dependent Labby guest"
+  jq -e --arg project "$guest_project" --arg name "$guest_name" \
+    'type == "array" and all(.[]; (.project|type)=="string" and (.name|type)=="string") and
+       all(.[]; .project != $project or .name != $name)' <<<"$instances" >/dev/null ||
+    die "Labby guest still exists or its absence cannot be verified; preserve the runtime lease"
+}
+
+# The release, not a consumer, supplies the trusted artifact manifest. No
+# qualified manifest is shipped until the standalone build and host lifecycle
+# are verified. Never infer ownership of an existing legacy runtime.
+load_managed_artifact() {
+  local manifest="$provider/share/runtime-manifest.json"
+  [[ -f "$manifest" && ! -L "$manifest" ]] ||
+    die "No verified standalone Incus runtime release is available; configure an existing 7.0 LTS Incus runtime explicitly"
+  [[ -n "$root" || "$(stat -c %u "$manifest")" == 0 ]] || die "Runtime manifest is not root-owned"
+  jq -e '.schema_version == 1 and .qualification == "verified" and .architecture == "x86_64"' "$manifest" >/dev/null ||
+    die "Standalone runtime release is not qualified for this architecture"
+  package="$(jq -er '.package' "$manifest")" || die "Invalid runtime package identity"
+  digest="$(jq -er '.sha256' "$manifest")" || die "Invalid runtime package digest"
+  [[ "$package" =~ ^incus-runtime-7\.0\.[0-9]+-x86_64-[0-9]+\.txz$ && "$digest" =~ ^[a-f0-9]{64}$ ]] ||
+    die "Invalid runtime package name or hash"
+  local min_glibc host_glibc primary_hash dependency_hash
+  min_glibc="$(jq -er '.glibc_minimum_required' "$manifest")" || die "Missing runtime glibc requirement"
+  primary_hash="$(jq -er '.primary_lock_sha256' "$manifest")" || die "Missing primary source-lock identity"
+  dependency_hash="$(jq -er '.dependency_lock_sha256' "$manifest")" || die "Missing dependency-lock identity"
+  [[ "$min_glibc" =~ ^[0-9]+\.[0-9]+$ && "$primary_hash" =~ ^[a-f0-9]{64}$ &&
+     "$dependency_hash" =~ ^[a-f0-9]{64}$ ]] || die "Invalid runtime source or compatibility metadata"
+  host_glibc="$(ldd --version 2>/dev/null | sed -n '1s/.* \([0-9][0-9]*\.[0-9][0-9]*\)$/\1/p')"
+  [[ "$host_glibc" =~ ^[0-9]+\.[0-9]+$ ]] || die "Cannot determine host glibc version"
+  [[ "$(printf '%s\n%s\n' "$min_glibc" "$host_glibc" | sort -V | head -1)" == "$min_glibc" ]] ||
+    die "Managed runtime requires glibc $min_glibc or newer"
+
+  artifact="$state/$package"
+}
+
+assert_managed_identity() {
+  [[ -f "$managed" && ! -L "$managed" ]] || die "Runtime is not owned by this provider"
+  jq -e --arg package "$package" --arg digest "$digest" '.package == $package and .sha256 == $digest and .status == "installed"' "$managed" >/dev/null ||
+    die "Managed runtime identity differs or install was incomplete; repair manually"
+}
+
+runtime_complete() {
+  [[ -x "$client" && -x "$service" && -f "$config" && ! -L "$config" &&
+     -f "$root/var/log/packages/${package%.txz}" &&
+     -d "$provider/lifecycle" && -d "$provider/defaults" &&
+     -d "$root/usr/local/emhttp/plugins/incus-runtime/event" ]]
+}
+
+runtime_destinations_absent() {
+  local path
+  for path in "$prefix" "$root/opt/incus" "$root/etc/rc.d/rc.incus" "$service" \
+    "$root/usr/lib/x86_64-linux-gnu/lxcfs/liblxcfs.so" "$provider/defaults" "$provider/lifecycle" \
+    "$root/usr/local/emhttp/plugins/incus-runtime" "$root/usr/local/emhttp/plugins/incus" \
+    "$root"/var/log/packages/incus-unraid-* "$root/var/log/packages/${package%.txz}"; do
+    [[ ! -e "$path" && ! -L "$path" ]] || return 1
+  done
+}
+
+verify_artifact() {
+  [[ -f "$artifact" && ! -L "$artifact" ]] || die "Verified runtime package is missing"
+  printf '%s  %s\n' "$digest" "$artifact" | sha256sum -c - >/dev/null ||
+    die "Runtime package checksum mismatch"
+}
+
+mark_managed() {
+  local status="$1" tmp
+  tmp="$(mktemp "$state/.managed.XXXXXX")"
+  jq -n --arg package "$package" --arg digest "$digest" --arg status "$status" \
+    '{package:$package,sha256:$digest,status:$status}' >"$tmp"
+  mv -f -- "$tmp" "$managed"
+}
+
+# Clean managed installs choose a direct, mounted physical filesystem. Prefer
+# the conventional cache pool, then a mounted array data disk. Named/custom
+# pools can be selected by a pre-existing explicit managed configuration.
+# No arbitrary parent ownership, permissions or exports are modified.
+choose_default_mount() {
+  local mount mode filesystem
+  for mount in "$root/mnt/cache" "$root"/mnt/disk[0-9]*; do
+    [[ -d "$mount" && ! -L "$mount" ]] || continue
+    mountpoint -q "$mount" || continue
+    filesystem="$(findmnt -n -o FSTYPE --mountpoint "$mount")" || continue
+    case "$filesystem" in xfs|btrfs|zfs) ;; *) continue ;; esac
+    mode="$(stat -c %a "$mount")"
+    [[ "$mode" =~ ^[0-7]{3,4}$ && $(( 8#$mode & 1 )) == 1 ]] || continue
+    printf '%s' "$mount"
+    return 0
+  done
+  die "No mounted searchable cache or array data disk; start array or explicitly configure a dedicated physical runtime path"
+}
+
+perform_managed_install() {
+  local status="$1"
+  verify_artifact
+  # Retain an interrupted ownership record rather than adopting partial files.
+  mark_managed "$status"
+  "$root/sbin/installpkg" "$artifact" 9>&- >&2 || die "Runtime package install failed; pending ownership retained"
+  if [[ ! -f "$config" && -f "$provider/defaults/incus.cfg" ]]; then
+    local default_mount temp_config
+    default_mount="$(choose_default_mount)" || die "Cannot select private managed storage root"
+    temp_config="$(mktemp "$state/.config.XXXXXX")"
+    sed "s|/mnt/disk1/.incus-runtime|$default_mount/.incus-runtime|g" "$provider/defaults/incus.cfg" >"$temp_config"
+    chmod 600 "$temp_config"
+    mv -- "$temp_config" "$config"
+  fi
+  runtime_complete ||
+    die "Qualified runtime payload is incomplete; pending ownership retained"
+  mark_managed installed
+}
+
+restore_managed() {
+  # Unraid boots from RAM; the package database and runtime files can disappear
+  # while persistent provider state retains verified leases and the boot cache.
+  [[ -e "$managed" || -L "$managed" ]] || return 0
+  load_managed_artifact
+  assert_managed_identity
+  config="$state/incus.cfg"
+  local lease active=false
+  for lease in "$state"/leases/*.json; do
+    [[ -e "$lease" || -L "$lease" ]] || continue
+    [[ -f "$lease" && ! -L "$lease" ]] || die "Invalid persisted runtime lease"
+    jq -e --arg file "${lease##*/}" '.mode == "managed" and (.owner == "incus" or .owner == "labby") and (.owner+".json"==$file)' "$lease" >/dev/null ||
+      die "Mixed or invalid runtime ownership; refusing restore"
+    active=true
+  done
+  [[ "$active" == true ]] || return 0
+  runtime_complete && return 0
+  [[ -f "$config" && ! -L "$config" ]] || die "Persisted runtime configuration missing"
+  [[ ! -e "$legacy_config" ]] || die "Legacy Incus config prevents safe restore"
+  runtime_destinations_absent ||
+    die "Partial or foreign runtime destinations found; refusing to overwrite"
+  perform_managed_install restoring
+  # Array hooks or a later explicit acquire start the daemon; the boot
+  # installer never starts it while persistent storage might be unmounted.
+}
+
+install_managed() {
+  load_managed_artifact
+  if [[ -e "$managed" || -L "$managed" ]]; then
+    assert_managed_identity
+    if ! runtime_complete; then
+      restore_managed
+      runtime_complete || die "Managed runtime has no safely restorable active lease"
+    fi
+  else
+    runtime_destinations_absent ||
+      die "Existing runtime paths are not owned by this provider; no automatic migration or adoption"
+    [[ ! -e "$legacy_config" ]] || die "Existing Incus configuration prevents implicit managed adoption"
+    if [[ ! -e "$config" && -z "$root" ]]; then
+      choose_default_mount >/dev/null || die "Cannot select private managed storage root"
+    fi
+    perform_managed_install pending
+  fi
+  "$service" start 9>&- >&2 || die "Managed Incus runtime could not start"
+}
+
+release_managed() {
+  load_managed_artifact
+  assert_managed_identity
+  runtime_complete || die "Installed runtime package identity or files are incomplete; preserve ownership"
+  # Do not stop a managed daemon with any retained consumer lease or instance.
+  local other instances
+  for other in "$state"/leases/*.json; do
+    [[ -e "$other" ]] || continue
+    [[ "$other" == "$state/leases/$owner.json" ]] || {
+      rm -- "$state/leases/$owner.json"
+      return 0
+    }
+  done
+  instances="$(query list local: --all-projects --format json)" || die "Cannot prove managed runtime is unused"
+  jq -e 'type=="array" and length==0' <<<"$instances" >/dev/null ||
+    die "Managed runtime still has instances; preserve the runtime and lease"
+  "$service" stop 9>&- >&2 || die "Managed runtime did not stop cleanly; preserve ownership"
+  "$root/sbin/removepkg" "${package%.txz}" 9>&- >&2 || die "Managed runtime package removal failed; preserve ownership"
+  rm -- "$state/leases/$owner.json" "$managed"
+}
+
+case "$action" in
+  restore)
+    restore_managed
+    ;;
+  acquire)
+    mode=managed
+    if [[ $# == 1 && "$1" == --external ]]; then mode=external; shift; fi
+    [[ $# == 0 ]] || usage
+    if [[ -f "$state/leases/$owner.json" ]]; then
+      requested="$mode"
+      read_mode
+      [[ "$mode" == "$requested" ]] || die "Lease exists with a different ownership mode"
+    fi
+    if [[ "$mode" == managed ]]; then
+      # Never replace a live externally managed runtime or its consumers.
+      for existing in "$state"/leases/*.json; do
+        [[ -e "$existing" ]] || continue
+        jq -e '.mode == "managed"' "$existing" >/dev/null || die "External runtime lease is active"
+      done
+      config="$state/incus.cfg"
+      install_managed
+    else
+      [[ ! -f "$managed" ]] || die "Managed runtime cannot be treated as external"
+    fi
+    verify_runtime
+    verify_managed_exports
+    classic_package=""; classic_sha256=""; classic_build_id=""
+    if [[ -f "$state/leases/$owner.json" ]]; then
+      assert_lease_identity
+      # A repeated acquire cannot silently approve a new classic package.
+      classic_package="$(jq -r '.classic_package // ""' "$state/leases/$owner.json")"
+      classic_sha256="$(jq -r '.classic_sha256 // ""' "$state/leases/$owner.json")"
+      classic_build_id="$(jq -r '.classic_build_id // ""' "$state/leases/$owner.json")"
+    elif [[ "$mode" == external ]]; then
+      classic_identity
+    fi
+    if [[ "$owner" == labby ]]; then touch "$state/labby-ever-acquired"; fi
+    record
+    cat "$state/leases/$owner.json"
+    ;;
+  status)
+    [[ $# == 0 ]] || usage
+    read_mode
+    if [[ "$mode" == managed ]]; then config="$state/incus.cfg"; fi
+    verify_runtime
+    # Do not attach a lease to changed resources or another daemon.
+    assert_lease_identity
+    if [[ "$mode" == managed ]]; then load_managed_artifact; assert_managed_identity; verify_managed_exports; fi
+    jq --arg version "$version" --arg storage_pool "$pool" --arg network "$network" '.version=$version | .storage_pool=$storage_pool | .network=$network' "$state/leases/$owner.json"
+    ;;
+  release)
+    [[ $# == 0 ]] || usage
+    read_mode
+    if [[ "$mode" == managed ]]; then config="$state/incus.cfg"; fi
+    verify_runtime
+    assert_lease_identity
+    if [[ "$owner" == labby ]]; then assert_no_labby_guest; fi
+    if [[ "$mode" == managed ]]; then
+      release_managed
+    else
+      rm -- "$state/leases/$owner.json"
+      # External runtime never stops or removes any daemon, package or data.
+    fi
+    ;;
+  guard-incus-uninstall)
+    [[ ! -e "$managed" && ! -L "$managed" ]] ||
+      die "Classic Incus uninstall cannot remove a separately managed runtime"
+    [[ ! -e "$state/leases/labby.json" && ! -L "$state/leases/labby.json" ]] ||
+      die "Incus runtime has a dependent Labby lease; preserve the plugin until the owned guest is absent and lease released"
+    # A missing lease is not enough proof if the provider had already been
+    # used and state was partially lost: check the exact guest before removal.
+    if [[ -d "$state/leases" && -e "$state/labby-ever-acquired" ]]; then
+      verify_runtime
+      assert_no_labby_guest
+    fi
+    ;;
+  *) usage ;;
+esac

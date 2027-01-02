@@ -1,0 +1,4 @@
+#!/bin/bash
+# The shared provider owns daemon shutdown; stop only our verified guest.
+# A retained lease is expected while persistent guest state exists.
+exec /usr/local/emhttp/plugins/labby/scripts/rc.labby stop

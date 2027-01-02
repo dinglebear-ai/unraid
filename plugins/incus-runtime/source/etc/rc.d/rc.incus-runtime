@@ -1,0 +1,166 @@
+#!/bin/bash
+# Standalone managed runtime lifecycle. No fallback broad process termination.
+set -euo pipefail
+umask 077
+provider=/usr/local/incus-runtime
+prefix=/usr/local/incus
+state=/boot/config/plugins/incus-runtime
+cfg="$state/incus.cfg"
+pidfile=/var/run/incus-runtime-daemon.pid
+lxcfs_pidfile=/var/run/incus-runtime-lxcfs.pid
+log=/var/log/incus-runtime.log
+[[ $EUID == 0 && -f "$state/managed.json" && -f "$cfg" ]] || {
+  echo "No provider-owned managed runtime"; exit 1;
+}
+jq -e '.status=="installed"' "$state/managed.json" >/dev/null
+# Validate literal assignments before the lifecycle scripts read this config.
+# Never evaluate user-provided shell expressions in the service itself.
+declare -A config_keys=()
+assignment='^[[:space:]]*([A-Z][A-Z0-9_]*)="([^"]*)"[[:space:]]*(#.*)?$'
+while IFS= read -r line || [[ -n "$line" ]]; do
+  [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+  [[ "$line" =~ $assignment ]] || { echo "Managed config must use literal assignments"; exit 1; }
+  key="${BASH_REMATCH[1]}"; value="${BASH_REMATCH[2]}"
+  case "$key" in
+    SERVICE|INCUS_DIR|STORAGE_DRIVER|STORAGE_SOURCE|STORAGE_POOL_NAME|JAIL_BRIDGE|JAIL_SUBNET|JAIL_NAT|JAIL_IPV6|ACL_NAME|ACL_BLOCK|ACL_ALLOW|ACL_DEFAULT_EGRESS|ACL_DEFAULT_INGRESS|JAIL_PROFILE|JAIL_IMAGE|JAIL_NESTING|JAIL_CPU|JAIL_MEMORY|JAIL_WORKSPACE_ROOT|JAIL_AGENT_UID|JAIL_AGENT_GID|JAIL_BIND_MOUNTS) ;;
+    *) echo "Unknown managed config setting: $key"; exit 1 ;;
+  esac
+  [[ -z "${config_keys[$key]+set}" && "$value" != *\$* && "$value" != *\`* && "$value" != *\\* ]] ||
+    { echo "Repeated or nonliteral managed config setting: $key"; exit 1; }
+  config_keys["$key"]="$value"
+done <"$cfg"
+SERVICE="${config_keys[SERVICE]:-disabled}"
+INCUS_DIR="${config_keys[INCUS_DIR]:-}"
+JAIL_BRIDGE="${config_keys[JAIL_BRIDGE]:-}"
+JAIL_WORKSPACE_ROOT="${config_keys[JAIL_WORKSPACE_ROOT]:-}"
+STORAGE_POOL_NAME="${config_keys[STORAGE_POOL_NAME]:-}"
+[[ "${config_keys[STORAGE_DRIVER]:-dir}" == dir && "$STORAGE_POOL_NAME" =~ ^[a-zA-Z0-9_-]+$ ]] ||
+  { echo "Standalone candidate supports a dedicated dir storage pool only"; exit 1; }
+[[ "$JAIL_BRIDGE" =~ ^[a-zA-Z0-9_-]+$ && "${config_keys[JAIL_NESTING]:-false}" == false &&
+   -z "${config_keys[JAIL_BIND_MOUNTS]:-}" ]] || { echo "Managed runtime requires a named bridge, no nesting and no host binds"; exit 1; }
+export INCUS_DIR
+export INCUS_CONFIG="$cfg" INCUS_EMHTTP="$provider/lifecycle"
+export INCUS_INIT_LOCK_FILE=/var/run/incus-runtime-init.lock
+export INCUS_CONF=/var/run/incus-runtime-client
+export LD_LIBRARY_PATH="$prefix/lib"
+export PATH="$prefix/bin:$prefix/libexec/incus:/usr/sbin:/usr/bin:/sbin:/bin"
+export INCUS_LXCFS_DIR="$prefix/lib/lxcfs"
+[[ "$INCUS_DIR" == /mnt/* && "$INCUS_DIR" != *'..'* ]] || { echo "Invalid managed state directory"; exit 1; }
+mkdir -p "$INCUS_CONF"
+client="$prefix/bin/incus"
+daemon="$prefix/bin/incusd"
+
+process_starttime() {
+  # /proc/PID/stat field 22, stripping the parenthesized comm first.
+  sed 's/^.*) //' "/proc/$1/stat" | awk '{print $20}'
+}
+
+record_pid() {
+  local file="$1" pid="$2" started
+  started="$(process_starttime "$pid")"
+  [[ "$started" =~ ^[0-9]+$ ]] || return 1
+  printf '%s %s\n' "$pid" "$started" >"$file"
+}
+
+owned_pid() {
+  local file="$1" exe="$2" pid started actual expected current
+  [[ -f "$file" && ! -L "$file" ]] || return 1
+  read -r pid started <"$file" || return 1
+  [[ "$pid" =~ ^[1-9][0-9]*$ && "$started" =~ ^[0-9]+$ && -e "/proc/$pid/exe" ]] || return 1
+  current="$(process_starttime "$pid" 2>/dev/null)" || return 1
+  [[ "$started" == "$current" ]] || return 1
+  actual="$(readlink -f "/proc/$pid/exe")"
+  expected="$(readlink -f "$exe")"
+  [[ "$actual" == "$expected" ]] || return 1
+  # Confirm that the daemon or lxcfs was launched for this exact state root.
+  tr '\0' '\n' <"/proc/$pid/environ" | grep -Fx "INCUS_DIR=$INCUS_DIR" >/dev/null
+}
+
+wait_for_exit() {
+  local file="$1" exe="$2" _attempt
+  for _attempt in $(seq 1 60); do
+    owned_pid "$file" "$exe" || return 0
+    sleep 1
+  done
+  return 1
+}
+
+stop() {
+  if owned_pid "$pidfile" "$daemon"; then
+    timeout 90 "$client" --force-local admin shutdown --timeout 80 </dev/null >>"$log" 2>&1 || {
+      echo "Managed Incus shutdown failed; retain runtime ownership"; return 1;
+    }
+    wait_for_exit "$pidfile" "$daemon" || { echo "Managed Incus still running"; return 1; }
+    rm -f "$pidfile"
+  elif [[ -S "$INCUS_DIR/unix.socket" || -f "$pidfile" ]]; then
+    echo "Local daemon state exists but process ownership cannot be verified; recover manually"
+    return 1
+  fi
+  if owned_pid "$lxcfs_pidfile" "$prefix/bin/lxcfs"; then
+    if mountpoint -q "$INCUS_DIR/lxcfs"; then fusermount3 -u "$INCUS_DIR/lxcfs" || return 1; fi
+    if owned_pid "$lxcfs_pidfile" "$prefix/bin/lxcfs"; then
+      read -r lxcfs_pid _ <"$lxcfs_pidfile"
+      kill -TERM "$lxcfs_pid"
+    fi
+    wait_for_exit "$lxcfs_pidfile" "$prefix/bin/lxcfs" || return 1
+    rm -f "$lxcfs_pidfile"
+  fi
+}
+
+start() {
+  [[ "${SERVICE:-disabled}" == enabled ]] || { echo "Managed Incus runtime disabled"; return 1; }
+  mountpoint -q /mnt/user || { echo "Array must be mounted"; return 1; }
+  if owned_pid "$pidfile" "$daemon"; then
+    "$provider/defaults/verify-private-exports" "$(dirname "$INCUS_DIR")" || return 1
+    timeout 5 "$client" query local:/1.0 </dev/null >/dev/null
+    return
+  fi
+  [[ ! -S "$INCUS_DIR/unix.socket" ]] || {
+    echo "Existing daemon socket without verified ownership; operator recovery required"; return 1;
+  }
+  # Only provider-owned storage on a direct physical mount is prepared.
+  "$provider/defaults/prepare-storage" "$INCUS_DIR" "$STORAGE_POOL_NAME" "$JAIL_WORKSPACE_ROOT" || return 1
+  # Refuse any existing unmanaged bridge before the first setup. The shared
+  # initialization code is only run for this provider-owned daemon/config.
+  if ip link show "$JAIL_BRIDGE" >/dev/null 2>&1 && [[ ! -d "$INCUS_DIR/database" ]]; then
+    echo "Managed bridge name already in use; choose a fresh bridge"; return 1
+  fi
+  getent group incus-admin >/dev/null || groupadd -r incus-admin
+  "$provider/lifecycle/scripts/incus-preflight.sh" >>"$log" 2>&1
+  mkdir -p "$INCUS_DIR/lxcfs"
+  if ! mountpoint -q "$INCUS_DIR/lxcfs"; then
+    (umask 022; exec setsid "$prefix/bin/lxcfs" "$INCUS_DIR/lxcfs" 8>&- 9>&-) >>"$log" 2>&1 &
+    record_pid "$lxcfs_pidfile" "$!"
+  elif ! owned_pid "$lxcfs_pidfile" "$prefix/bin/lxcfs"; then
+    echo "Existing lxcfs mount without verified ownership"; return 1
+  fi
+  # Match upstream daemon service umask (0022) for Incus-owned directories.
+  # Provider state/lease/config files keep the enclosing 0077 umask.
+  (umask 022; exec setsid "$daemon" --group incus-admin 8>&- 9>&-) >>"$log" 2>&1 &
+  record_pid "$pidfile" "$!"
+  local ready=false
+  for _ in $(seq 1 30); do
+    if owned_pid "$pidfile" "$daemon" && timeout 3 "$client" query local:/1.0 </dev/null >/dev/null 2>&1; then
+      ready=true; break
+    fi
+    sleep 1
+  done
+  [[ "$ready" == true ]] || { echo "Startup did not become ready; preserve state"; return 1; }
+  # Refuse a host bridge owned outside this daemon even on later boots.
+  if ip link show "$JAIL_BRIDGE" >/dev/null 2>&1; then
+    network_info="$(timeout 5 "$client" query "local:/1.0/networks/$JAIL_BRIDGE" </dev/null)" ||
+      { echo "Existing bridge cannot be attributed to managed daemon"; return 1; }
+    jq -e --arg bridge "$JAIL_BRIDGE" '(.metadata // .) | .name==$bridge and .managed==true' <<<"$network_info" >/dev/null ||
+      { echo "Refusing to change unmanaged bridge"; return 1; }
+  fi
+  # Reconcile only our verified local daemon, using the existing checked
+  # storage/ACL implementation and a provider-owned configuration.
+  timeout 300 "$provider/lifecycle/scripts/incus-init.sh" >>"$log" 2>&1
+}
+
+case "${1:-}" in
+  start) start ;;
+  stop) stop ;;
+  status) owned_pid "$pidfile" "$daemon" && timeout 5 "$client" query local:/1.0 </dev/null >/dev/null ;;
+  *) echo "usage: $0 start|stop|status"; exit 2 ;;
+esac

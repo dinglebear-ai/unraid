@@ -1,0 +1,6 @@
+#!/bin/bash
+# Start only an enabled gateway; do not start the runtime for disabled installs.
+BASE=/usr/local/emhttp/plugins/labby
+CFG=/boot/config/plugins/labby/labby.cfg
+grep -qx 'SERVICE=enabled' "$CFG" 2>/dev/null || exit 0
+"$BASE/scripts/rc.labby" start >/dev/null

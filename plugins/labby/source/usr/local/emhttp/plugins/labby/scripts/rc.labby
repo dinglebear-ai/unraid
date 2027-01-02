@@ -1,0 +1,268 @@
+#!/bin/bash
+# Labby owns only its named guest. The runtime provider owns daemon lifecycle.
+set -euo pipefail
+umask 077
+root=""
+if [[ -n "${LABBY_BACKEND_TEST_ROOT:-}" ]]; then
+  [[ $EUID != 0 && "$LABBY_BACKEND_TEST_ROOT" == /tmp/* ]] || exit 2
+  root="$LABBY_BACKEND_TEST_ROOT"
+elif [[ $EUID != 0 ]]; then
+  echo "Labby Gateway requires the local Unraid administrator" >&2; exit 1
+else
+  export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin:/usr/local/bin
+fi
+base="$root/usr/local/emhttp/plugins/labby"
+state="$root/boot/config/plugins/labby"
+config="$state/labby.cfg"
+owner_file="$state/owner-id"
+pins="$base/pins.json"
+run="$root/var/run/labby-gateway"
+provider="$root/usr/local/incus-runtime/bin/lease"
+cache="$root/mnt/user/appdata/labby-gateway"
+project=labby-gateway
+instance=labby-gateway
+source "$base/scripts/backend-common.sh"
+[[ $# -eq 1 ]] || { echo "usage: rc.labby status|start|stop|restart|uninstall" >&2; exit 2; }
+op="$1"
+case "$op" in status|start|stop|restart|uninstall) ;; *) exit 2;; esac
+
+die() { echo "$*" >&2; exit 1; }
+config_read || die "Invalid Labby settings"
+[[ ! -L "$state" && ! -L "$run" && ! -L "$cache" ]] || die "Unsafe Labby state path"
+
+# Read-only settings/status must never provision a guest or create its lease.
+# The temporary Incus configuration cannot select an operator's remote.
+mkdir -p "$run"
+chmod 0700 "$run"
+client_conf="$(mktemp -d "$run/client.XXXXXX")"
+stage=""
+cleanup() {
+  [[ -z "$stage" ]] || rm -rf -- "$stage"
+  rm -rf -- "$client_conf"
+}
+trap cleanup EXIT
+[[ ! -L "$run/operation.lock" ]] || die "Unsafe operation lock"
+exec 9>"$run/operation.lock"
+if [[ "$op" == status ]]; then
+  if ! flock -s -n 9; then status_json starting "A gateway operation is in progress"; exit 0; fi
+else
+  flock -x -n 9 || die "Another gateway operation is in progress"
+fi
+config_read || die "Invalid Labby settings"
+
+get_runtime() {
+  local payload
+  payload="$("$provider" status labby)" || return 1
+  provider_read "$payload"
+}
+
+get_owned_guest() {
+  current_project="$(project_record)" || return 1
+  [[ "$current_project" != null ]] || return 2
+  owned_project "$current_project" || return 1
+  current_guest="$(instance_record)" || return 1
+  [[ "$current_guest" != null ]] || return 2
+  owned_instance "$current_guest" || return 1
+}
+
+active_port() {
+  jq -er '.expanded_devices["labby-http"].listen|select(type=="string")|split(":")|.[2]' <<< "$current_guest"
+}
+
+guest() { incus exec "local:$instance" --project "$project" -- "$@"; }
+
+ready() {
+  guest systemctl is-active --quiet labby-gateway.service >/dev/null 2>&1 &&
+    curl --fail --silent --show-error --connect-timeout 2 --max-time 4 --noproxy '*' \
+      "http://127.0.0.1:$1/ready" | jq -e '.status == "ready"' >/dev/null
+}
+
+report_status() {
+  if ! get_runtime 2>/dev/null; then
+    if [[ -e "$owner_file" ]]; then status_json error "Runtime unavailable or lease not verified"
+    else status_json stopped "No owned gateway initialized"; fi
+    return
+  fi
+  local rc=0 port="" installed=""
+  get_owned_guest || rc=$?
+  case "$rc" in
+    2) status_json stopped "Owned gateway has not been created"; return ;;
+    0) ;;
+    *) status_json error "Gateway ownership or configuration could not be verified"; return ;;
+  esac
+  if [[ "$(jq -r .status <<< "$current_guest")" != Running ]]; then
+    status_json stopped "Owned gateway is stopped"; return
+  fi
+  port="$(active_port 2>/dev/null)" || { status_json degraded "Gateway proxy is unavailable"; return; }
+  installed="$(guest /usr/local/bin/labby --version 2>/dev/null || true)"
+  if [[ "$installed" =~ ^labby[[:space:]]([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then installed="${BASH_REMATCH[1]}"; else installed=""; fi
+  if [[ -n "$installed" ]] && ready "$port"; then status_json ready "Gateway is running on server loopback" "$installed" "$port"
+  else status_json degraded "Gateway service is not ready" "$installed" "$port"; fi
+}
+
+stop_guest() {
+  if ! get_runtime 2>/dev/null; then
+    [[ ! -e "$owner_file" ]] || die "Runtime unavailable; owned gateway state was retained"
+    return
+  fi
+  local rc=0
+  get_owned_guest || rc=$?
+  [[ "$rc" != 2 ]] || return 0
+  [[ "$rc" == 0 ]] || die "Refusing to stop an unverified gateway"
+  if [[ "$(jq -r .status <<< "$current_guest")" == Running ]]; then
+    incus stop "local:$instance" --project "$project" --timeout 60 >/dev/null || die "Gateway did not stop cleanly"
+  fi
+}
+
+prepare_stage() {
+  [[ -n "$stage" ]] && return 0
+  mountpoint -q "$root/mnt/user" || die "Start the array before provisioning the gateway"
+  mkdir -p "$cache"
+  [[ ! -L "$cache" && "$(realpath "$cache")" == "$(realpath "$root/mnt/user")/appdata/labby-gateway" ]] || die "Unsafe staging path"
+  chmod 0700 "$cache"
+  stage="$(mktemp -d "$cache/.stage.XXXXXX")"
+}
+
+ensure_project() {
+  current_project="$(project_record)" || die "Unable to inspect runtime projects"
+  if [[ "$current_project" != null ]]; then
+    owned_project "$current_project" || die "Existing gateway project is not owned by this installation"
+    return
+  fi
+  mkdir -p "$state"
+  if [[ ! -e "$owner_file" ]]; then openssl rand -hex 32 > "$owner_file"; fi
+  [[ -f "$owner_file" && ! -L "$owner_file" ]] || die "Invalid gateway ownership state"
+  chmod 0600 "$owner_file"
+  local owner
+  owner="$(cat "$owner_file")"
+  [[ "$owner" =~ ^[a-f0-9]{64}$ ]] || die "Invalid gateway ownership identity"
+  incus project create "local:$project" -c features.profiles=true -c features.images=true -c features.networks=false \
+    -c "user.labby.owner=$owner" >/dev/null || die "Unable to create owned project"
+  current_project="$(project_record)" || die "Unable to verify new project"
+  owned_project "$current_project" || die "New project identity verification failed"
+}
+
+ensure_guest() {
+  current_guest="$(instance_record)" || die "Unable to inspect gateway instances"
+  if [[ "$current_guest" != null ]]; then
+    owned_instance "$current_guest" || die "Existing gateway instance is not owned or has unexpected devices"
+    jq -e --arg meta "$image_sha" --arg rootfs "$rootfs_sha" \
+      '.config["user.labby.image_metadata"] == $meta and .config["user.labby.image_rootfs"] == $rootfs' \
+      <<< "$current_guest" >/dev/null || die "Existing gateway image differs from this release; retain it for a reviewed migration"
+    return
+  fi
+  prepare_stage
+  verified_download "$image_url" "$image_sha" "$stage/metadata.tar.xz" 104857600 || die "Ubuntu metadata verification failed"
+  verified_download "$rootfs_url" "$rootfs_sha" "$stage/rootfs.tar.xz" 2147483648 || die "Ubuntu root filesystem verification failed"
+  local fingerprint owner
+  fingerprint="$(cat "$stage/metadata.tar.xz" "$stage/rootfs.tar.xz" | sha256sum | cut -d' ' -f1)"
+  [[ "$fingerprint" =~ ^[a-f0-9]{64}$ ]] || die "Invalid image fingerprint"
+  # Incus split-image fingerprint is SHA-256 of metadata followed by rootfs.
+  # Import or reuse only this complete verified fingerprint within our project.
+  local images
+  images="$(incus image list local: --project "$project" --format json)" || die "Unable to inspect owned images"
+  jq -e 'type == "array"' <<< "$images" >/dev/null || die "Invalid image inventory"
+  if ! jq -e --arg fingerprint "$fingerprint" 'any(.[]; .fingerprint == $fingerprint)' <<< "$images" >/dev/null; then
+    incus image import "$stage/metadata.tar.xz" "$stage/rootfs.tar.xz" local: --project "$project" >/dev/null || die "Verified guest image import failed"
+  fi
+  images="$(incus image list local: --project "$project" --format json)" || die "Unable to verify imported image"
+  jq -e --arg fingerprint "$fingerprint" 'any(.[]; .fingerprint == $fingerprint)' <<< "$images" >/dev/null || die "Imported image fingerprint mismatch"
+  owner="$(cat "$owner_file")"
+  incus init "local:$fingerprint" "local:$instance" --project "$project" --no-profiles \
+    --storage "$pool" --network "$network" -c security.privileged=false -c security.nesting=false \
+    -c security.idmap.isolated=true -c boot.autostart=false -c "user.labby.owner=$owner" \
+    -c "user.labby.image_metadata=$image_sha" -c "user.labby.image_rootfs=$rootfs_sha" >/dev/null || die "Unable to initialize owned gateway"
+  current_guest="$(instance_record)" || die "Cannot verify initialized gateway"
+  owned_instance "$current_guest" || die "Initialized gateway failed ownership or device verification"
+}
+
+ensure_proxy() {
+  local existing=""
+  existing="$(active_port 2>/dev/null || true)"
+  if [[ "$(jq -r .status <<< "$current_guest")" == Running && "$existing" != "$HTTP_PORT" ]]; then
+    die "Stop the gateway before changing its port"
+  fi
+  if [[ -z "$existing" ]]; then
+    incus config device add "local:$instance" labby-http proxy --project "$project" \
+      "listen=tcp:127.0.0.1:$HTTP_PORT" "connect=tcp:127.0.0.1:$HTTP_PORT" bind=host >/dev/null || die "Loopback proxy could not be created"
+  elif [[ "$existing" != "$HTTP_PORT" ]]; then
+    incus config device set "local:$instance" labby-http --project "$project" \
+      "listen=tcp:127.0.0.1:$HTTP_PORT" "connect=tcp:127.0.0.1:$HTTP_PORT" >/dev/null || die "Loopback proxy update failed"
+  fi
+  current_guest="$(instance_record)" || die "Unable to verify the gateway proxy"
+  owned_instance "$current_guest" && [[ "$(active_port)" == "$HTTP_PORT" ]] || die "Gateway proxy verification failed"
+}
+
+install_guest() {
+  local installed
+  installed="$(guest /usr/local/bin/labby --version 2>/dev/null || true)"
+  if [[ "$installed" == "labby $version" ]] &&
+    guest /usr/local/bin/labby-runtime-check "$node_version" "$uv_version" >/dev/null 2>&1 &&
+    ready "$HTTP_PORT"; then return; fi
+  prepare_stage
+  verified_download "$labby_url" "$labby_sha" "$stage/labby.tar.gz" 536870912 || die "Labby release verification failed"
+  # Select one known regular member only; never extract archive paths on Unraid.
+  [[ "$(tar -tzf "$stage/labby.tar.gz" | grep -xc labby)" == 1 ]] || die "Pinned archive has no unique labby member"
+  tar -tvzf "$stage/labby.tar.gz" labby | grep -q '^-' || die "Pinned executable member is not a regular file"
+  tar -xOzf "$stage/labby.tar.gz" labby > "$stage/labby"
+  chmod 0700 "$stage/labby"
+  verified_download "$node_url" "$node_sha" "$stage/node.tar.xz" 268435456 || die "Node release verification failed"
+  verified_download "$uv_url" "$uv_sha" "$stage/uv.tar.gz" 134217728 || die "uv release verification failed"
+  guest install -d -m 0700 /run/labby-install >/dev/null || die "Guest staging directory creation failed"
+  incus file push "$stage/labby" "local:$instance/run/labby-install/labby" --project "$project" --mode 0700 >/dev/null || die "Guest upload failed"
+  incus file push "$base/scripts/guest-install.sh" "local:$instance/run/labby-install/install.sh" --project "$project" --mode 0700 >/dev/null || die "Guest setup upload failed"
+  incus file push "$stage/node.tar.xz" "local:$instance/run/labby-install/node.tar.xz" --project "$project" --mode 0600 >/dev/null || die "Node upload failed"
+  incus file push "$stage/uv.tar.gz" "local:$instance/run/labby-install/uv.tar.gz" --project "$project" --mode 0600 >/dev/null || die "uv upload failed"
+  incus file push "$base/scripts/guest-runtime-check.sh" "local:$instance/run/labby-install/runtime-check.sh" --project "$project" --mode 0700 >/dev/null || die "Runtime check upload failed"
+  incus file push "$base/scripts/guest-network.sh" "local:$instance/run/labby-install/network.sh" --project "$project" --mode 0700 >/dev/null || die "Guest network helper upload failed"
+  guest /bin/bash /run/labby-install/install.sh "$version" "$HTTP_PORT" "$node_version" "$uv_version" "$node_sha" "$uv_sha" "$runtime_mode" >/dev/null || die "Guest service setup failed"
+}
+
+start_guest() {
+  [[ "$SERVICE" == enabled ]] || die "Enable the gateway in Settings before starting"
+  read_pins || die "Missing or invalid release pins"
+  local payload
+  if [[ "$RUNTIME" == external ]]; then payload="$("$provider" acquire labby --external)" || die "Existing runtime is not qualified"
+  else payload="$("$provider" acquire labby)" || die "Managed runtime is unavailable"; fi
+  provider_read "$payload" && [[ "$runtime_mode" == "$RUNTIME" ]] || die "Runtime lease mismatch"
+  ensure_project
+  ensure_guest
+  ensure_proxy
+  if [[ "$(jq -r .status <<< "$current_guest")" != Running ]]; then
+    incus start "local:$instance" --project "$project" >/dev/null || die "Could not start owned gateway"
+  fi
+  # Bounded guest boot wait. Do not use a forced stop or change another instance
+  # on a provisioning error. The owned state/lease remains recoverable.
+  local i
+  for ((i=0;i<30;i++)); do
+    if guest /bin/true >/dev/null 2>&1; then break; fi
+    sleep 2
+  done
+  ((i<30)) || die "Gateway guest did not become available"
+  install_guest
+  for ((i=0;i<15;i++)); do
+    if ready "$HTTP_PORT"; then report_status; return 0; fi
+    sleep 2
+  done
+  die "Gateway did not become ready; owned state was retained for recovery"
+}
+
+case "$op" in
+  status) report_status ;;
+  start) start_guest ;;
+  stop) stop_guest; report_status ;;
+  restart) [[ "$SERVICE" == enabled ]] || die "Enable the gateway before restarting"; stop_guest; start_guest ;;
+  uninstall)
+    stop_guest
+    # The provider refuses release while the guest is retained. Preserve the
+    # stopped instance, its persistent data and its lease; never delete them
+    # just because the webGUI integration is removed.
+    if get_runtime 2>/dev/null; then
+      rc=0
+      get_owned_guest || rc=$?
+      if [[ "$rc" == 2 ]]; then "$provider" release labby >/dev/null || die "Runtime lease could not be released"
+      elif [[ "$rc" != 0 ]]; then die "Uninstall refused: gateway identity could not be verified"
+      fi
+    fi
+    ;;
+esac

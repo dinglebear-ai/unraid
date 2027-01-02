@@ -1,0 +1,6 @@
+#!/bin/bash
+# Never leave provider-owned state active across array unmount.
+[ -f /boot/config/plugins/incus-runtime/managed.json ] || exit 0
+exec 8>/var/run/incus-runtime.lock
+flock -x -w 15 8 || exit 1
+exec /etc/rc.d/rc.incus-runtime stop

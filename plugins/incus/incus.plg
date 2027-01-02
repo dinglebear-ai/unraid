@@ -436,13 +436,46 @@
 <FILE Run="/bin/bash">
 <INLINE>
 echo "&sha256;  &plugin;/&txz;" | sha256sum -c - || exit 1
+# The classic mixed archive owns the global runtime paths. Do not let it
+# overwrite a separately managed runtime or change one under a Labby guest.
+exec 8>/var/run/incus-runtime.lock
+flock -x -w 15 8 || exit 1
+# BEGIN CLASSIC RUNTIME GUARD
+classic_reboot_with_lease=false
+runtime_state="/boot/config/plugins/incus-runtime"
+labby_lease="$runtime_state/leases/labby.json"
+if [ -e "$runtime_state/managed.json" ] || [ -L "$runtime_state/managed.json" ]; then
+  echo "The separately managed runtime owns these paths; refusing the classic package." &gt;&amp;2
+  exit 1
+fi
+if [ -e "$labby_lease" ] || [ -L "$labby_lease" ]; then
+  # Unraid RAM boot clears the installed program files and package logs, not
+  # boot cache or leases. Reinstall only the exact classic archive recorded
+  # while the existing daemon was verified; never upgrade it under Labby.
+  if [ ! -f "$labby_lease" ] || [ -L "$labby_lease" ] || ! jq -e \
+       --arg package "&txz;" --arg sha "&sha256;" --arg release "&version;" \
+       '.owner=="labby" and .mode=="external" and .classic_package==$package and .classic_sha256==$sha and (.classic_build_id | type=="string" and startswith($release+"+"))' \
+       "$labby_lease" >/dev/null; then
+    echo "An external Incus dependency is active; the classic archive identity changed or is unverified." &gt;&amp;2
+    exit 1
+  fi
+  for runtime_path in /usr/local/incus /opt/incus /usr/local/emhttp/plugins/incus /etc/rc.d/rc.incus /etc/rc.d/rc.incus-runtime /usr/lib/x86_64-linux-gnu/lxcfs/liblxcfs.so /var/log/packages/incus-unraid-* /var/log/packages/incus-runtime-*; do
+    if [ -e "$runtime_path" ] || [ -L "$runtime_path" ]; then
+      echo "A dependent runtime is already installed or partially present; refusing replacement." &gt;&amp;2
+      exit 1
+    fi
+  done
+  classic_reboot_with_lease=true
+  echo "Reinstalling the same verified classic runtime after RAM boot."
+fi
+# END CLASSIC RUNTIME GUARD
 previous=""
 for candidate in $(ls -1t &plugin;/&name;-unraid-*.txz 2>/dev/null); do
   [ "$candidate" = "&plugin;/&txz;" ] &amp;&amp; continue
   previous="$candidate"
   break
 done
-upgradepkg --install-new &plugin;/&txz; || exit 1
+upgradepkg --install-new &plugin;/&txz; 8>&amp;- || exit 1
 
 # A fresh install has no persistent config yet. Bootstrap it before restarting
 # unraid-api so IncusConfigSyncService selects the real /boot path in its
@@ -459,13 +492,19 @@ chmod 600 "&plugin;/incus.cfg" || exit 1
 # restores the previous backend itself; if it fails, restore the previous
 # classic archive too so the shipped frontend/runtime cannot remain skewed
 # against the old API schema.
-if ! &emhttp;/scripts/install-api-plugin.sh; then
+if ! &emhttp;/scripts/install-api-plugin.sh 8>&amp;-; then
+  if [ "$classic_reboot_with_lease" = true ]; then
+    # No alternate or older package may replace the exact runtime on which
+    # Labby's retained guest depends, even if API activation failed.
+    logger -t incus "API activation failed; retaining exact leased classic runtime for recovery"
+    exit 1
+  fi
   if [ -n "$previous" ] &amp;&amp; [ -f "$previous" ]; then
     logger -t incus "API activation failed; rolling classic package back to $previous"
-    upgradepkg --install-new "$previous" || logger -t incus "ERROR: automatic classic rollback failed"
+    upgradepkg --install-new "$previous" 8>&amp;- || logger -t incus "ERROR: automatic classic rollback failed"
   else
     logger -t incus "API activation failed on a fresh install; removing the unpaired classic package"
-    removepkg &txz; 2>/dev/null || logger -t incus "ERROR: automatic fresh-install cleanup failed"
+    removepkg &txz; 8>&amp;- 2>/dev/null || logger -t incus "ERROR: automatic fresh-install cleanup failed"
   fi
   exit 1
 fi
@@ -535,9 +574,19 @@ echo "----------------------------------------------------"
 <!-- uninstall -->
 <FILE Run="/bin/bash" Method="remove">
 <INLINE>
-/etc/rc.d/rc.incus stop 2>/dev/null
-&emhttp;/scripts/uninstall-api-plugin.sh 2>/dev/null || true
-removepkg &name; 2>/dev/null
+# Serialize with the shared runtime lease registry for the entire uninstall.
+# A preserved Labby guest keeps the dependency even after the Labby UI is removed.
+exec 8>/var/run/incus-runtime.lock
+flock -x -w 15 8 || exit 1
+if [ -x /usr/local/incus-runtime/bin/lease ]; then
+  /usr/local/incus-runtime/bin/lease guard-incus-uninstall --inherited-lock || exit 1
+elif [ -e /boot/config/plugins/incus-runtime/managed.json ] || [ -e /boot/config/plugins/incus-runtime/leases/labby.json ] || [ -e /boot/config/plugins/incus-runtime/labby-ever-acquired ]; then
+  echo "Incus runtime dependency cannot be verified; restore the runtime lease provider first." &gt;&amp;2
+  exit 1
+fi
+/etc/rc.d/rc.incus stop 8>&amp;- 2>/dev/null
+&emhttp;/scripts/uninstall-api-plugin.sh 8>&amp;- 2>/dev/null || true
+removepkg &name; 8>&amp;- 2>/dev/null
 rm -rf &emhttp;
 echo "Incus plugin removed. State in INCUS_DIR and /boot/config/plugins/incus was left intact."
 </INLINE>

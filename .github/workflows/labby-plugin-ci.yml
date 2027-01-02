@@ -1,0 +1,28 @@
+name: Labby plugin contracts
+on:
+  pull_request:
+    paths:
+      - 'plugins/labby/**'
+      - 'plugins/incus-runtime/**'
+      - 'plugins/incus/incus.plg'
+      - '.github/workflows/labby-plugin-ci.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check offline lifecycle and packaging
+        run: |
+          php plugins/labby/tests/config-contract.php
+          for check in plugins/incus-runtime/tests/*-fixtures.sh plugins/labby/tests/guest-network-fixtures.sh; do
+            bash "$check"
+          done
+          python3 plugins/incus-runtime/tests/test-classic-reboot-guard.py
+          bash plugins/labby/tests/backend-contract.sh
+          python3 plugins/labby/tests/package.py
+          node --check plugins/labby/source/usr/local/emhttp/plugins/labby/web/labby-settings.js

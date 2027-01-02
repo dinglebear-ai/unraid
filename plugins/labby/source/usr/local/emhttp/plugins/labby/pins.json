@@ -1,0 +1,23 @@
+{
+  "image": {
+    "url": "https://cloud-images.ubuntu.com/releases/26.04/release-20261212/ubuntu-26.04-server-cloudimg-amd64-lxd.tar.xz",
+    "sha256": "ee945ac7f738d7ddabd8984c3c46e1a0cda598b46557d20e79074a489d88a025",
+    "rootfs_url": "https://cloud-images.ubuntu.com/releases/26.04/release-20261212/ubuntu-26.04-server-cloudimg-amd64-root.tar.xz",
+    "rootfs_sha256": "38f3416bfa1a1d806598cf1185752eaaa8d862a0838cc2ef4eb59fb77272ed63"
+  },
+  "labby": {
+    "version": "2.11.0",
+    "url": "https://github.com/dinglebear-ai/labby/releases/download/v2.11.0/lab-x86_64-unknown-linux-gnu.tar.gz",
+    "sha256": "7e1c8a8fa3eaf1d7079061cadab9ab9f88a74265855308583188c4d309ff2a72"
+  },
+  "node": {
+    "version": "24.24.0",
+    "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz",
+    "sha256": "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17"
+  },
+  "uv": {
+    "version": "0.14.0",
+    "url": "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz",
+    "sha256": "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+  }
+}
