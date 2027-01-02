@@ -11,17 +11,17 @@ version="$1" port="$2" node_version="$3" uv_version="$4" node_sha="$5" uv_sha="$
 grep -qx 'ID=ubuntu' /etc/os-release
 grep -Eq '^VERSION_ID="?26\.04"?$' /etc/os-release
 if ! id labby >/dev/null 2>&1; then
-  useradd --system --user-group --create-home --home-dir /var/lib/labby --shell /usr/sbin/nologin labby
+  useradd --system --user-group --create-home --home-dir /home/labby --shell /usr/sbin/nologin labby
 fi
 [[ "$(id -u labby)" -ne 0 && "$(id -gn labby)" == labby ]]
-[[ "$(getent passwd labby | cut -d: -f6)" == /var/lib/labby && ! -L /var/lib/labby ]]
-install -d -o labby -g labby -m 0700 /var/lib/labby
+[[ "$(getent passwd labby | cut -d: -f6)" == /home/labby && ! -L /home/labby ]]
+install -d -o labby -g labby -m 0700 /home/labby
 # Ubuntu image's preinstalled signed package sources provide the OS runtime
 # floor. No externally supplied installation script or extra repository.
 # The exact Ubuntu rootfs lacks guest eth0 configuration when cloud-init
 # disables itself in an Incus container.
 source /run/labby-install/network.sh
-labby_network_prepare "$mode" /var/lib/labby/.labby /etc /run
+labby_network_prepare "$mode" /home/labby/.labby /etc /run
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any update
 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -o DPkg::Lock::Timeout=120 --no-install-recommends -y \
@@ -47,7 +47,7 @@ if [[ ! -e "$node_dir" ]]; then mv -T "$node_stage" "$node_dir"; fi
 if [[ ! -e "$uv_dir" ]]; then mv -T "$uv_stage" "$uv_dir"; fi
 install -o root -g root -m 0755 /run/labby-install/runtime-check.sh /usr/local/bin/labby-runtime-check
 /usr/local/bin/labby-runtime-check "$node_version" "$uv_version"
-install -d -o labby -g labby -m 0700 /var/lib/labby/.labby /var/lib/labby/.cache /var/lib/labby/.config /var/lib/labby/.local/share
+install -d -o labby -g labby -m 0700 /home/labby/.labby /home/labby/.cache /home/labby/.config /home/labby/.local /home/labby/.local/share
 # Current package is pinned; no auto-update or unverified remote install.
 [[ -f /run/labby-install/labby && ! -L /run/labby-install/labby ]]
 [[ "$(/run/labby-install/labby --version)" == "labby $version" ]]
@@ -59,7 +59,7 @@ mv -fT /usr/local/bin/labby.new /usr/local/bin/labby
 # Fresh bearer onboarding. v2.11.0's own native/Incus setup invokes the
 # exact internal static-owner hook after saving token-only configuration.
 # Never run it for an established guest or switch an existing OAuth setup.
-state=/var/lib/labby/.labby
+state=/home/labby/.labby
 pending=/var/lib/labby-bootstrap-pending
 if [[ ! -e "$pending" && ! -L "$pending" && -z "$(find "$state" -mindepth 1 -print -quit)" ]]; then
     [[ "$version" == 2.11.0 ]] || { echo "Review the pinned release's onboarding contract" >&2; exit 1; }
@@ -68,11 +68,12 @@ fi
 if [[ -e "$pending" ]]; then
     [[ -f "$pending" && ! -L "$pending" && "$(stat -c %u "$pending")" == 0 && "$version" == 2.11.0 ]] || exit 1
     runtime_path="$node_dir/bin:$uv_dir:/usr/local/bin:/usr/bin:/bin"
-    as_labby() {
-        /usr/sbin/runuser -u labby -- env -i HOME=/var/lib/labby LABBY_HOME="$state" \
-            XDG_CACHE_HOME=/var/lib/labby/.cache XDG_CONFIG_HOME=/var/lib/labby/.config \
-            XDG_DATA_HOME=/var/lib/labby/.local/share PATH="$runtime_path" /usr/local/bin/labby "$@"
-    }
+    as_labby() (
+        cd /home/labby
+        /usr/sbin/runuser -u labby -- env -i HOME=/home/labby LABBY_HOME="$state" \
+            XDG_CACHE_HOME=/home/labby/.cache XDG_CONFIG_HOME=/home/labby/.config \
+            XDG_DATA_HOME=/home/labby/.local/share PATH="$runtime_path" /usr/local/bin/labby "$@"
+    )
     if [[ ! -e "$state/.env" && ! -L "$state/.env" ]]; then
         as_labby setup --role server --config-only --host 127.0.0.1 --port "$port" \
             --auth bearer --no-input --json >/dev/null
@@ -86,23 +87,26 @@ elif [[ ! -f "$state/.env" || -L "$state/.env" ]]; then
     echo "Existing gateway state requires reviewed authentication recovery" >&2
     exit 1
 fi
+install -d -o labby -g labby -m 0700 /home/labby/.labby/logs
 cat >/etc/systemd/system/labby-gateway.service <<UNIT
 [Unit]
 Description=Labby Gateway
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 User=labby
 Group=labby
-WorkingDirectory=/var/lib/labby
-Environment=HOME=/var/lib/labby
+WorkingDirectory=/home/labby
+Environment=HOME=/home/labby
 Environment=LABBY_STDIO_SANDBOX_REQUIRED=1
-Environment=LABBY_HOME=/var/lib/labby/.labby
-Environment=LABBY_LOG_DIR=/var/lib/labby/.labby/logs
-Environment=XDG_CACHE_HOME=/var/lib/labby/.cache
-Environment=XDG_CONFIG_HOME=/var/lib/labby/.config
-Environment=XDG_DATA_HOME=/var/lib/labby/.local/share
+Environment=LABBY_HOME=/home/labby/.labby
+Environment=LABBY_LOG_DIR=/home/labby/.labby/logs
+Environment=XDG_CACHE_HOME=/home/labby/.cache
+Environment=XDG_CONFIG_HOME=/home/labby/.config
+Environment=XDG_DATA_HOME=/home/labby/.local/share
 Environment=PATH=/usr/local/lib/labby-runtime/node-$node_version/bin:/usr/local/lib/labby-runtime/uv-$uv_version:/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/local/bin/labby serve --host 127.0.0.1 --port $port
 Restart=on-failure
