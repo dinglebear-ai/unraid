@@ -1,86 +1,91 @@
-# Web MCP Integration
+# The Server over HTTP
 
-HTTP-accessible endpoints on the unraid-mcp server.
+The web addresses the server answers on when it runs over HTTP.
 
-## Endpoints
+## Addresses
 
-### `/mcp` -- MCP protocol endpoint
+### `/mcp`: the MCP protocol
 
-The primary MCP endpoint for tool calls and resource reads. Requires bearer token authentication (unless disabled).
+Apps call the tool and read resources here. It needs your bearer token, unless you turned that off.
 
 - **Transport**: streamable-http (POST with JSON-RPC)
-- **Auth**: `Authorization: Bearer <token>`
+- **Sign-in**: `Authorization: Bearer <token>`
 - **Content-Type**: `application/json`
 
-### `/health` -- Health check
+### `/health`: is it running?
 
-Unauthenticated endpoint for liveness probes.
-
-- **Method**: GET
-- **Response**: `{"status":"ok"}` (200)
-- **Auth**: None (served before auth middleware)
-
-Used by:
-- Docker HEALTHCHECK directive
-- docker-compose healthcheck
-- External monitoring systems
-- Load balancer health probes
-
-### `/.well-known/oauth-protected-resource` -- OAuth discovery
-
-RFC 9728 OAuth 2.0 Protected Resource Metadata. Unauthenticated.
+Anyone who can reach the server can ask this, without a token.
 
 - **Method**: GET
-- **Response**:
+- **Answer**: `{"status":"ok"}` (200)
+- **Sign-in**: none (it is answered before the token check)
+
+Good for Docker Compose, monitoring tools, and load balancers.
+
+### `/ready`: can it reach Unraid?
+
+Also works without a token. It asks Unraid's API, and answers 200 when Unraid answers and 503 when it
+doesn't. The Docker image's `HEALTHCHECK` uses this one.
+
+- **Method**: GET
+- **Sign-in**: none
+
+### `/.well-known/oauth-protected-resource`: how to sign in
+
+Tells an app how to sign in (RFC 9728). Works without a token.
+
+- **Method**: GET
+- **Answer**:
   ```json
   {
     "resource": "http://localhost:6970",
     "bearer_methods_supported": ["header"]
   }
   ```
-- **Purpose**: MCP clients probe this after receiving a 401 to discover authentication requirements. The empty `authorization_servers` list tells clients to use a pre-shared bearer token.
+- **Why**: an app asks here after it gets a 401. The answer names no sign-in server, so the app knows it needs a token that you give it.
 
-Also served at `/.well-known/oauth-protected-resource/mcp` for MCP-specific discovery.
+`/.well-known/oauth-protected-resource/mcp` gives the same for apps that ask about `/mcp`.
+
+With Google sign-in, FastMCP's Google provider answers these addresses instead, and names a sign-in server.
 
 ## ASGI Middleware Stack
 
-Requests pass through middleware in this order (outermost first):
+A request goes through these layers in this order:
 
-1. **HealthMiddleware** -- intercepts `GET /health`
-2. **WellKnownMiddleware** -- intercepts `GET /.well-known/oauth-protected-resource`
-3. **BearerAuthMiddleware** -- validates bearer token for all other requests
-4. **FastMCP app** -- MCP protocol handling with its own middleware chain
+1. **HealthMiddleware** answers `GET /health`
+2. **ReadinessMiddleware** answers `GET /ready`
+3. **WellKnownMiddleware** answers `GET /.well-known/oauth-protected-resource`
+4. **BearerAuthMiddleware** checks the token of every other request
+5. **The FastMCP app** handles MCP, with its own layers
+
+With Google sign-in, FastMCP's provider takes the place of layers 3 and 4.
 
 ## CORS
 
-No CORS middleware is configured. The server is designed for server-to-server MCP communication, not browser access. If browser access is needed (e.g., MCP Inspector), configure CORS at the reverse proxy level.
+The server sends no CORS headers, so a web page on another address can't call it. It is made for apps, not for browsers. If you need a browser, for example for MCP Inspector, add CORS in your reverse proxy.
 
 ## WebSocket Support
 
-The `BearerAuthMiddleware` passes WebSocket scopes (`scope["type"] == "websocket"`) through without authentication, as WebSocket connections are initiated by the server itself (outbound to Unraid API), not by MCP clients.
+Apps don't open WebSockets to this server. The server opens its own WebSocket to Unraid for live readings. That is why `BearerAuthMiddleware` lets WebSocket connections (`scope["type"] == "websocket"`) through without checking a token.
 
 ## Reverse Proxy Configuration
 
-For SWAG/nginx:
+For SWAG or nginx, send the whole host name to the server:
 
 ```nginx
-location /mcp {
-    proxy_pass http://unraid-mcp:6970/mcp;
+location / {
+    proxy_pass http://unraid-mcp:6970;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
 }
-
-location /health {
-    proxy_pass http://unraid-mcp:6970/health;
-}
 ```
 
-See `docs/unraid.subdomain.conf` for a complete SWAG subdomain example.
+Sign-in needs more than `/mcp`, so don't forward only that address. See [DEPLOY.md](DEPLOY.md) for the whole example.
 
 ## See Also
 
-- [AUTH.md](AUTH.md) -- Bearer token configuration
-- [TRANSPORT.md](TRANSPORT.md) -- Transport method details
-- [DEPLOY.md](DEPLOY.md) -- Reverse proxy deployment
+- [AUTH.md](AUTH.md): the bearer token and Google sign-in
+- [TRANSPORT.md](TRANSPORT.md): HTTP and stdio
+- [DEPLOY.md](DEPLOY.md): running it behind a reverse proxy

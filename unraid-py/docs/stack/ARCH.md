@@ -1,6 +1,8 @@
-# Architecture Overview -- unraid-mcp
+# How the Python Server Is Built
 
-## Component diagram
+## The parts
+
+An AI app sends a request at the top. It goes down through the server to Unraid's API.
 
 ```
 MCP Client (Claude Code / Codex / Gemini / HTTP)
@@ -10,24 +12,27 @@ MCP Client (Claude Code / Codex / Gemini / HTTP)
     v
 +----------------------------------------------+
 |  ASGI Middleware Stack                        |
+|  (only over HTTP)                             |
 |  1. HealthMiddleware     (GET /health)        |
-|  2. WellKnownMiddleware  (OAuth discovery)    |
-|  3. BearerAuthMiddleware (RFC 6750)           |
+|  2. ReadinessMiddleware  (GET /ready)         |
+|  3. WellKnownMiddleware  (how to sign in)     |
+|  4. BearerAuthMiddleware (checks the token)   |
 +----------------------------------------------+
     |
     v
 +----------------------------------------------+
 |  FastMCP Server                               |
-|  MCP Middleware Chain:                         |
-|  1. LoggingMiddleware    (request logging)     |
-|  2. ErrorHandlingMiddleware (exception wrap)   |
-|  3. RateLimitingMiddleware (540/min, inbound)  |
-|  4. StructuredResponseLimitingMiddleware       |
-|     (40 KB cap -> JSON truncation marker)       |
+|  Layers around every call:                    |
+|  1. LoggingMiddleware                         |
+|  2. ErrorHandlingMiddleware                   |
+|  3. SlidingWindowRateLimitingMiddleware       |
+|     (540 requests a minute from apps)         |
+|  4. StructuredResponseLimitingMiddleware      |
+|     (40 KB, then a short note instead)        |
 +----------------------------------------------+
     |
-    +----> Tools (1 registered)
-    |      +-- unraid (action+subaction router, 19 actions / 179 subactions)
+    +----> Tools (1)
+    |      +-- unraid (19 actions, 179 subactions)
     |      |   +-- _system.py    (25 subactions)
     |      |   +-- _health.py    (4 subactions)
     |      |   +-- _array.py     (14 subactions)
@@ -48,9 +53,9 @@ MCP Client (Claude Code / Codex / Gemini / HTTP)
     |      |   +-- subscriptions action -> diagnostics.py (2 subactions: diagnose, test_query)
     |      |   +-- help action (returns the Markdown reference)
     |
-    +----> Resources (10 registered)
+    +----> Resources (15)
            +-- unraid://logs/stream
-           +-- unraid://live/{action} (9 subscriptions)
+           +-- unraid://live/{action} (14 live readings)
                 |
                 v
         +---------------------------+
@@ -63,86 +68,81 @@ MCP Client (Claude Code / Codex / Gemini / HTTP)
                 |
                 v
         +---------------------------+
-        |  Unraid GraphQL API       |
-        |  (upstream server)        |
+        |  Unraid's GraphQL API     |
         +---------------------------+
 ```
 
-## Data flow
+## What happens, step by step
 
-### Tool call (query)
+### A call that only reads
 
-1. Client sends `tools/call` with `action` + `subaction`
-2. ASGI middleware validates bearer token (HTTP) or passes through (stdio)
-3. MCP middleware logs, handles errors, checks rate limit, caps response size
-4. `unraid()` routes to domain handler (e.g., `_handle_docker`)
-5. Handler looks up pre-built GraphQL query from domain `_*_QUERIES` dict
-6. `core/client.py` acquires a token from the upstream **token-bucket rate limiter**
-   (`_RateLimiter`: 90 tokens / 9 rps, modeling Unraid's 100 req/10s hard limit), then
-   sends the async HTTP request to the Unraid API with `x-api-key` (429s retried with backoff)
-7. Response parsed, formatted, returned to client
+1. The app sends `tools/call` with an `action` and a `subaction`
+2. Over HTTP, the server checks the bearer token. Over stdio there is none
+3. The layers log the call, catch errors, and limit how many calls and how big an answer
+4. `unraid()` picks the handler for the action, such as `_handle_docker`
+5. The handler takes the ready-made GraphQL query from its `_*_QUERIES` dict
+6. `core/client.py` waits if it is asking Unraid too often (`_RateLimiter`: 90 requests at once, then 9 a
+   second, because Unraid allows 100 in 10 seconds). Then it sends the query with your key as `x-api-key`.
+   If Unraid still says "too many requests" (429), it waits and tries again
+7. The handler tidies the answer and sends it to the app
 
-### Tool call (mutation with destructive gate)
+### A call that can lose data or stop things
 
-1. Client sends `tools/call` with destructive subaction
-2. `gate_destructive_action()` checks if subaction is in `_*_DESTRUCTIVE` set
-3. If `confirm=True`: proceed immediately
-4. If interactive client: send elicitation request with `_ConfirmAction` form
-5. If user confirms: proceed; otherwise raise `ToolError`
-6. Handler sends GraphQL mutation
-7. Response returned to client
+1. The app sends `tools/call` with a risky subaction
+2. `gate_destructive_action()` sees that it is in the `_*_DESTRUCTIVE` set
+3. With `confirm=True`, it goes on
+4. Without it, the app shows a question with a check box (`_ConfirmAction`)
+5. With a yes, it goes on. Otherwise it stops with a `ToolError`
+6. The handler sends the GraphQL mutation
+7. The app gets the answer
 
-### Resource read (live data)
+### Reading a live resource
 
-1. Client reads `unraid://live/<action>`
-2. `ensure_subscriptions_started()` initializes WebSocket connections (once)
-3. Resource function checks `SubscriptionManager.resource_data` cache
-4. If data available: return with `_fetched_at` timestamp
-5. If connecting: return "connecting" placeholder
-6. If failed (terminal state): return error message
-7. If auto-start disabled: fall back to `subscribe_once` one-shot query
+1. The app reads `unraid://live/<action>`
+2. The first time, `ensure_subscriptions_started()` opens the WebSockets to Unraid
+3. The server looks for the latest reading in `SubscriptionManager.resource_data`
+4. If there is one, it sends that with a `_fetched_at` time
+5. If it is still connecting, it says "connecting"
+6. If the connection failed for good, it says what went wrong
+7. If automatic start is off, it asks Unraid once with `subscribe_once`
 
-### Credential setup (plugin userConfig + setup hook)
+### Setting the address and key
 
-1. User sets *Unraid GraphQL API URL* / *Unraid API Key* in the plugin's config form
-2. Claude Code injects them as `CLAUDE_PLUGIN_OPTION_*` env vars and fires the
-   SessionStart / ConfigChange hooks, which run `unraid-mcp setup plugin-hook`
-3. `run_plugin_hook()` maps the plugin options to canonical names (`apply_plugin_options()`),
-   rejecting empty/newline-injected values
-4. If both URL and key are present: write to `~/.unraid-mcp/.env` (atomic: tmp + `os.replace`, mode 600)
-5. The server, CLI, and Docker read those credentials from `.env`/env at startup
-6. `unraid(action="health", subaction="setup")` reports status and prints instructions —
-   it never prompts interactively
+1. With the plugin, you fill in *Unraid GraphQL API URL* and *Unraid API Key* in its form
+2. Claude Code starts the server and gives it those values as `UNRAID_API_URL` and `UNRAID_API_KEY`
+3. Without the plugin, you put them in `~/.unraid-mcp/.env` (mode 600) or in the environment
+4. The server reads them once, when it starts
+5. `unraid(action="health", subaction="setup")` says whether they are set, and how to set them.
+   It never asks for them
 
-## Key design decisions
+## Why it is built this way
 
-### Consolidated tool pattern
+### One tool
 
-One `unraid` tool with 19 actions (179 subactions) instead of many separate tools. This:
-- Reduces MCP context window usage (one tool description covers all operations)
-- Simplifies client tool selection
-- Enables shared parameters across domains
+One `unraid` tool with 19 actions (179 subactions) instead of many tools:
+- It takes less of the AI model's memory, because there is one description
+- The app doesn't have to choose between many tools
+- The areas share their parameters
 
-**Tradeoff**: There is no response/query cache. The single `unraid` tool mixes reads and
-mutations under one name, so per-subaction cache exclusion is impossible — the
-`ResponseCachingMiddleware` that once existed was removed for this reason.
+**The price**: answers are not cached. The one tool both reads and changes things, so
+FastMCP's `ResponseCachingMiddleware` couldn't tell which answers it may keep. It was removed.
 
-### Pre-built query dicts
+### Ready-made queries
 
-GraphQL queries are pre-defined in Python dicts, not constructed dynamically. This:
-- Prevents GraphQL injection
-- Makes queries discoverable and testable
-- Enables schema validation tests (119 tests)
+The GraphQL queries are written out in Python dicts, not put together while the server runs:
+- Nobody can slip their own GraphQL into them
+- They are easy to find and test
+- Tests check each one against Unraid's schema (`tests/schema/`)
 
-### Persistent subscription manager
+### Connections that stay open
 
-WebSocket connections are maintained as long-running async tasks. This:
-- Provides instant access to live data via MCP resources
-- Reduces latency compared to on-demand connections
-- Supports automatic reconnection with exponential backoff
+The WebSockets to Unraid stay open in the background:
+- Apps get live readings right away
+- The server doesn't have to connect for every reading
+- When a connection drops, the server connects again, and waits longer after each failure
 
 ## See Also
 
-- [TECH.md](TECH.md) -- Technology choices
-- [../mcp/PATTERNS.md](../mcp/PATTERNS.md) -- Code patterns
-- [../mcp/TOOLS.md](../mcp/TOOLS.md) -- Tool reference
+- [TECH.md](TECH.md): what it is built with
+- [../mcp/PATTERNS.md](../mcp/PATTERNS.md): how the code is written
+- [../mcp/TOOLS.md](../mcp/TOOLS.md): every action and subaction

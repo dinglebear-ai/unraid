@@ -1,26 +1,28 @@
 # Common MCP Code Patterns
 
-Reusable patterns across the unraid-mcp server implementation.
+How the code of this server is written, so new code fits in.
 
-## Action routing pattern
+## Picking the right handler
 
-The consolidated `unraid` tool uses a flat `if action == "..."` dispatch:
+The `unraid` tool takes flat parameters. It puts them in an `UnraidInput` model and looks up
+the action's handler in a table:
 
 ```python
-async def unraid(action: UNRAID_ACTIONS, subaction: str, ...):
-    if action == "system":
-        return await _handle_system(subaction, device_id)
-    if action == "docker":
-        return await _handle_docker(subaction, container_id, network_id)
-    # ... one branch per domain
-    raise ToolError(f"Invalid action '{action}'")
+async def _dispatch_system(inp: UnraidInput, ctx: Context | None):
+    return await _handle_system(inp.subaction, device_id=inp.device_id, limit=inp.limit)
+
+
+handler = dispatch.get(action)
+if handler is None:
+    raise ToolError(f"Invalid action '{action}'. ...")
+return await handler(inp, ctx)
 ```
 
-Each handler is in its own `_<domain>.py` module.
+Each area's `_handle_<domain>()` is in its own `_<domain>.py` file.
 
 ## Query dict pattern
 
-Each domain organizes GraphQL operations into dicts:
+Each area keeps its GraphQL requests in dicts:
 
 ```python
 _DOCKER_QUERIES = {
@@ -33,26 +35,26 @@ _DOCKER_MUTATIONS = {
 }
 ```
 
-### Critical: Mutation handler ordering
+### Important: mutations first
 
-Mutation handlers MUST return before the query dict lookup. Mutations are not in `_*_QUERIES` dicts -- reaching the lookup line causes a `KeyError`:
+A mutation (a request that changes something) MUST return before the lookup in the query dict. Mutations are not in the `_*_QUERIES` dicts, so one that gets to that line fails with a `KeyError`:
 
 ```python
 async def _handle_docker(subaction, container_id, ...):
-    # Mutations first -- early return before query dict lookup
+    # Mutations first: they return before the lookup below
     if subaction == "start":
         return await _client.make_graphql_request(
             _DOCKER_MUTATIONS["start"], {"id": container_id}
         )
 
-    # Query dict lookup -- only reached for read operations
+    # Only requests that read get here
     query = _DOCKER_QUERIES.get(subaction)
     if query is None:
         raise ToolError(f"Invalid subaction '{subaction}'")
     return await _client.make_graphql_request(query, variables)
 ```
 
-## Destructive action gate pattern
+## Asking before risky actions
 
 ```python
 _VM_DESTRUCTIVE = {"force_stop", "reset"}
@@ -69,20 +71,20 @@ async def _handle_vm(subaction, vm_id, ctx, confirm):
             "reset": "Hard reset VM, may cause data loss",
         },
     )
-    # If we get here, action is either non-destructive or confirmed
+    # Here, the action is either harmless or someone said yes
 ```
 
 ## Error handling pattern
 
-All domain handlers use the `tool_error_handler` context manager:
+Every handler runs inside `tool_error_handler`:
 
 ```python
 async def _handle_system(subaction, device_id):
     with tool_error_handler("system", subaction, logger):
-        # ToolError re-raised as-is
-        # CredentialsNotConfiguredError -> setup instructions
-        # TimeoutError -> descriptive message
-        # Other exceptions -> logged + wrapped in ToolError
+        # ToolError: passed on as it is
+        # CredentialsNotConfiguredError: becomes steps to set it up
+        # TimeoutError: becomes a clear message
+        # Anything else: logged, and passed on as a ToolError
         ...
 ```
 
@@ -91,48 +93,48 @@ async def _handle_system(subaction, device_id):
 ```python
 from ..core import client as _client
 
-# Simple query
+# A simple query
 data = await _client.make_graphql_request(query_string)
 
-# Query with variables
+# A query with variables
 data = await _client.make_graphql_request(query_string, {"id": item_id})
 
-# Custom timeout (disk operations)
-data = await _client.make_graphql_request(query_string, timeout=90)
+# More time, for slow disk requests
+data = await _client.make_graphql_request(query_string, custom_timeout=httpx.Timeout(90))
 ```
 
 ## Subscription resource pattern
 
-Resources are auto-registered from `SNAPSHOT_ACTIONS`:
+Every entry in `SNAPSHOT_ACTIONS` becomes a resource:
 
 ```python
 for _action in SNAPSHOT_ACTIONS:
     mcp.resource(f"unraid://live/{_action}")(_make_resource_fn(_action))
 ```
 
-The factory function handles:
-- Ensuring subscriptions are started
-- Returning cached data with `_fetched_at` timestamp
-- Falling back to `subscribe_once` when auto-start is disabled
-- Surfacing terminal errors
+That function:
+- Makes sure the subscriptions are running
+- Gives the latest reading with a `_fetched_at` time
+- Asks once with `subscribe_once` when automatic start is off
+- Says so when a subscription failed for good
 
-## Elicitation pattern (destructive confirmation only)
+## Elicitation pattern (only before risky actions)
 
-Elicitation is used solely to confirm destructive operations (`core/guards.py`).
-Credential setup is **not** elicitation-based — see [../SETUP.md](../SETUP.md).
+The server asks a question only before an action that can lose data or stop things (`core/guards.py`).
+Your address and key are **not** set this way. See [../SETUP.md](../SETUP.md).
 
 ```python
-# Boolean confirmation for a destructive action
+# A yes or no before a risky action
 result = await ctx.elicit(
     message="Are you sure?",
-    response_type=_ConfirmAction,  # dataclass with a `confirmed: bool` field
+    response_type=_ConfirmAction,  # a model with a `confirmed: bool` field
 )
 if result.action != "accept":
-    return  # User cancelled
+    return  # They said no
 ```
 
 ## See Also
 
-- [SCHEMA.md](SCHEMA.md) -- Schema definitions
-- [TOOLS.md](TOOLS.md) -- Full tool reference
-- [DEV.md](DEV.md) -- Adding new domains
+- [SCHEMA.md](SCHEMA.md): the tool's parameters
+- [TOOLS.md](TOOLS.md): every action and subaction
+- [DEV.md](DEV.md): adding a new area

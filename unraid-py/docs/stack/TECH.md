@@ -1,111 +1,104 @@
 ---
 title: Technology choices
 created: 2026-07-25
-updated: 2026-07-30
+updated: 2027-01-02
 ---
 
-# Technology Choices -- unraid-mcp
+# What It Is Built With: unraid-mcp
 
 ## Language: Python 3.12
 
-- Type hints with `str | None` union syntax
-- `match`/`case` support (not used, but available)
-- `asyncio` for concurrent WebSocket and HTTP operations
-- `importlib.metadata` for version reading
+- Type hints like `str | None`
+- `asyncio`, for many WebSocket and HTTP requests at the same time
+- `importlib.metadata`, to read the installed version
 
-## MCP framework: FastMCP 3.0+
+## MCP framework: FastMCP 3
 
-- Unified tool and resource registration via decorators
-- Built-in middleware support (logging, error handling, rate limiting, response limiting)
-- ASGI integration for HTTP transports
-- Elicitation protocol support for interactive flows
-- Context object for tool metadata and client capabilities
+- One way to add tools and resources
+- Ready-made layers for logging, errors, and limits
+- Runs over HTTP as well as stdio
+- Can show a question in the app before a risky action (MCP calls this elicitation)
+- Has Google sign-in
 
-## HTTP client: httpx
+## Requests to Unraid: httpx
 
-- Async HTTP/2 support
-- Configurable timeout per request
-- SSL verification control
-- Used for all GraphQL queries and mutations to the Unraid API
+- Async HTTP
+- A time limit that can differ per request
+- Can check the certificate, or trust your own one
+- Sends every GraphQL query and mutation to Unraid
 
-## WebSocket: websockets 15.0+
+## Live readings: websockets
 
-- GraphQL-over-WebSocket protocol (`graphql-transport-ws`)
-- `connection_init` with API key authentication
-- Subprotocol negotiation
-- Used for persistent live subscriptions
+- GraphQL over a WebSocket (`graphql-transport-ws`)
+- Sends the API key when it connects (`connection_init`)
+- Keeps the connections for live readings open
 
-## Web framework: FastAPI + Uvicorn
+## Serving HTTP: Starlette and Uvicorn
 
-- Provided through FastMCP's HTTP transport
-- ASGI middleware stack for auth and health endpoints
-- Uvicorn with `standard` extras for HTTP/2 and WebSocket support
+- FastMCP uses them to serve MCP over HTTP
+- Our own layers on top check the token and answer `/health` and `/ready`
 
-## Validation: Pydantic
+## Checking input: Pydantic
 
-- Used for elicitation response types (`_ConfirmAction` model)
-- FastMCP uses Pydantic for tool parameter validation
-- `BaseModel` with `Field` for schema generation
+- FastMCP uses it to check the tool's parameters
+- The question before a risky action is a Pydantic model (`_ConfirmAction`)
+- `pydantic-settings` reads the settings
 
-## Package manager: uv
+## Packages: uv
 
-- Fast dependency resolution and installation
-- Lock file (`uv.lock`) for reproducible builds
-- Dependency groups (`[dependency-groups]` in pyproject.toml)
-- Build integration (`uv build` for sdist and wheel)
-- Script execution (`uv run`)
+- Installs dependencies quickly
+- `uv.lock` has the exact versions, so everyone gets the same ones
+- Development tools are in `[dependency-groups]` in `pyproject.toml`
+- `uv build` makes the package
+- `uv run` runs scripts and tests
 
-## Build system: Hatchling
+## Building the package: hatchling
 
-- `pyproject.toml`-native build backend
-- Wheel-only includes `unraid_mcp/` package
-- sdist includes tests, skills, commands, docs
+- Builds the wheel from `src/unraid_mcp`
+- The source package has the code and the tests, but not these docs
 
-## Linting: Ruff
+## Linting and formatting: ruff
 
-- Replaces flake8, isort, pycodestyle, pydocstyle, bandit
-- 100-character line length
-- Google-style docstrings
-- Security rules (bandit) enabled
-- Cache in `.cache/.ruff_cache`
+- One fast tool for both
+- Lines up to 100 characters, code for Python 3.12
+- Docstrings in Google style
 
 ## Type checking: ty
 
-- Astral's fast type checker (alternative to mypy/pyright)
-- Python 3.12 target
-- Respects `type: ignore` comments
+- A fast type checker from Astral, instead of mypy or pyright
+- Checks for Python 3.12
+- Accepts `type: ignore` comments
 
 ## Testing
 
-| Tool | Purpose |
+| Tool | What for |
 |------|---------|
-| pytest | Test runner with markers and strict config |
-| pytest-asyncio | Async test support (auto mode) |
-| pytest-cov | Coverage reporting (80% minimum) |
-| respx | httpx request mocking |
-| hypothesis | Property-based testing |
-| graphql-core | GraphQL query validation |
+| pytest | Runs the tests |
+| pytest-asyncio | Tests async code |
+| pytest-cov | Measures coverage (at least 70%) |
+| respx | Stands in for HTTP answers |
+| hypothesis | Tries odd and random input |
+| graphql-core | Checks the GraphQL queries |
 
 ## Container: Docker
 
-- Multi-stage build: `uv:python3.12-bookworm-slim` (builder) + `python:3.12-slim-bookworm` (runtime)
-- Non-root user (`mcp:1000`)
-- uv cache mount for fast builds
-- Health check via wget
-- Release-only image: linux/amd64 on GitHub-hosted runners
+- Built in 2 stages: `uv:python3.12-bookworm-slim` builds it, and a smaller `python:3.12` image on Debian bookworm runs it
+- Runs as a user without root rights (`mcp:1000`)
+- Keeps uv's cache between builds, so they are fast
+- Asks `/ready` to see whether the server works
+- Only releases make an image, for linux/amd64
 
-## Environment management: python-dotenv
+## Settings files: python-dotenv
 
-- `.env` file loading with priority chain
-- In-place key updates via `set_key` (preserves comments)
-- Used for both initial loading and runtime credential writes
+- Reads `.env` files, from the most important place to the least
+- Changes one value with `set_key` and keeps your comments
 
-## Rich terminal output
+## Log output: rich
 
-- `rich` library for enhanced logging and debug output
-- Not used in MCP responses (plain text/JSON only)
+- Makes the log easier to read
+- Not used in answers to apps, which are plain text or JSON
 
 ## See Also
 
-- [ARCH.md](ARCH.md) -- How these technologies fit together
-- [PRE-REQS.md](PRE-REQS.md) -- Installation requirements
+- [ARCH.md](ARCH.md): how the parts fit together
+- [PRE-REQS.md](PRE-REQS.md): what you need

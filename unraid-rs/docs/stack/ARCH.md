@@ -1,8 +1,9 @@
-# Architecture — unraid-rmcp
+# Architecture: unraid-rmcp
 
-`unraid-rmcp` exposes Unraid GraphQL queries and mutations through MCP and the
-`runraid` CLI. The canonical operation/scope catalog is
-`src/mcp/schemas.rs::ACTIONS`; consult it instead of maintaining prose counts.
+`unraid-rmcp` lets AI apps (over MCP) and the `runraid` command read and change
+things through Unraid's GraphQL API. The list of actions and the permission each
+one needs is `src/mcp/schemas.rs::ACTIONS`. Point to it instead of writing counts
+into the docs.
 
 ## Request flow
 
@@ -19,51 +20,53 @@ CLI -> src/cli parsing/dispatch -> UnraidService -> same UnraidClient
     -> typed result -> Value -> human-readable or JSON output
 ```
 
-`legacy` is the default MCP projection. It exposes `unraid(action=...)`.
-`atomic` exposes focused `unraid_<action>` tools; `both` exposes both.
-Selectors apply to canonical actions before projection, so disabling an
-action cannot be bypassed by choosing the other surface. The shared
-normalization/dispatcher also keeps authorization and confirmation consistent.
+A projection is how the actions look to an app. `legacy` is the default and gives
+one tool, `unraid(action=...)`. `atomic` gives one `unraid_<action>` tool per
+action, and `both` gives both. The on and off lists apply to the actions before
+the projection, so an app can't get around a disabled action through the other
+layout. Both layouts go through the same code, so permissions and confirmations
+work the same in each.
 
 ## Ownership by module
 
-| Source | Responsibility |
+| Source | What it does |
 | --- | --- |
-| `src/main.rs` | Startup, mode selection, auth policy, and non-loopback safety check |
-| `src/config.rs` | TOML/environment configuration and persistence precedence |
-| `src/mcp/schemas.rs` | Canonical actions/scopes and projected tool definitions |
-| `src/mcp/action_params.rs` | Action parameter membership and requirements |
-| `src/mcp/tool_filter.rs` | Canonical enable/disable selectors |
-| `src/mcp/rmcp_server.rs` | Projection normalization, MCP handler, scopes, schema resource |
-| `src/mcp/elicitation.rs` | Destructive-operation confirmation |
-| `src/mcp/tools.rs` | Shared dispatch and response shaping |
-| `src/app.rs` | Thin service delegation |
-| `src/graphql.rs` | HTTP requests, typed operation execution, API-version compatibility |
-| `src/gql_typed.rs` and `build.rs` | Cynic types checked against the vendored schema |
-| `src/cli/` | Commands, parsing, dispatch, and formatting |
-| `src/mock.rs` | Offline scenario-driven upstream behind `test-support` |
+| `src/main.rs` | Starting up, choosing the mode, the sign-in rules, and the check that keeps an open server off the network |
+| `src/config.rs` | Settings from TOML and the environment, and which one wins |
+| `src/mcp/schemas.rs` | The actions, their permissions, and the tools an app sees |
+| `src/mcp/action_params.rs` | Which parameters each action takes and needs |
+| `src/mcp/tool_filter.rs` | The lists that turn actions on and off |
+| `src/mcp/rmcp_server.rs` | Turning tool names into actions, the MCP handler, permissions, and the schema resource |
+| `src/mcp/elicitation.rs` | Asking before risky actions |
+| `src/mcp/tools.rs` | Running the action and shaping the answer |
+| `src/app.rs` | A thin layer that passes calls on |
+| `src/graphql.rs` | HTTP requests, running typed operations, and differences between API versions |
+| `src/gql_typed.rs` and `build.rs` | Cynic types checked against the stored copy of Unraid's schema |
+| `src/cli/` | Commands: reading, running, and printing them |
+| `src/mock.rs` | A stand-in for Unraid's API with several scenarios, behind `test-support` |
 
-Do not place GraphQL business logic in MCP projection or create a parallel
-atomic dispatcher. API-version differences, such as remove-disk operation
-shapes, belong at the client boundary and require regression fixtures/tests.
+Do not put GraphQL logic in the projection, and do not build a second dispatcher
+for the `atomic` layout. Differences between API versions, such as the two forms of
+removing a disk, belong in the client and need fixtures and tests.
 
 ## Authentication and safety
 
-Inbound MCP credentials are distinct from the outbound Unraid API key.
-`main.rs::build_auth_policy` selects loopback development policy using
-`is_loopback_host` or the explicit no-auth setting. A separate startup check
-protects unauthenticated non-loopback HTTP binds. Do not weaken either gate
-for convenience. Stdio is a trusted local pipe; CLI is local execution.
+The sign-in that apps use and the key that the server sends to Unraid are two
+different things. `main.rs::build_auth_policy` turns the sign-in off when the
+server listens only on this computer (`is_loopback_host`) or when a setting says
+so. A separate check at startup stops a server without sign-in from listening to
+other computers. Do not weaken either one for convenience. Stdio is a trusted
+local pipe, and commands run as you.
 
 For authenticated MCP calls, `Scope::Read` requires `unraid:read`,
 `Scope::Write` requires `unraid:admin`, and admin includes read access.
 `Scope::Host` requires `unraid:host`, which nothing else includes. Only
-scope-free metadata such as `help` uses `Scope::None`. Unknown actions remain
-denied. Destructive confirmation is separate from scope authorization.
+information that needs no permission, such as `help`, uses `Scope::None`. Unknown
+actions are refused. Asking before a risky action is separate from permissions.
 
-The health endpoint is unauthenticated and is not evidence that upstream
-operations are working. A live test requires an explicitly chosen disposable
-Unraid target, especially for mutation and package-lifecycle checks.
+Anyone can open `/health`. It tells you whether Unraid answers, not that every
+action works. A live test needs a throwaway Unraid server that you chose for it,
+above all when you test changes, installing, or updating.
 
 ## Host helper
 
@@ -88,27 +91,28 @@ same checks. The client accepts only the host key that came with the pairing.
 
 ## Typed wire contract and output
 
-Cynic validates operations against `schema/unraid-schema.graphql`; the shared
-reqwest transport sends them with `x-api-key`. Results become JSON Values
-above the wire boundary. Schema-contract tests validate operations/fixtures,
-not every behavior of a deployed API. Preserve nullability/BigInt defenses
-and version compatibility where real servers differ from captured schemas.
+Cynic checks each operation against `schema/unraid-schema.graphql`, and the shared
+reqwest client sends it with `x-api-key`. Above that layer, results are JSON
+values. The schema-contract tests check operations and fixtures. They can't check
+everything a real API does. Keep the code that copes with nulls, BigInt values,
+and older versions, because real servers differ from the captured schemas.
 
-MCP list pagination/filtering and response-size bounds are not automatically
-CLI features. `status`, `app_search`, `upgrade_check`, the history actions and the
-host helper actions are MCP-only; setup, doctor and `host add` are CLI-only. Keep examples
-explicit about the surface rather than promising perfect CLI/MCP parity.
+Paging, filters, and limits on the size of an answer exist for MCP, not for every
+command. `status`, `app_search`, `upgrade_check`, the history actions and the
+host helper actions are MCP-only; setup, doctor and `host add` are CLI-only. In
+examples, say whether you mean MCP or a command. Don't promise that both can do
+the same.
 
 ## Discovery and errors
 
-The `unraid://schema/mcp-tool` resource describes the active projected tool
-catalog; `server_summary` is projection-aware. Update discovery tests whenever
-action filtering or schema generation changes.
+The `unraid://schema/mcp-tool` resource describes the tools an app sees now, and
+the `server_summary` prompt names them the same way. Update the discovery tests
+whenever you change the on and off lists or how schemas are made.
 
-Configuration failures should fail startup visibly. Invalid tool names,
-arguments, policy, or scopes are rejected at the MCP boundary; upstream HTTP,
-GraphQL, and TLS errors retain contextual diagnostics without leaking
-credentials. Prefer a trusted CA bundle over disabling TLS verification.
+A wrong setting should stop the server at startup and say why. Tool names,
+arguments, or permissions that aren't right are refused in the MCP layer. HTTP,
+GraphQL, and TLS errors from Unraid say what went wrong without showing a key.
+Trust a CA bundle rather than turning the certificate check off.
 
 See [TECH.md](TECH.md), [component guide](../../AGENTS.md), and
 [repository architecture](../../../docs/ARCHITECTURE.md).

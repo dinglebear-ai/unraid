@@ -1,36 +1,36 @@
-# Memory Files -- unraid-mcp
+# Project Memory: unraid-mcp
 
 ## Overview
 
-This project uses `bd` (beads) for persistent knowledge instead of MEMORY.md files. Run `bd prime` for full context.
+This project keeps what was learned in `bd` (beads), not in MEMORY.md files. Run `bd prime` to read it.
 
-## Key knowledge
+## What to know
 
 ### Architecture
 
-- FastMCP server with consolidated `unraid` tool (15 action domains, 108 subactions)
-- 4-layer MCP middleware chain: logging, error handling, rate limiting, response limiting
-- 3-layer ASGI middleware: health bypass, well-known discovery, bearer auth
-- WebSocket subscription manager for 10 live data streams
-- Plugin-option credential setup (setup plugin-hook -> .env) and elicitation-based destructive action gating
+- FastMCP server with one `unraid` tool (19 actions, 179 subactions)
+- 4 layers around every tool call: logging, error handling, rate limit, response limit
+- 4 layers around every HTTP request: health, readiness, how to sign in, token check
+- Live readings come over WebSockets, 14 kinds as resources
+- The address and key come from the plugin's form or `.env`, and risky actions ask for a yes first
 
-### Critical gotchas
+### Traps
 
-- Mutation handlers MUST return before the domain query dict lookup (prevents `KeyError`)
-- Patch at tool module level for tests, not core module level
-- `ResponseCachingMiddleware` was removed because the consolidated tool mixes reads and mutations
+- Mutations MUST return before the lookup in the query dict (otherwise a `KeyError`)
+- In tests, patch the request function in the core module, not in the tool modules
+- There is no response cache (`ResponseCachingMiddleware` was removed), because the one tool both reads and changes things
 - Bearer tokens are removed from `os.environ` after startup
-- `arraySubscription` has a known Unraid API bug (may show "connecting" indefinitely)
+- `arraySubscription` has a known problem in Unraid's API (it can say "connecting" forever)
 
 ### Version files
 
-Four files must stay in sync: `pyproject.toml`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `gemini-extension.json`.
+release-please keeps these at the same version: `pyproject.toml`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `gemini-extension.json`, `server.json`.
 
-### Credential storage
+### Where the address and key are
 
-Canonical path: `~/.unraid-mcp/.env` (mode 600, directory mode 700). Override with `UNRAID_CREDENTIALS_DIR`.
+In `~/.unraid-mcp/.env` (mode 600, in a folder with mode 700). `UNRAID_CREDENTIALS_DIR` changes the folder.
 
 ## See Also
 
-- Root `CLAUDE.md` -- Complete development instructions
-- [RULES.md](RULES.md) -- Coding conventions
+- [Component instructions](../../AGENTS.md): everything for developers
+- [RULES.md](RULES.md): how to write the code

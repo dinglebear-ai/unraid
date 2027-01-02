@@ -1,71 +1,72 @@
 ---
 title: Plugin checklist
 created: 2026-07-25
-updated: 2026-07-30
+updated: 2027-01-02
 ---
 
-# Plugin Checklist -- unraid-mcp
+# Plugin Checklist: unraid-mcp
 
-Pre-release and quality checklist. Complete all items before tagging a release.
+What to check before you merge a release. Go through every item.
 
 ## Version and metadata
 
-- [ ] Changes use Conventional Commit messages (release-please infers the bump)
-- [ ] release-please's release PR is reviewed before merge (it bumps `pyproject.toml`,
+- [ ] Commits follow Conventional Commits, because release-please works out the new version from them
+- [ ] You read release-please's pull request before you merge it. It changes `pyproject.toml`,
       `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `gemini-extension.json`,
-      and `CHANGELOG.md`)
-- [ ] Do NOT hand-edit version strings (`server.json` stays a `0.0.0` placeholder)
+      `server.json`, and `CHANGELOG.md`
+- [ ] Nobody changed a version by hand
 
 ## Code quality
 
-- [ ] `uv run ruff check src/` passes (no lint errors)
-- [ ] `uv run ruff format --check src/` passes (no format drift)
+- [ ] `uv run ruff check src/ tests/` passes (no lint errors)
+- [ ] `uv run ruff format --check src/ tests/` passes (formatting is right)
 - [ ] `uv run ty check src/` passes (no type errors)
-- [ ] `uv run pytest -m "not slow and not integration"` passes (all unit tests green)
-- [ ] `uv run pytest tests/safety/` passes (destructive action guards verified)
-- [ ] `uv run pytest tests/schema/` passes (GraphQL query validation)
+- [ ] `uv run pytest -m "not slow and not integration"` passes (all unit tests)
+- [ ] `uv run pytest tests/safety/` passes (risky actions are guarded)
+- [ ] `uv run pytest tests/schema/` passes (GraphQL queries fit Unraid's schema)
 
 ## Security
 
-- [ ] No credentials in code, docs, or commit history
+- [ ] No keys or passwords in code, docs, or Git's history
 - [ ] `~/.unraid-mcp/.env` has `chmod 600` permissions
-- [ ] `~/.unraid-mcp/` directory has `chmod 700` permissions
-- [ ] Bearer token uses constant-time comparison (`hmac.compare_digest`)
-- [ ] No sensitive values logged (even at DEBUG level)
-- [ ] `UNRAID_MCP_BEARER_TOKEN` removed from `os.environ` after startup
+- [ ] The `~/.unraid-mcp/` folder has `chmod 700` permissions
+- [ ] The bearer token is compared in constant time (`hmac.compare_digest`), so timing gives nothing away
+- [ ] Nothing secret is logged, not even at DEBUG level
+- [ ] `UNRAID_MCP_BEARER_TOKEN` is removed from `os.environ` after startup
 
 ## Plugin manifests
 
-- [ ] `.claude-plugin/plugin.json` has correct `mcpServers` config
-- [ ] `.codex-plugin/plugin.json` has correct interface metadata
-- [ ] `gemini-extension.json` has correct `mcpServers` and `settings`
-- [ ] `server.json` has correct MCP registry schema and PyPI package info
-- [ ] `skills/unraid/SKILL.md` is up to date with all actions and subactions
+- [ ] `.claude-plugin/plugin.json` points to the right `mcpServers`
+- [ ] `.codex-plugin/plugin.json` has the right `mcpServers` and interface details
+- [ ] `gemini-extension.json` has the right `mcpServers` and `settings`
+- [ ] `server.json` fits the MCP Registry's schema and names the right PyPI package
+- [ ] `skills/unraid/SKILL.md` lists every action and subaction
 
 ## Docker
 
-- [ ] `Dockerfile` uses multi-stage build (builder + runtime)
-- [ ] Runtime image runs as non-root user (`mcp:1000`)
-- [ ] `HEALTHCHECK` configured in Dockerfile
-- [ ] `docker-compose.yaml` healthcheck works for both HTTP and stdio transports
-- [ ] Resource limits set (1024M memory, 1.0 CPU)
-- [ ] Credentials volume mount is named volume (not bind mount)
+- [ ] `Dockerfile` builds in two stages (builder and runtime)
+- [ ] The final image runs as a user without root rights (`mcp:1000`)
+- [ ] `HEALTHCHECK` is set in the Dockerfile
+- [ ] The health check in `docker-compose.yaml` works for both HTTP and stdio
+- [ ] Limits are set (1024M memory, 1.0 CPU)
+- [ ] The server's own folder is a named volume, not a folder on the host
 
 ## CI/CD
 
-- [ ] `ci.yml` lint, typecheck, test, version-sync, audit, gitleaks jobs pass
-- [ ] `docker-publish.yml` builds the release-only `linux/amd64` image on GitHub-hosted runners
-- [ ] `publish-pypi.yml` tag-version check, PyPI publish, GitHub release, MCP registry publish all configured
-- [ ] Trivy vulnerability scan runs on published images
+- [ ] `ci.yml` passes: lint, types, tests, mock roundtrip, version sync, audit, and package smoke test
+- [ ] `docker-publish.yml` builds the `linux/amd64` image for a release on a GitHub-hosted runner
+- [ ] `publish-pypi.yml` checks the tag against the version, then publishes to PyPI and the GitHub release
+- [ ] `mcp-registry.yml` publishes the MCP Registry entry
+- [ ] The scan for known security problems passes on the image
 
 ## Hooks
 
-- [ ] No `hooks/` directory exists under `agents/unraid-py/` (Claude Code hooks retired 2026-07-27)
-- [ ] Neither plugin manifest declares a `"hooks"` key
+- [ ] There is no `hooks/` folder in `agents/unraid-py/` (the Claude Code hooks were removed on 2026-07-27)
+- [ ] Neither plugin manifest has a `"hooks"` key
 
 ## Documentation
 
-- [ ] `CLAUDE.md` reflects current architecture and tool counts
-- [ ] `README.md` has correct tool table and quick start examples
-- [ ] `skills/unraid/SKILL.md` documents all 19 actions
-- [ ] `docs/` directory is complete and has no template placeholders
+- [ ] `AGENTS.md` describes the code as it is, with the right counts
+- [ ] `README.md` has the right list of tools and its first steps work
+- [ ] `skills/unraid/SKILL.md` describes all 19 actions
+- [ ] `docs/` is complete and has no leftover template text

@@ -1,20 +1,18 @@
-# Output Style Definitions -- unraid-mcp
+# Output Styles: unraid-mcp
 
 ## Status
 
-unraid-mcp does not currently define custom output styles. Tool responses use standard MCP text content blocks with markdown formatting for tables and structured data.
+unraid-mcp has no output styles of its own. The tool answers with normal MCP text, as JSON or Markdown.
 
-## Response patterns
+## What answers look like
 
-Tool responses follow these conventions:
-
-- **Health check**: Structured dict with severity levels (`OK`, `WARNING`, `ERROR`) and recommendations
-- **List operations**: Array of dicts with relevant fields for the domain
-- **Detail operations**: Single dict with comprehensive field data
-- **Mutations**: Confirmation message with operation result
-- **Live data**: JSON with subscription data and `_fetched_at` timestamp
+- **Health check**: a dict with a status (`healthy`, `warning`, `degraded`, or `unhealthy`) and the problems it found
+- **Lists**: a list of items with the fields that matter for that area
+- **Details**: everything about one item
+- **Changes**: a message that says whether it worked
+- **Live data**: JSON with the reading and a `_fetched_at` time
 
 ## See Also
 
-- [../mcp/TOOLS.md](../mcp/TOOLS.md) -- Tool response formats
-- [../mcp/MCPUI.md](../mcp/MCPUI.md) -- UI rendering patterns
+- [../mcp/TOOLS.md](../mcp/TOOLS.md): what the tool answers
+- [../mcp/MCPUI.md](../mcp/MCPUI.md): what people see in their app

@@ -1,126 +1,126 @@
 ---
 title: Publishing strategy
 created: 2026-07-25
-updated: 2026-07-30
+updated: 2027-01-02
 ---
 
 # Publishing Strategy
 
-Versioning and release workflow for unraid-mcp.
+How versions and releases work for unraid-mcp.
 
 ## Versioning
 
-Semantic versioning (MAJOR.MINOR.PATCH):
+Versions have 3 numbers (MAJOR.MINOR.PATCH):
 
-- **MAJOR** (X.0.0): Breaking changes to the MCP tool interface
-- **MINOR** (1.X.0): New actions, subactions, or features (backward compatible)
-- **PATCH** (1.0.X): Bug fixes, documentation updates
+- **MAJOR** (X.0.0): a change to the MCP tool that breaks how people use it now
+- **MINOR** (1.X.0): new actions, subactions, or features, while everything else keeps working
+- **PATCH** (1.0.X): fixes and changes to the docs
 
 ## Version files
 
-**Do not edit version strings by hand** — release-please keeps these in sync from
-Conventional Commits (configured in `release-please-config.json`):
+**Do not edit version strings by hand.** release-please works them out from the
+Conventional Commits and keeps them the same (see `release-please-config.json`):
 
-| File | Format | Managed by |
+| File | Format | Changed by |
 |------|--------|------------|
-| `pyproject.toml` | `version = "X.Y.Z"` in `[project]` | release-please |
-| `.claude-plugin/plugin.json` | `"version": "X.Y.Z"` | release-please (`extra-files`) |
-| `.codex-plugin/plugin.json` | `"version": "X.Y.Z"` | release-please (`extra-files`) |
-| `gemini-extension.json` | `"version": "X.Y.Z"` | release-please (`extra-files`) |
-| `CHANGELOG.md` | Entry generated from commits | release-please |
-| `server.json` | `0.0.0` placeholder in-repo; set from the tag at publish time | `publish-pypi.yml` |
-| `src/unraid_mcp/version.py` | reads `importlib.metadata` at runtime | not a file (auto) |
+| `unraid-py/pyproject.toml` | `version = "X.Y.Z"` in `[project]` | release-please |
+| `agents/unraid-py/.claude-plugin/plugin.json` | `"version": "X.Y.Z"` | release-please (`extra-files`) |
+| `agents/unraid-py/.codex-plugin/plugin.json` | `"version": "X.Y.Z"` | release-please (`extra-files`) |
+| `unraid-py/gemini-extension.json` | `"version": "X.Y.Z"` | release-please (`extra-files`) |
+| `unraid-py/server.json` | `"version"`, for the entry and for its package | release-please (`extra-files`) |
+| `unraid-py/CHANGELOG.md` | An entry made from the commits | release-please |
+| `src/unraid_mcp/version.py` | Reads the installed package's version when it runs | Nobody |
 
-`.release-please-manifest.json` tracks the last released version. The CI `version-sync`
-job is a safety net asserting the first four files agree.
+`.release-please-manifest.json` holds the last released version. The `version-sync` job
+checks that all of these agree.
 
 ## Release workflow
 
-Releases are driven by **release-please** + Conventional Commits — there is no manual
-`just publish`. Bump type is inferred from commit messages: `fix:` → patch, `feat:` →
+**release-please** and Conventional Commits make the releases. `just publish` only prints these
+steps. The commit messages decide the new version: `fix:` → patch, `feat:` →
 minor, `feat!:` / `BREAKING CHANGE` → major.
 
-1. Land changes on `main` with Conventional Commit messages.
-2. `release-please.yml` opens/updates a `chore(main): release X.Y.Z` PR that bumps every
-   version file and updates `CHANGELOG.md`.
-3. **Merge the release PR.** release-please creates the `vX.Y.Z` tag and GitHub Release.
+1. Merge changes into `main` with Conventional Commit messages.
+2. `release-please.yml` opens or updates a `chore(main): release X.Y.Z` pull request. It changes
+   every version file and `CHANGELOG.md`.
+3. **Merge that pull request.** release-please creates the `vX.Y.Z` tag and the GitHub release.
 
-> The release-please action authenticates with the `RELEASE_PLEASE_TOKEN` secret (a PAT or
-> GitHub App token). The default `GITHUB_TOKEN` cannot trigger the downstream publish
-> workflows, so this token is required for PyPI/Docker/registry publishing to fire.
+> release-please signs in with the `RELEASE_PLEASE_TOKEN` secret (a personal access token or a
+> GitHub App token). GitHub's default `GITHUB_TOKEN` can't start the publishing workflows, so
+> without this secret nothing is published to PyPI, Docker, or the registry.
 
-### What happens after the release PR merges
+### What happens after the release pull request is merged
 
-The new tag + Release trigger two independently retryable workflows:
+The published release starts 3 workflows. Each can be run again on its own:
 
-**`publish-pypi.yml`** (on `release: published`):
-1. Builds the wheel and sdist once in an unprivileged job using uv `0.9.25` with caches disabled.
-2. Validates metadata and contents, installs only the built wheel in a clean environment,
-   and completes MCP stdio initialization and `tools/list`.
-3. Generates `SHA256SUMS`, stores one immutable internal artifact, and emits GitHub
-   build-provenance attestations for those exact files.
-4. Publishes PyPI, GitHub Release, and MCP Registry in separate retryable jobs with
-   channel-state checks; no credentialed job rebuilds the package.
-5. Downloads MCP publisher v1.8.0 from an immutable URL and verifies its upstream
-   SHA-256 before the job receives the registry private key.
-6. Reconciles checksums, versions, and the GHCR release digest across all channels.
+**`publish-pypi.yml`**:
+1. Builds the wheel and the source package once, with uv `0.9.25`, without a cache, and in a job
+   that has no secrets.
+2. Checks what is in them, installs only the built wheel in a clean place,
+   and starts the server over stdio to list its tools.
+3. Writes `SHA256SUMS`, keeps one set of files that can't change, and signs where
+   they were built, so anyone can check it.
+4. Publishes to PyPI and the GitHub release in separate jobs. Each first checks what is
+   already there. No job that has a secret builds the package again.
+5. Checks that the checksums, versions, and the image on GHCR agree.
 
-**`docker-publish.yml`** (on published GitHub releases):
+**`docker-publish.yml`**:
 1. Builds the `linux/amd64` image on a GitHub-hosted runner.
-2. Loads and executes the image against the mock upstream, validates
-   liveness/readiness and MCP discovery, and asserts runtime package managers
-   are absent.
-3. Runs the blocking fixable High/Critical scan, then publishes semver, SHA,
-   and `latest` tags with SBOM/provenance attestations.
+2. Scans it. A High or Critical security problem that has a fix stops the release.
+3. Publishes the image with a list of its contents and proof of where it was built.
+4. Starts the published image against a stand-in for Unraid and checks that it runs, is ready, and
+   answers MCP requests. It also checks that the image has no package managers left in it.
+5. Only then moves the version tags, the commit's tag, and `latest` to the new image.
+
+**`mcp-registry.yml`** publishes the entry in `server.json` to the MCP Registry.
 
 ## Distribution channels
 
-| Channel | Package | Install command |
+| Channel | Package | How to get it |
 |---------|---------|----------------|
-| PyPI | `unraid-mcp` | `pip install unraid-mcp` or `uvx unraid-mcp` |
-| GHCR release | `ghcr.io/dinglebear-ai/unraid-mcp` | `docker pull ghcr.io/dinglebear-ai/unraid-mcp:latest` |
-| MCP Registry | `tv.nashost/unraid-mcp` | MCP client auto-discovery |
-| Claude Plugin | `dinglebear-ai/unraid` | `/plugin install unraid-mcp` |
-| GitHub Release | Source + wheel | Download from releases page |
+| PyPI | `unraid-mcp` | `uvx unraid-mcp` or `pip install unraid-mcp` |
+| GHCR | `ghcr.io/dinglebear-ai/unraid-mcp` | `docker pull ghcr.io/dinglebear-ai/unraid-mcp:latest` |
+| MCP Registry | `ai.dinglebear/unraid-mcp` | Apps that read the registry find it there |
+| Claude Code plugin | `dinglebear-ai/unraid` | `/plugin install unraid-mcp@unraid-mcp` |
+| GitHub release | Source + wheel | Download it from the releases page |
 
 ## MCP Registry
 
-Published as `tv.nashost/unraid-mcp` using DNS authentication via `example.internal`.
+The entry is `ai.dinglebear/unraid-mcp`. A DNS record on `dinglebear.ai` proves that the name is ours.
 
-The `server.json` defines the registry entry:
+`server.json` says:
 - Package type: `pypi`
-- Runtime hint: `uvx`
+- Run it with: `uvx`
 - Transport: `stdio`
-- Required env vars: `UNRAID_API_URL`, `UNRAID_API_KEY`
+- Settings you must give: `UNRAID_API_URL`, `UNRAID_API_KEY`
 
-## Artifact verification
+## Check a release's files
 
 ```bash
 gh release download vX.Y.Z --repo dinglebear-ai/unraid
 sha256sum --check SHA256SUMS
 gh attestation verify unraid_mcp-X.Y.Z-py3-none-any.whl --repo dinglebear-ai/unraid
-docker buildx imagetools inspect ghcr.io/dinglebear-ai/unraid:X.Y.Z
+docker buildx imagetools inspect ghcr.io/dinglebear-ai/unraid-mcp:X.Y.Z
 ```
 
-Pin production containers to the reported digest when immutability is required.
+If a container must never change by itself, use the digest that the last command prints.
 
-## Release automation liveness
+## When releases stop
 
-The daily `release-liveness.yml` monitor opens a `Release automation liveness failure`
-issue when releasable commits exist and the open release PR has not caught up with
-the newest commit on `main` within 48 hours. A release PR that is current with `main`
-is healthy however long it waits to be merged. When the monitor fires, rotate
-`RELEASE_PLEASE_TOKEN` or replace the expiring PAT with a repository-scoped GitHub App
-credential, then rerun release-please.
+`release-liveness.yml` runs every day. It opens an issue called `Release automation liveness failure`
+when there are commits to release and the release pull request has been behind
+`main` for more than 48 hours. A release pull request that is up to date is fine, however long
+it waits to be merged. When you get that issue, replace `RELEASE_PLEASE_TOKEN`, or use a GitHub App for
+this repo instead of a personal token that expires. Then run release-please again.
 
-## Partial publication recovery
+## When only a part was published
 
-Do not rebuild, retag another commit, or repeat a completed immutable upload. Rerun the
-failed channel job for the existing tag; its state check skips completed publication.
-The reconciliation job stays red until PyPI, GitHub Release, MCP Registry, and GHCR agree.
+Do not build again, move the tag to another commit, or repeat an upload that worked. Run the
+failed job again for the same tag. It skips what is already published.
+The reconciliation job stays red until PyPI, the GitHub release, and GHCR agree.
 See [../ROLLBACK.md](../ROLLBACK.md#partial-release-recovery).
 
 ## See Also
 
-- [CICD.md](CICD.md) -- Workflow configuration details
-- [../CHECKLIST.md](../CHECKLIST.md) -- Pre-release checklist
+- [CICD.md](CICD.md): the workflows
+- [../CHECKLIST.md](../CHECKLIST.md): what to check before a release
