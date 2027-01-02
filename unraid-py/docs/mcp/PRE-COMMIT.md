@@ -1,64 +1,69 @@
-# Pre-commit Hook Configuration
+# Checks Before You Commit
 
-Pre-commit checks (via lefthook) for unraid-mcp.
+The checks that run on your computer when you commit. A tool called lefthook starts them.
 
-## Code Quality Tools
+## Code quality tools
 
-### Ruff (linting and formatting)
+### Ruff (mistakes and formatting)
 
-Configured in `pyproject.toml`:
+Its settings are in `pyproject.toml`:
 
 ```bash
-# Lint
+# Look for mistakes
 uv run ruff check src/
 
-# Auto-fix
+# Fix what it can
 uv run ruff check --fix src/
 
 # Format
 uv run ruff format src/
 
-# Format check (no changes)
+# Only check the format, change nothing
 uv run ruff format --check src/
 ```
 
-**Configuration highlights**:
-- Target: Python 3.12
-- Line length: 100
-- Enabled rule sets: F, E, W, I, N, D, UP, YTT, B, Q, C4, SIM, TCH, PTH, ASYNC, RET, PERF, RUF, S
-- Docstring convention: Google style
-- Per-file ignores: relaxed rules for `__init__.py` and `tests/`
+**The main settings**:
+- Python 3.12
+- Lines up to 100 characters
+- Rule sets: F, E, W, I, N, D, UP, YTT, B, Q, G, C4, SIM, TCH, PTH, ASYNC, RET, PERF, RUF, S
+- Docstrings in Google style
+- Fewer rules for `__init__.py` and `tests/`
 - Cache: `.cache/.ruff_cache`
 
-### ty (type checking)
+### ty (types)
 
-Astral's fast type checker:
+A fast type checker from Astral:
 
 ```bash
 uv run ty check src/
 ```
 
-Configured for Python 3.12 with respect for `type: ignore` comments.
+It checks for Python 3.12 and accepts `type: ignore` comments.
 
-## Git pre-commit hooks (lefthook)
+## Git hooks (lefthook)
 
-`lefthook.yml` defines the pre-commit suite (run in parallel):
+[`lefthook.yml`](../../../lefthook.yml) is at the top of the repo and covers all its parts. Turn it
+on once with `lefthook install`. The checks run at the same time, and those for the Python server only when
+you commit files they are about:
 
-| Command | Action |
+| Name | What it does |
 |---------|--------|
-| `diff_check` | `git diff --check --cached` (whitespace/conflict markers) |
-| `yaml` | parse staged `*.yml`/`*.yaml` with PyYAML |
-| `lint` | `just lint` (ruff check) |
-| `format` | `just fmt` (ruff format) |
-| `typecheck` | `just typecheck` (ty) |
-| `skills` | `just validate-skills` |
-| `env_guard` | `bash scripts/block-env-commits.sh` — blocks committing `.env` files |
+| `diff_check` | `git diff --check --cached`: finds stray spaces and leftover merge marks |
+| `env_guard` | `bash unraid-py/scripts/block-env-commits.sh`: stops you from committing a `.env` file |
+| `plugin_crlf_guard` | Stops Windows line endings in the Unraid plugins |
+| `py_lint` | `just lint` (ruff check) |
+| `py_format` | `just fmt` (ruff format) |
+| `py_typecheck` | `just typecheck` (ty) |
+| `py_yaml` | Reads the `*.yml` and `*.yaml` files you commit, to find mistakes |
+| `py_skills` | `just validate-skills` |
+| `rs_fmt`, `rs_toml` | The same kind of checks for the Rust server |
+| `plg_version_ordering` | Checks that a plugin's version goes up |
 
-> Note: these are **git** hooks. The plugin's Claude Code hooks (`SessionStart` +
-> `ConfigChange`) were removed on 2026-07-27 and no longer exist. See
+> These are **Git** hooks. The plugin's Claude Code hooks (`SessionStart` and
+> `ConfigChange`) were removed on 2026-07-27. See
 > [../plugin/HOOKS.md](../plugin/HOOKS.md).
 
-## Justfile Integration
+## With just
 
 ```bash
 just lint       # uv run ruff check .
@@ -66,17 +71,15 @@ just fmt        # uv run ruff format .
 just typecheck  # uv run ty check src/
 ```
 
-## CI Enforcement
+## On GitHub
 
-The `ci.yml` workflow runs lint and format checks:
+`ci.yml` runs the same checks, and all 3 must pass:
 - `uv run ruff check src/ tests/`
 - `uv run ruff format --check src/ tests/`
 - `uv run ty check src/`
 
-All three must pass for the CI pipeline to succeed.
-
 ## See Also
 
-- [CICD.md](CICD.md) -- CI workflow details
-- [DEV.md](DEV.md) -- Development workflow
-- [../GUARDRAILS.md](../GUARDRAILS.md) -- Destructive-action and security patterns (in code)
+- [CICD.md](CICD.md): the workflows
+- [DEV.md](DEV.md): working on the server
+- [../GUARDRAILS.md](../GUARDRAILS.md): how the code guards risky actions and keys

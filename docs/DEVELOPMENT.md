@@ -1,21 +1,23 @@
 ---
 title: Development and verification
 created: 2026-09-27
-updated: 2026-09-27
+updated: 2027-01-02
 ---
 
 # Development and verification
 
-Commands below state their working directory. The repository root is the clone
-of `dinglebear-ai/unraid`; it is not an Unraid Core checkout. See
-[AGENTS.md](../AGENTS.md) for the repository map and component contracts.
+Each command below says which folder to run it in. "The root" is your clone of
+`dinglebear-ai/unraid`. It is not a checkout of Unraid itself. See
+[AGENTS.md](../AGENTS.md) for a map of the repository and the contracts of each
+part.
 
-## Bootstrap
+## Set up your computer
 
-Root [.mise.toml](../.mise.toml) owns the development tool selections.
-`mise install` installs them. The commands below assume an activated repository
-toolchain; a noninteractive shell can retain global PATH selections even when
-its working directory is inside the repository. From the root, verify:
+Set up your tools first. [.mise.toml](../.mise.toml) in the root picks their
+versions, and `mise install` installs them. The commands below assume that those
+tools are active in your shell. A shell that isn't interactive can still find
+your global versions, even inside the repository. From the root, check which ones
+you get:
 
 ```bash
 mise exec -- python3 --version
@@ -23,20 +25,21 @@ mise exec -- node --version
 mise exec -- rustc --version
 ```
 
-Use `mise exec -- <command>` for subsequent checks when shell activation is not
-reliable. Compare its output with the manifests rather than changing project
-pins to match the workstation.
+If your shell doesn't switch reliably, put `mise exec --` in front of each
+command. When a version differs, fix your setup. Don't change the project's pins
+to match your computer.
 
-`just`, `lefthook`, cargo-nextest, and shell validation tools are separate
-utilities, not all supplied by `.mise.toml`. Install the ones required by your
-selected gate. Before running root `lefthook install`, inspect
-`git config --show-origin --get core.hooksPath` and existing hooks. No value
-means Git uses its default hooks directory. A migrated absolute path can leave
-hooks inactive; reconcile any existing Beads/custom hook integration before
-repairing it. Installing a hook manager is not proof Git will invoke it.
+`just`, `lefthook`, cargo-nextest, and the shell checkers are separate tools, and
+`.mise.toml` doesn't supply all of them. Install the ones your checks need. Before
+you run `lefthook install` in the root, look at
+`git config --show-origin --get core.hooksPath` and at any hooks you already have.
+No value means that Git uses its default hooks folder. A leftover absolute path
+from an old clone can keep hooks from running. If you have Beads or custom hooks,
+merge them before you repair it. Installing a hook manager does not prove that Git
+will run the hooks.
 
-The root Cargo manifest is a policy mirror with no members. The actual Rust
-workspace is `unraid-rs/`. Both servers own component-local `Justfile`s.
+The Cargo manifest in the root only mirrors policy and has no members. The real
+Rust workspace is `unraid-rs/`. Both servers have their own `Justfile`.
 
 ## Shared metadata and documentation
 
@@ -51,11 +54,11 @@ python3 .github/scripts/check-actions-allowlist.py
 git diff --check
 ```
 
-`meta-ci.yml` also parses workflow YAML, checks both marketplaces, validates
-Community Applications metadata, compares plugin version ordering against tag
-history, and runs actionlint. Its YAML checks need PyYAML; XML checks need
-`xmllint`. See the workflow for exact CI dependencies and pinned tooling.
-The shared unit suite uses Python's standard library.
+`meta-ci.yml` also reads every workflow file, checks both marketplaces and the
+Community Applications metadata, compares plugin versions with earlier tags, and
+runs actionlint. Its YAML checks need PyYAML, and its XML checks need `xmllint`.
+The workflow lists the exact tools and versions. The shared unit tests need only
+Python's standard library.
 
 ## Python MCP server
 
@@ -69,17 +72,17 @@ uv run ty check src/
 uv run pytest -m 'not slow and not integration' --tb=short -q
 ```
 
-Use a focused file/directory while iterating. `uv run pytest` is the full suite,
-not a replacement for explaining which slow/live dependencies were available.
-The Node mock GraphQL server has its own dependencies under `tests/mock/`;
-install them before claiming mock-server coverage. `ci.yml` separates unit and
-integration/mock-server jobs and shows their exact setup.
+While you work, test only the file or folder you changed. `uv run pytest` runs
+everything. Still say which slow or live parts could run and which couldn't.
+The Node mock GraphQL server has its own dependencies in `tests/mock/`. Install
+them before you say that the mock tests ran. `ci.yml` runs unit tests and
+integration or mock-server tests as separate jobs and shows how each is set up.
 
-Local launch is `uv run unraid-mcp` or `uv run python -m unraid_mcp`. Configure
-credentials privately; importing the server can initialize configuration. Do
-not point tests at a real NAS merely to satisfy required environment variables.
-See [Python AGENTS](../unraid-py/AGENTS.md) for test patch targets, confirmation
-guards, and schema validation.
+Start the server with `uv run unraid-mcp` or `uv run python -m unraid_mcp`. Keep
+your keys out of the repository. Importing the server can already load its
+settings. Do not point tests at a real NAS just because a setting is required.
+[Python AGENTS](../unraid-py/AGENTS.md) explains where to patch in tests, the
+confirmation guards, and the schema checks.
 
 ## Rust MCP server and CLI
 
@@ -92,56 +95,57 @@ cargo test --locked --test setup_contract
 cargo test --locked --test schema_contract
 ```
 
-Run only relevant targets during iteration. Full CI uses cargo-nextest;
-`just test` invokes `cargo nextest run` and `just test-ci` uses its CI profile.
-`cargo test --locked` remains an alternative full test invocation. The
-`test-support` feature provides an offline scenario-driven GraphQL mock.
-For documentation-helper changes, `cargo test --locked -p xtask` avoids
-building the server test suite.
+While you work, run only the tests that fit your change. Full CI uses
+cargo-nextest. `just test` runs `cargo nextest run`, and `just test-ci` uses its
+CI profile. `cargo test --locked` also runs everything. The `test-support` feature
+gives you a mock of Unraid's GraphQL API that works offline, with several
+scenarios. If you change only the documentation helper,
+`cargo test --locked -p xtask` saves you building the server's tests.
 
-Client-plugin and wrapper checks from the repository root:
+To check the plugin for AI apps and the npm package, from the repository root:
 
 ```bash
 (cd unraid-rs && bash scripts/validate-plugin-layout.sh)
 node unraid-rs/packages/unraid-rmcp/scripts/sync-readme.js
 npm test --prefix unraid-rs/packages/unraid-rmcp
-# Linux x64 only: packed-install and executable-wrapper smoke test
+# Linux x64 or Apple Silicon: installs the packed package and runs its program
 npm run check --prefix unraid-rs/packages/unraid-rmcp
 ```
 
-The current npm binary distribution supports Linux x64. Its full `check`
-command invokes the installed wrapper and therefore rejects unsupported hosts,
-including macOS ARM64. Report that limitation rather than bypassing platform
-detection or treating the seven portable wrapper tests as an install test.
+The npm package has programs for Linux x64 and for Macs with Apple Silicon. The
+full `check` runs the installed program, so it fails on any other computer. Say so
+when that happens. Don't work around the platform check, and don't count the
+portable wrapper tests (`npm test`) as an install test.
 
-For an intentionally requested local binary build, run `cargo build --release
---locked` inside `unraid-rs/`, then invoke `./target/release/runraid`. Building
-does not put `runraid` on PATH. `cargo install --path . --locked` installs it.
-Use the configured `CARGO_TARGET_DIR` when overriding Cargo's output directory.
+If you need your own build, run `cargo build --release --locked` in `unraid-rs/`,
+then `./target/release/runraid`. Building doesn't put `runraid` on your PATH.
+`cargo install --path . --locked` does. If you set `CARGO_TARGET_DIR`, look for
+the program there instead.
 
 ## Unraid OS plugins
 
-| Component | Offline checks and preparation |
+| Component | Checks without a server, and what they need |
 | --- | --- |
-| Native MCP | From root: `bash plugins/mcp/tests/runtime-contract.sh`; install `plugins/mcp/web` dependencies, then run its `typecheck`, `test`, and `build` scripts. Packaging needs a matching Rust binary. |
-| Codex | From `plugins/codex/`: `npm ci --no-audit --no-fund --prefix web-src`, then `./tests/contract.sh`; use `codex-ci.yml` for the full web/shell gates. |
-| Incus classic | From `plugins/incus/`: `./scripts/verify-classic-package.sh` and `./tests/classic-contract.sh`. Archive checks require the complete release payload; its absence is not a passing package check. |
-| Incus API/UI | Follow `incus-api-ci.yml` for host-dependency proxies, backend tests/typecheck/build, and the frontend's tests/typecheck/two bundles. A clean checkout does not inherit a developer's sibling dependency symlinks. |
+| Native MCP | From the root: `bash plugins/mcp/tests/runtime-contract.sh`. Install the dependencies in `plugins/mcp/web`, then run its `typecheck`, `test`, and `build` scripts. Packaging needs a Rust binary of the same version. |
+| Codex | From `plugins/codex/`: `npm ci --no-audit --no-fund --prefix web-src`, then `./tests/contract.sh`. `codex-ci.yml` has all the web and shell checks. |
+| Incus classic | From `plugins/incus/`: `./scripts/verify-classic-package.sh` and `./tests/classic-contract.sh`. Checking the archive needs the complete release package. If that isn't there, the package check has not passed. |
+| Incus API/UI | Follow `incus-api-ci.yml`. It sets up stand-ins for the host's dependencies, runs the backend's tests, type check, and build, and the frontend's tests, type check, and two bundles. A fresh clone does not have the links to sibling folders that a developer may have. |
 
-The Incus API package cannot install the OS daemon by itself. A classic release
-must preserve the verified binary payload and ship all frontend chunks. See
-[Incus AGENTS](../plugins/incus/AGENTS.md) before building or deploying.
+The Incus API package cannot install the Incus service by itself. A classic
+release must keep the checked program files and include every frontend chunk. Read
+[Incus AGENTS](../plugins/incus/AGENTS.md) before you build or install one.
 
 ## Live testing and completion evidence
 
-Live tests are separate, explicit operations. Record the disposable target,
-version, authentication mode, exact commands, results, and any mutation/reset.
-Never use production disk, array, VM, Docker, or plugin operations for a
-documentation audit. No live smoke test is implied by the offline checks above.
+Testing against a real Unraid server is a separate step that you choose on
+purpose. Write down the throwaway server you used, its version, how you signed
+in, the exact commands, the results, and anything you changed or reset. Never use
+disk, array, VM, Docker, or plugin actions on a server people depend on to check
+documentation. None of the offline checks above is a live test.
 
-Before committing, inspect `git diff`, `git diff --cached`, and untracked files,
-then stage the authorized changes. Do not force-add ignored credentials,
-archives, caches, or logs under an instruction to include dirty work.
-Run the staged environment-file guard and an available redacted secret scan.
-After an authorized push, verify local HEAD equals the remote branch and
-report failures/skips rather than claiming all checks passed.
+Before you commit, look at `git diff`, `git diff --cached`, and files Git doesn't
+know yet, then stage the changes that belong. Do not force-add ignored keys,
+archives, caches, or logs, even when asked to include everything. Run the check
+for staged environment files and a secret scan that hides what it finds. After you
+push, check that your local HEAD is the same as the remote branch. Report what
+failed or was skipped instead of saying that all checks passed.

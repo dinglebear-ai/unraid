@@ -805,6 +805,9 @@ Before you start it that way, look at three things:
 
 To stay on one release, write `ghcr.io/dinglebear-ai/unraid-rmcp:<version>` in place of `latest`.
 
+The container used to be called `ghcr.io/dinglebear-ai/runraid`, and `docker-compose.prod.yml` still has that
+name. New releases only go to `ghcr.io/dinglebear-ai/unraid-rmcp`, so put that name there to get them.
+
 The server answers at these addresses:
 
 | Address | Sign-in | What it is |

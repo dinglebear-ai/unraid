@@ -1,40 +1,39 @@
 ---
 title: Agent definitions
 created: 2026-06-20
-updated: 2026-09-27
+updated: 2027-01-02
 ---
 
-# Agent Definitions -- unraid-mcp
+# Agent Definitions: unraid-mcp
 
 ## Status
 
-The Python integration does not define standalone agents. It exposes the
-consolidated `unraid` MCP tool and its supporting skill. Consult the tool
-reference for the supported action catalog rather than assuming full API coverage.
+The Python server's plugin has no agents of its own. It has the `unraid` tool and the skill that
+explains it. The tool doesn't cover everything in Unraid's API, so look in the
+tool reference for what it can do.
 
 ## Shared and local instruction files
 
-`AGENTS.md` is the regular, canonical instruction file in every documented
-scope. `CLAUDE.md` and `GEMINI.md` are relative symlinks to `AGENTS.md`, not
-independently maintained copies. These are development instructions, not agent
-definitions.
+`AGENTS.md` is the real instruction file in every folder that has one.
+`CLAUDE.md` and `GEMINI.md` are links to it, not separate copies.
+These files tell coding agents how to work on this repo. They don't define agents.
 
-From the repository root, repair shared aliases with the content-preserving helper:
+To repair the links, run this at the top of the repo. It keeps what you wrote:
 
 ```bash
 python3 .github/scripts/check_documentation.py --repair-links
 ```
 
-The helper refuses to overwrite a regular alias file. Reconcile existing
-content before migrating an inverted layout.
+It refuses to replace a link that has become a normal file. Move what is in that file into `AGENTS.md`
+first.
 
-Personal settings belong in the ignored `AGENTS.override.md`, with the ignored
-relative alias `CLAUDE.local.md -> AGENTS.override.md`. The override must load
-the shared baseline because Codex selects only one file per directory. See
-[shared and local instructions](../../../docs/AGENT_INSTRUCTIONS.md) for
-precedence, safe setup, and verification.
+Your own settings belong in `AGENTS.override.md`, which Git ignores, with an ignored
+link `CLAUDE.local.md -> AGENTS.override.md`. That file must load the
+shared one, because Codex reads only one file per folder. See
+[shared and local instructions](../../../docs/AGENT_INSTRUCTIONS.md) for which file
+wins, how to set it up, and how to check it.
 
 ## See Also
 
-- [SKILLS.md](SKILLS.md) -- Skill definitions
-- [../mcp/TOOLS.md](../mcp/TOOLS.md) -- Tool reference
+- [SKILLS.md](SKILLS.md): the skill
+- [../mcp/TOOLS.md](../mcp/TOOLS.md): the tool

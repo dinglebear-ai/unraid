@@ -1,76 +1,78 @@
-# Coding Rules -- unraid-mcp
+# Coding Rules: unraid-mcp
 
 ## Python style
 
 - **Version**: Python 3.12+
-- **Type hints**: All function signatures must have type annotations
-- **Docstrings**: Google style convention
-- **Line length**: 100 characters (enforced by Ruff)
-- **Imports**: isort with `unraid_mcp` as known first-party
-- **Async**: All tool handlers and GraphQL calls are `async`
+- **Type hints**: every function signature must have them
+- **Docstrings**: Google style
+- **Line length**: 100 characters (Ruff's formatter takes care of it)
+- **Imports**: sorted, with `unraid_mcp` as our own package
+- **Async**: every tool handler and GraphQL call is `async`
 
 ## Ruff rules
 
-Enabled rule sets: F, E, W, I, N, D, UP, YTT, B, Q, C4, SIM, TCH, PTH, ASYNC, RET, PERF, RUF, S (bandit security).
+Rule sets that are on: F, E, W, I, N, D, UP, YTT, B, Q, G, C4, SIM, TCH, PTH, ASYNC, RET, PERF, RUF, S (security).
 
-Notable ignores:
-- `E501`: Line length (handled by formatter)
-- `D100-D107`: Missing docstrings (relaxed for modules and methods)
-- `D203/D213`: Docstring spacing conflicts
+Turned off:
+- `E501`: line length (the formatter does it)
+- `B008`: function calls as default values
+- `C901`: functions that are too complex
+- `D100`-`D105`, `D107`: missing docstrings
+- `D203`/`D213`: docstring spacing rules that clash with others
 
-Per-file relaxations:
+Turned off in some files:
 - `__init__.py`: F401 (unused imports), D104 (missing docstring)
-- `tests/`: D (docstrings), S101 (assert), S105-S107 (hardcoded passwords), N815 (camelCase for GraphQL response fields)
+- `tests/`: D (docstrings), S101 (assert), S105-S107 (passwords in code), S603/S607 (starting programs), PLR2004, N815 (camelCase, for names from GraphQL)
 
 ## Architecture rules
 
-### Module organization
+### Where code goes
 
-- Domain tool modules are private: `_docker.py`, `_vm.py`, etc.
-- Only `unraid.py` is the public entry point for tool registration
-- Each domain module exports: queries dict, mutations dict (if any), destructive set (if any), handler function
+- Each area has a private module: `_docker.py`, `_vm.py`, and so on
+- Only `unraid.py` registers the tool
+- Each area's module has a dict of queries, a dict of mutations and a set of risky subactions if it needs them, and a handler function
 
-### Mutation handler ordering
+### Mutations first
 
-Mutation handlers MUST return before the domain query dict lookup. This is the most critical gotcha -- violating it causes `KeyError` at runtime.
+A mutation (a request that changes something) MUST return before the lookup in the query dict. This is the most common mistake. It causes a `KeyError` when the server runs.
 
-### Import patterns
+### Imports
 
-- `from ..config import settings as _settings` -- never `import settings` directly
-- `from ..core import client as _client` -- aliased to avoid name collisions
-- `from ..core.exceptions import ToolError, tool_error_handler` -- always use these for errors
+- `from ..config import settings as _settings`, never `import settings`
+- `from ..core import client as _client`, so names don't clash
+- `from ..core.exceptions import ToolError, tool_error_handler`, always use these for errors
 
-### Circular import prevention
+### Modules that import each other
 
-`middleware_refs.py` breaks the circular dependency between `server.py` (which imports `tools/unraid.py`) and health/diagnose (which needs error middleware stats).
+`middleware_refs.py` keeps `server.py` (which imports `tools/unraid.py`) and `health/diagnose` (which needs the error counts) from importing each other.
 
 ## Test rules
 
-- Patch at the **tool module level**: `unraid_mcp.tools.unraid.make_graphql_request`
-- Never patch at core module level for tool tests
-- Use `conftest.py`'s `make_tool_fn()` helper
+- Patch the request function in the core module: `unraid_mcp.core.client.make_graphql_request`. The `mock_graphql_request` fixture does it for you
+- Never patch a tool module for this. It has no such name
+- Use the `make_tool_fn()` helper in `conftest.py`
 - Mark slow tests with `@pytest.mark.slow`
 - Mark integration tests with `@pytest.mark.integration`
-- camelCase allowed in test files for Pydantic fields mirroring GraphQL keys
+- Tests may use camelCase for fields that copy GraphQL names
 
 ## Security rules
 
-- Never commit credentials
-- Never log sensitive values (even at DEBUG)
+- Never commit keys or passwords
+- Never log secrets, not even at DEBUG level
 - Always use `redact_sensitive()` for debug output
-- Destructive actions MUST use `gate_destructive_action()`
-- Credential files MUST be mode 600, directories mode 700
+- Risky actions MUST use `gate_destructive_action()`
+- Files with keys MUST have mode 600, and their folders mode 700
 - Bearer tokens MUST be removed from `os.environ` after startup
 
 ## Version rules
 
-- **Never bump versions by hand** — release-please does it from Conventional Commits
+- **Never change a version by hand.** release-please does it from the Conventional Commits
 - Use Conventional Commit messages (`fix:` → patch, `feat:` → minor, `feat!:` → major)
-- release-please keeps the four manifest files in sync and generates the `CHANGELOG.md` entry
-- Merge the release PR to tag `vX.Y.Z` and trigger publishing
+- release-please keeps all version files the same and writes the `CHANGELOG.md` entry
+- Merge the release pull request to create the `vX.Y.Z` tag and start publishing
 
 ## See Also
 
-- [../mcp/PATTERNS.md](../mcp/PATTERNS.md) -- Code patterns
-- [../mcp/PRE-COMMIT.md](../mcp/PRE-COMMIT.md) -- Lint and format enforcement
-- [../GUARDRAILS.md](../GUARDRAILS.md) -- Security rules
+- [../mcp/PATTERNS.md](../mcp/PATTERNS.md): how the code is written
+- [../mcp/PRE-COMMIT.md](../mcp/PRE-COMMIT.md): the checks when you commit
+- [../GUARDRAILS.md](../GUARDRAILS.md): security rules

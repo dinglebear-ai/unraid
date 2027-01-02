@@ -1,46 +1,41 @@
 # Claude Code Marketplace Setup
 
-> **Scope note (monorepo):** paths shown as repo-root siblings of `agents/unraid-py/`
-> (`src/unraid_mcp/`, `scripts/`, …) actually live under `unraid-py/` in the
-> monorepo. Only `agents/`, `plugins/`, and the orchestration files sit at the root.
+This page explains the files that let people install this server as a plugin in Claude Code, and how to
+check them.
 
+> **Where things are:** `src/unraid_mcp/` and the `scripts/` named here are inside `unraid-py/`. Only
+> `agents/`, `plugins/`, and the marketplace files are at the top of the repo.
 
-This document explains the Claude Code marketplace and plugin structure for the Unraid MCP project.
-
-## What Was Created
+## The files
 
 ### 1. Marketplace Manifest (`.claude-plugin/marketplace.json`)
-The marketplace catalog that lists all available plugins in this repository.
+The list of plugins that this repo offers.
 
-**Location:** `.claude-plugin/marketplace.json`
-
-**Contents:**
-- Marketplace metadata (name, version, owner, repository)
-- Plugin catalog with the "unraid" plugin
-- Categories and tags for discoverability
+**It has:**
+- The marketplace's name, description, and owner
+- The 2 plugins: `unraid-mcp` (this Python server) and `runraid` (the Rust one)
+- A category and keywords for each, so people can find them
 
 ### 2. Plugin Manifest (`agents/unraid-py/.claude-plugin/plugin.json`)
-The individual plugin configuration for the Unraid MCP server.
+Describes the `unraid-mcp` plugin.
 
-**Location:** `agents/unraid-py/.claude-plugin/plugin.json`
-
-**Contents:**
-- Plugin name (`unraid-mcp`), release-please-managed version, author
-- Repository and homepage links
-- `mcpServers` reference to `agents/unraid-py/.mcp.json`, which runs the published `uvx unraid-mcp` server in stdio mode
-- `userConfig` fields for `UNRAID_API_URL` and `UNRAID_API_KEY`
+**It has:**
+- The plugin's name (`unraid-mcp`), its version (release-please changes that), and its author
+- Links to the repo and homepage
+- `mcpServers`, which points to `agents/unraid-py/.mcp.json`. That file runs the published server with `uvx unraid-mcp`, over stdio
+- `userConfig`, the form people fill in: the Unraid address, the API key, and 2 certificate fields
 
 ## MCP Tools Exposed
 
-The plugin registers **a single MCP tool**:
+The plugin gives the AI app **one MCP tool**:
 
 | Tool | Purpose |
 |------|---------|
-| `unraid` | The only tool — `action` (domain) + `subaction` (operation) routing, 179 subactions across 19 actions. WebSocket diagnostics and the Markdown reference are the `subscriptions` and `help` actions of this tool. |
+| `unraid` | The only tool. You name an `action` (the area) and a `subaction` (what to do): 19 actions, 179 subactions. Its `help` action gives the full reference, and `subscriptions` helps when live readings don't work. |
 
-### Calling Convention
+### How it is called
 
-All Unraid operations go through the single `unraid` tool:
+Everything goes through the `unraid` tool:
 
 ```
 unraid(action="docker", subaction="list")
@@ -50,9 +45,9 @@ unraid(action="vm", subaction="list")
 unraid(action="live", subaction="cpu")
 ```
 
-### Domains (action=)
+### Actions
 
-| action | example subactions |
+| `action` | Some of its subactions |
 |--------|--------------------|
 | `system` | overview, array, network, metrics, services, ups_devices |
 | `health` | check, test_connection, diagnose, setup |
@@ -62,45 +57,51 @@ unraid(action="live", subaction="cpu")
 | `vm` | list, details, start, stop, pause, resume |
 | `notification` | overview, list, create, archive, archive_all |
 | `key` | list, get, create, update, delete |
-| `plugin` | list, add, remove |
+| `plugin` | list, install, add, remove |
 | `rclone` | list_remotes, config_form, create_remote |
 | `setting` | update, configure_ups |
-| `customization` | theme, set_theme, sso_enabled |
+| `connect` | status, cloud, remote_access |
+| `onboarding` | internal_boot_context, complete, reset |
+| `customization` | public_theme, set_theme, sso_enabled |
 | `oidc` | providers, configuration, validate_session |
 | `user` | me |
 | `live` | cpu, memory, array_state, log_tail, notification_feed |
+| `subscriptions` | diagnose, test_query |
+| `help` | (none) |
 
-Destructive subactions (e.g. `stop_array`, `force_stop`, `delete`) require `confirm=True`.
+Subactions that can lose data or stop things, such as `stop_array`, `force_stop`, and `delete`, only
+run with a yes: you tick a box in the app, or the call has `confirm=True`. See
+[DESTRUCTIVE_ACTIONS.md](DESTRUCTIVE_ACTIONS.md).
 
-## Installation Methods
+## Ways to install it
 
-### Method 1: GitHub Distribution (Recommended for Users)
+### From GitHub (best for most people)
 
-Once pushed to GitHub, users install via:
+Run these in Claude Code:
 
 ```bash
 # Add the marketplace
 /plugin marketplace add dinglebear-ai/unraid
 
-# Install the Unraid plugin
+# Install the plugin
 /plugin install unraid-mcp@unraid-mcp
 ```
 
-### Method 2: Local Installation (Development)
+### From your own copy (for development)
 
-For testing locally before publishing:
+To try a change before you publish it:
 
 ```bash
-# Substitute the absolute repository root from git rev-parse --show-toplevel
+# Use your own path. This prints it: git rev-parse --show-toplevel
 /plugin marketplace add /absolute/path/to/unraid
 
 # Install the plugin
 /plugin install unraid-mcp@unraid-mcp
 ```
 
-### Method 3: Direct URL
+### From a branch or commit
 
-Install from a specific branch or commit:
+Add the branch or commit after a `#`:
 
 ```bash
 # From specific branch
@@ -110,139 +111,109 @@ Install from a specific branch or commit:
 /plugin marketplace add dinglebear-ai/unraid#abc123
 ```
 
-## Validation Script
+## Check the files
 
-To verify the marketplace and plugin structure is valid before publishing:
+Before you publish, run this in `unraid-py/`:
 
 ```bash
-bash scripts/validate-marketplace.sh [repo-root]   # or: just validate-marketplace
+bash scripts/validate-marketplace.sh   # or: just validate-marketplace
 ```
 
-The script checks:
-- Marketplace and plugin JSON manifests exist and are valid
-- Required plugin files are in place (`SKILL.md`, `README.md`, `scripts/`, `examples/`, `references/`)
-- Plugin is listed in the marketplace manifest
-- Version numbers are in sync between `pyproject.toml` and `.claude-plugin/plugin.json`
+It checks that:
+- The marketplace and plugin files are there and are valid JSON
+- The skill has its files (`SKILL.md`, `README.md`, `scripts/`, `examples/`, `references/`)
+- The marketplace lists the plugin, and its folder exists
+- `pyproject.toml` and `.claude-plugin/plugin.json` have the same version
 
-Exits 0 on success, 1 if any check fails.
+It ends with 0 when all is well and 1 when a check fails.
 
-## Plugin Structure
+## Where the files are
 
 ```text
-unraid-mcp/
+unraid/
 ├── .claude-plugin/
-│   └── marketplace.json     # Claude Code marketplace catalog
+│   └── marketplace.json     # The list for Claude Code
 ├── .agents/plugins/
-│   └── marketplace.json     # Codex marketplace catalog
+│   └── marketplace.json     # The list for Codex
 ├── agents/unraid-py/
 │   ├── .claude-plugin/
-│   │   ├── plugin.json      # Claude Code plugin manifest
+│   │   ├── plugin.json      # The plugin for Claude Code
 │   │   └── README.md
 │   ├── .codex-plugin/
-│   │   └── plugin.json      # Codex plugin manifest
-│   ├── .mcp.json            # Shared MCP server definition
-│   ├── hooks/               # SessionStart / ConfigChange hooks
-│   └── skills/unraid/       # Client-facing skill docs and references
-├── src/unraid_mcp/              # Python package (the actual MCP server)
-│   ├── main.py              # Entry point
-│   ├── server.py            # FastMCP server registration
-│   ├── tools/unraid.py      # Consolidated `unraid` tool (single tool, action-routed)
-│   ├── config/              # Settings management
-│   ├── core/                # GraphQL client, exceptions, shared types
-│   └── subscriptions/       # Real-time WebSocket subscription manager
-└── scripts/
-    ├── validate-marketplace.sh         # Validate marketplace/plugin structure
-    ├── check-version-sync.sh           # Verify version sync across manifests
-    ├── block-env-commits.sh            # lefthook guard against committing .env
-    └── generate_unraid_api_reference.py  # Regenerate GraphQL API docs
+│   │   └── plugin.json      # The plugin for Codex
+│   ├── .mcp.json            # How to start the server
+│   └── skills/unraid/       # The skill that teaches an AI app the tool
+└── unraid-py/
+    ├── src/unraid_mcp/      # The server itself
+    │   ├── main.py          # Where it starts
+    │   ├── server.py        # Sets up FastMCP
+    │   ├── tools/unraid.py  # The `unraid` tool
+    │   ├── config/          # Settings
+    │   ├── core/            # Talks to Unraid's API, errors, shared types
+    │   └── subscriptions/   # Live readings over a WebSocket
+    └── scripts/
+        ├── validate-marketplace.sh           # Checks the marketplace and plugin files
+        ├── check-version-sync.sh             # Checks that all files have the same version
+        ├── block-env-commits.sh              # Stops you from committing a .env file
+        └── generate_unraid_api_reference.py  # Writes the GraphQL API reference
 ```
 
-## Marketplace Metadata
+## Category and keywords
 
-### Categories
-- `infrastructure` — Server management and monitoring tools
+- Category: `infrastructure`
+- Keywords of `unraid-mcp`: `unraid`, `homelab`, `mcp`, `graphql`, `docker`, `nas`, `monitoring`
 
-### Tags
-- `unraid` — Unraid-specific functionality
-- `monitoring` — System monitoring capabilities
-- `homelab` — Homelab automation
-- `graphql` — GraphQL API integration
-- `docker` — Docker container management
-- `virtualization` — VM management
+## Before you publish
 
-## Publishing Checklist
+1. **Leave the versions alone.** release-please keeps `pyproject.toml`, the plugin files,
+   `gemini-extension.json`, `server.json`, and `CHANGELOG.md` at the same version.
 
-Before publishing to GitHub:
+2. **Try it in Claude Code** from your own copy, as described under "From your own copy".
 
-1. **Let release-please update version-bearing files**
-   - Do not bump versions by hand.
-   - release-please keeps `pyproject.toml`, plugin manifests, extension manifests, and `CHANGELOG.md` in sync.
-
-3. **Test Locally**
+3. **Open a pull request** with your change, and give the commit a Conventional Commit title:
    ```bash
-   /plugin marketplace add .
-   /plugin install unraid-mcp@unraid-mcp
-   ```
-
-4. **Commit and Push**
-   ```bash
-   git add .claude-plugin/ .agents/plugins/ agents/unraid-py/ gemini-extension.json
+   git add .claude-plugin/ .agents/plugins/ agents/unraid-py/ unraid-py/gemini-extension.json
    git commit -m "docs: update marketplace documentation"
-   git push origin main
    ```
 
-5. **Cut releases via release-please**
-   - Merge the release-please PR.
-   - The tag triggers PyPI, GHCR, and MCP Registry publication workflows.
+4. **Merge release-please's pull request** when you want a release. Publishing to PyPI, GHCR, and
+   the MCP Registry then starts on its own. See [mcp/PUBLISH.md](mcp/PUBLISH.md).
 
-## User Experience
+## What people can do after installing
 
-After installation, users can:
-
-1. **Invoke Unraid operations directly in Claude Code**
+1. **Ask about their server**
    ```
    unraid(action="system", subaction="overview")
    unraid(action="docker", subaction="list")
    unraid(action="health", subaction="check")
    ```
 
-2. **Check credential status on first run**
+2. **Check that the address and key are set**
 
    ```text
    unraid(action="health", subaction="setup")
    ```
 
-   Reports whether credentials are configured and prints setup instructions. Set the
-   plugin's *Unraid GraphQL API URL* / *Unraid API Key* fields in the config form — the
-   setup hook persists them to `~/.unraid-mcp/.env` on the next session.
+   It says whether they are set, and how to set them if not. In the plugin's form, they are the
+   *Unraid GraphQL API URL* and *Unraid API Key* fields. Claude Code gives them to the server when it
+   starts it, and nothing is written to `~/.unraid-mcp/.env`.
 
-3. **Monitor live data via subscriptions**
+3. **Watch live readings**
    ```
    unraid(action="live", subaction="cpu")
-   unraid(action="live", subaction="log_tail")
+   unraid(action="live", subaction="log_tail", path="/var/log/syslog")
    ```
 
-## Maintenance
+## Updates
 
-### Updating the Plugin
+Once a release is out, people who have the plugin can update it in Claude Code:
 
-To release a new version:
-
-1. Make changes to the plugin code
-2. Commit and push with Conventional Commit messages
-3. Merge the release-please PR when ready
-
-Users with the plugin installed will see the update available and can upgrade:
 ```bash
-/plugin update unraid
-/plugin update unraid-mcp
+/plugin update unraid-mcp@unraid-mcp
 ```
 
-## Support
+## Help
 
 - **Repository:** https://github.com/dinglebear-ai/unraid
 - **Issues:** https://github.com/dinglebear-ai/unraid/issues
-- **Destructive Actions:** `docs/DESTRUCTIVE_ACTIONS.md`
-
-- Source path accuracy
-- Documentation completeness
+- **Actions that can lose data:** [DESTRUCTIVE_ACTIONS.md](DESTRUCTIVE_ACTIONS.md)

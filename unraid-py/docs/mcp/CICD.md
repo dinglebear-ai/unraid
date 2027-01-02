@@ -1,49 +1,47 @@
 # Python CI and release workflows
 
-Workflows live in the **monorepo-root** `.github/workflows/`, not a Python-local
-`.github/` directory. The executable workflow definitions are authoritative
-for triggers, jobs, secrets, and publication gates. See the
-[shared development guide](../../../docs/DEVELOPMENT.md) and
+The workflows are in `.github/workflows/` at the **top of the repo**, not in `unraid-py/`. When this page
+and a workflow file differ about when it runs, its jobs, its secrets, or what stops a release, the
+file is right. See the [shared development guide](../../../docs/DEVELOPMENT.md) and
 [release guide](../../../docs/RELEASING.md).
 
-## Validation
+## Checks on every change
 
-[`ci.yml`](../../../.github/workflows/ci.yml) runs locked dependency setup,
-Ruff lint/format, Ty typechecking, unit coverage, and separate
-integration/mock-server checks. Live schema/API checks are separate from
-offline unit coverage; do not claim they passed without a configured target
-and an actual run. Preserve `.github/workflows/**` in its path trigger so
-the Python workflow-policy tests also gate shared workflow edits.
+[`ci.yml`](../../../.github/workflows/ci.yml) installs the locked dependencies, then runs
+Ruff (lint and format), Ty (types), the unit tests with coverage on Python 3.12 and 3.13, and separate
+integration and mock-server tests. It also builds the package and starts it. The tests against a real
+Unraid server are separate. Do not say they passed unless a server was set up
+and they really ran. Keep `.github/workflows/**` in the paths that start this workflow, so
+the Python tests for workflow rules also check changes to shared workflows.
 
-[`meta-ci.yml`](../../../.github/workflows/meta-ci.yml) checks shared release
-metadata, marketplace parity, action pins/allowlist, YAML, Community
-Applications metadata, instruction symlinks, maintained local documentation
-links, and the shared tooling unit suite. Missing workflow checks are not
-equivalent to successful checks.
+[`meta-ci.yml`](../../../.github/workflows/meta-ci.yml) checks what the whole repo shares: release
+details, the marketplace files, that actions are pinned and allowed, YAML, the Community
+Applications files, the links between instruction files, links in the docs,
+and the tests of the shared scripts. A check that didn't run is not
+a check that passed.
 
-Root [`lefthook.yml`](../../../lefthook.yml) supplies staged environment-file
-protection and component-scoped local hooks. `.gitleaks.toml` is retained for
-manual scanning; do not restore a retired secret-scanning job based on old
-documentation. Verify the current hosted security settings before changing policy.
+[`lefthook.yml`](../../../lefthook.yml) at the top of the repo stops you from committing a `.env` file
+and runs the local checks for the part you changed. `.gitleaks.toml` is only there for scanning
+by hand. Do not bring back an old secret-scanning job because an old doc names it. Look at GitHub's
+current security settings before you change that.
 
-## Publication
+## Publishing
 
-[`release-please.yml`](../../../.github/workflows/release-please.yml) owns the
-Python/Rust release-please lane. Python tags remain `vX.Y.Z`.
+[`release-please.yml`](../../../.github/workflows/release-please.yml) makes the releases of the
+Python and Rust servers. Python tags are `vX.Y.Z`.
 [`publish-pypi.yml`](../../../.github/workflows/publish-pypi.yml),
 [`docker-publish.yml`](../../../.github/workflows/docker-publish.yml), and
-[`mcp-registry.yml`](../../../.github/workflows/mcp-registry.yml) define the
-package, container, and registry release paths. Check their actual conditions
-and results rather than assuming every main push publishes everything.
+[`mcp-registry.yml`](../../../.github/workflows/mcp-registry.yml) publish the
+package, the image, and the registry entry. Check when each one runs and how it
+ended. A push to `main` doesn't publish everything.
 
-Release-managed fields include `unraid-py/pyproject.toml`, the two
-`agents/unraid-py/` client manifests, `unraid-py/gemini-extension.json`, and
-configured `server.json` fields. They are listed in the root release-please
-configuration. `server.json` is not a permanently unversioned placeholder.
+release-please changes the version in `unraid-py/pyproject.toml`, the 2 plugin files in
+`agents/unraid-py/`, `unraid-py/gemini-extension.json`, and
+`unraid-py/server.json`. Its configuration at the top of the repo lists them. The version in
+`server.json` is real, not a stand-in.
 
-No production credentials or real Unraid mutations are required for a
-documentation-only change. Do not enable live jobs, change publication gates,
-or alter repository secrets merely to complete this checklist.
+A change to the docs needs no real keys and no changes on a real Unraid server. Do not turn on live
+jobs, change what stops a release, or change the repo's secrets just to get through this list.
 
 ## Local checks
 
@@ -58,6 +56,6 @@ uv run pytest -m 'not slow and not integration' --tb=short -q
 just check-contract
 ```
 
-Select narrower tests during iteration. `just fmt` modifies formatting; it is
-not the read-only CI formatting check. See [TESTS.md](TESTS.md) and
-[PRE-COMMIT.md](PRE-COMMIT.md) for details.
+While you work, run only the tests you need. `just fmt` changes files, so it is
+not the same as CI's format check. See [TESTS.md](TESTS.md) and
+[PRE-COMMIT.md](PRE-COMMIT.md) for more.

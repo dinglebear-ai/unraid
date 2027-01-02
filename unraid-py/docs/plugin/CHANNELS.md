@@ -1,19 +1,19 @@
-# Channel Integration -- unraid-mcp
+# Channels: unraid-mcp
 
 ## Status
 
-unraid-mcp does not currently define any channel integrations. The server communicates exclusively through MCP protocol (stdio or HTTP transports).
+unraid-mcp has no channels: it can't send messages to apps like Discord or Slack. It only talks to AI apps, over MCP (stdio or HTTP).
 
-## Future considerations
+## Ideas for later
 
-Channel integrations could enable:
-- Real-time Unraid alerts forwarded to Discord or Slack
-- Subscription data (parity progress, disk failures) pushed to messaging platforms
-- Interactive Unraid management from chat interfaces
+Channels could:
+- Send Unraid's warnings to Discord or Slack as they happen
+- Post the progress of a parity check, or a disk that failed
+- Let you manage Unraid from a chat
 
-These would require the plugin to define channel configurations in the plugin manifest.
+The plugin's manifest would have to describe them.
 
 ## See Also
 
-- [../mcp/RESOURCES.md](../mcp/RESOURCES.md) -- Live subscription data that could feed channels
-- [../mcp/TRANSPORT.md](../mcp/TRANSPORT.md) -- Current transport methods
+- [../mcp/RESOURCES.md](../mcp/RESOURCES.md): the live data that channels could use
+- [../mcp/TRANSPORT.md](../mcp/TRANSPORT.md): how apps connect now

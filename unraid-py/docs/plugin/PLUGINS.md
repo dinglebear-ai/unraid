@@ -1,67 +1,69 @@
-# Plugin Manifest Reference -- unraid-mcp
+# Plugin Files: unraid-mcp
 
-## Claude Code (`.claude-plugin/plugin.json`)
+Each app reads its own file to find out how to start the server. All of them run the published package with
+`uvx unraid-mcp`. The samples here are shortened, so open the real file for the rest.
+
+## Claude Code (`agents/unraid-py/.claude-plugin/plugin.json`)
 
 ```json
 {
   "name": "unraid-mcp",
   "displayName": "Unraid MCP",
-  "version": "1.2.3",
-  "description": "Query, monitor, and manage Unraid servers via GraphQL API through MCP tools.",
-  "mcpServers": {
-    "unraid": {
-      "type": "stdio",
-      "command": "uv",
-      "args": ["run", "--directory", "${CLAUDE_PLUGIN_ROOT}", "unraid-mcp-server"],
-      "env": { "UNRAID_MCP_TRANSPORT": "stdio" }
-    }
-  },
+  "version": "X.Y.Z",
+  "description": "Query, monitor, and manage Unraid servers via GraphQL API through MCP tools. ...",
+  "mcpServers": "./.mcp.json",
   "userConfig": {
     "unraid_api_url": { "type": "string", "sensitive": true },
-    "unraid_api_key": { "type": "string", "sensitive": true }
+    "unraid_api_key": { "type": "string", "sensitive": true },
+    "unraid_verify_ssl": { "type": "string", "default": "" },
+    "unraid_allow_insecure_tls": { "type": "boolean", "default": false }
   }
 }
 ```
 
-### Key fields
+### Main fields
 
-- **mcpServers.unraid**: stdio transport via `uv run`. The `${CLAUDE_PLUGIN_ROOT}` variable resolves to the plugin installation directory.
-- **userConfig**: Two settings collected at install time (`unraid_api_url`, `unraid_api_key`). Both are sensitive, stored encrypted, and exposed as `$CLAUDE_PLUGIN_OPTION_*` environment variables. `.mcp.json` wires them into the stdio server's `UNRAID_API_URL` / `UNRAID_API_KEY` env vars.
+- **mcpServers**: points to `agents/unraid-py/.mcp.json`, which starts `uvx unraid-mcp` over stdio and gives it the values from the form.
+- **userConfig**: the form you fill in when you install the plugin. `"sensitive": true` tells Claude Code to keep the address and key as secrets. See [CONFIG.md](CONFIG.md) for what each field does.
 
-## Codex CLI (`.codex-plugin/plugin.json`)
+## Codex (`agents/unraid-py/.codex-plugin/plugin.json`)
 
 ```json
 {
   "name": "unraid-mcp",
-  "version": "1.2.3",
+  "version": "X.Y.Z",
   "skills": "./skills/",
-  "mcpServers": "./.mcp.json",
+  "mcpServers": {
+    "unraid-mcp": {
+      "command": "uvx",
+      "args": ["unraid-mcp"],
+      "env": { "UNRAID_MCP_TRANSPORT": "stdio" },
+      "env_vars": ["UNRAID_API_URL", "UNRAID_API_KEY", "UNRAID_VERIFY_SSL", "UNRAID_ALLOW_INSECURE_TLS"]
+    }
+  },
   "interface": {
     "displayName": "Unraid MCP",
     "category": "Infrastructure",
     "capabilities": ["Read", "Write"],
-    "brandColor": "#F59E0B"
+    "brandColor": "#29B6F6"
   }
 }
 ```
 
-### Key fields
+### Main fields
 
-- **skills**: Points to `./skills/` directory containing the unraid skill
-- **interface**: Rich metadata for Codex CLI display, including brand color and default prompts
+- **skills**: the folder with the `unraid` skill
+- **env_vars**: settings that Codex passes on from your computer to the server
+- **interface**: what Codex shows, such as the color, the icon, and example questions
 
-## Gemini CLI (`gemini-extension.json`)
+## Gemini CLI (`unraid-py/gemini-extension.json`)
 
 ```json
 {
   "name": "unraid-mcp",
-  "version": "1.2.3",
+  "version": "X.Y.Z",
   "mcpServers": {
-    "unraid-mcp": {
-      "command": "uv",
-      "args": ["run", "unraid-mcp-server"],
-      "cwd": "${extensionPath}"
-    }
+    "unraid-mcp": { "command": "uvx", "args": ["unraid-mcp"] }
   },
   "settings": [
     { "name": "Unraid API URL", "envVar": "UNRAID_API_URL", "sensitive": false },
@@ -70,14 +72,16 @@
 }
 ```
 
-## MCP Registry (`server.json`)
+## MCP Registry (`unraid-py/server.json`)
 
 ```json
 {
-  "name": "tv.nashost/unraid-mcp",
+  "name": "ai.dinglebear/unraid-mcp",
+  "version": "X.Y.Z",
   "packages": [{
     "registryType": "pypi",
     "identifier": "unraid-mcp",
+    "version": "X.Y.Z",
     "runtimeHint": "uvx",
     "transport": { "type": "stdio" },
     "environmentVariables": [
@@ -88,14 +92,14 @@
 }
 ```
 
-## Version sync
+## Same version everywhere
 
-All four manifest files must contain the same version string. This is handled by:
-- `release-please` (bumps `pyproject.toml` + the three plugin manifests from Conventional Commits)
-- CI `version-sync` job (safety net that fails if they drift apart)
+All of these files and `pyproject.toml` must have the same version:
+- release-please changes them together
+- The `version-sync` job in CI fails when one is different
 
 ## See Also
 
-- [CONFIG.md](CONFIG.md) -- userConfig field details
-- [MARKETPLACES.md](MARKETPLACES.md) -- Publishing to marketplaces
-- [../mcp/CONNECT.md](../mcp/CONNECT.md) -- Client connection guides
+- [CONFIG.md](CONFIG.md): the fields of the form
+- [MARKETPLACES.md](MARKETPLACES.md): where people find the plugin
+- [../mcp/CONNECT.md](../mcp/CONNECT.md): connecting an app

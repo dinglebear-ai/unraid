@@ -1,19 +1,19 @@
 # Testing Guide
 
-Testing patterns for unraid-mcp. All non-live testing is covered here; see [MCPORTER.md](MCPORTER.md) for end-to-end smoke tests.
+The tests that need no Unraid server. For tests against a real one, see [MCPORTER.md](MCPORTER.md).
 
 ## Unit Tests
 
 ### Running
 
 ```bash
-# All unit tests (excludes slow and integration)
+# All unit tests, without the slow ones and those that need other services
 uv run pytest -m "not slow and not integration"
 
-# Single domain
+# One area
 uv run pytest tests/test_docker.py
 
-# Fail fast
+# Stop at the first failure
 uv run pytest -x
 
 # With coverage
@@ -22,82 +22,53 @@ uv run pytest --cov=unraid_mcp --cov-report=term-missing
 
 ### Organization
 
-```
-tests/
-+-- conftest.py                    # Shared fixtures + make_tool_fn() helper
-+-- test_array.py                  # Array domain tests
-+-- test_auth.py                   # Bearer auth middleware tests
-+-- test_client.py                 # GraphQL client tests
-+-- test_customization.py          # Customization domain tests
-+-- test_docker.py                 # Docker domain tests
-+-- test_guards.py                 # Destructive action guard tests
-+-- test_health.py                 # Health domain tests
-+-- test_info.py                   # System info tests
-+-- test_keys.py                   # API key domain tests
-+-- test_live.py                   # Live subscription tests
-+-- test_notifications.py          # Notification domain tests
-+-- test_oidc.py                   # OIDC domain tests
-+-- test_plugins.py                # Plugin domain tests
-+-- test_rclone.py                 # Rclone domain tests
-+-- test_resources.py              # MCP resource tests
-+-- test_review_regressions.py     # Regression tests
-+-- test_settings.py               # Settings domain tests
-+-- test_setup.py                  # Credential .env write + sentinel error tests
-+-- test_plugin_setup.py           # Plugin-option mapping + setup plugin-hook tests
-+-- test_snapshot.py               # WebSocket snapshot tests
-+-- test_storage.py                # Storage/disk domain tests
-+-- test_subscription_manager.py   # Subscription manager tests
-+-- test_subscription_validation.py # Subscription validation tests
-+-- test_users.py                  # User domain tests
-+-- test_validation.py             # Input validation tests
-+-- test_vm.py                     # VM domain tests
-```
+Each part of the server has its own file in `tests/`, for example `tests/test_docker.py` and
+`tests/test_notifications.py`. `tests/conftest.py` has what they share. The bigger groups have their
+own folder, described below. To see them all, run `ls tests`.
 
 ### Patching convention
 
-Patch at the **tool module level**, not the core module:
+Patch the request function in the **core module**. Every tool module calls it from there:
 
 ```python
-# Correct
-@patch("unraid_mcp.tools.unraid.make_graphql_request")
-
-# Wrong -- conftest's mock_graphql_request patches core, not tools
+# Right
 @patch("unraid_mcp.core.client.make_graphql_request")
+
+# Wrong: the tool modules have no such name
+@patch("unraid_mcp.tools.unraid.make_graphql_request")
 ```
 
-Use `conftest.py`'s `make_tool_fn()` helper for creating test tool functions.
+The `mock_graphql_request` fixture in `conftest.py` does this for you. Its `make_tool_fn()` helper gives you
+the tool as a function you can call.
 
-## Specialized Test Suites
+## Special groups of tests
 
 ### Safety tests (`tests/safety/`)
 
-Verify that all destructive actions are properly gated:
+Check that every risky action asks first:
 
 ```bash
 uv run pytest tests/safety/
 ```
 
-Tests confirm that:
-- Destructive subactions are blocked without `confirm=True`
-- Elicitation is triggered for interactive clients
-- `ToolError` is raised for non-interactive clients without `confirm=True`
+They check that:
+- A risky subaction doesn't run without a yes or `confirm=True`
+- An app that can show a question shows it
+- An app that can't gets a `ToolError` that tells it to use `confirm=True`
 
 ### Schema tests (`tests/schema/`)
 
-Validate GraphQL query strings against the Unraid API schema (119 tests):
+Check the GraphQL requests against Unraid's schema:
 
 ```bash
 uv run pytest tests/schema/
 ```
 
-Uses `graphql-core` to parse and validate all query/mutation dicts, drives the
-real consolidated `unraid` tool dispatch to verify every GraphQL operation is
-actually emitted by the action/subaction path, and validates the offline mock
-Unraid scenarios against the selected response shapes. The dispatch contract
-covers reads and mutations.
+They use `graphql-core` to check every query and mutation. They also call the real `unraid` tool, to see
+that every request is really sent by some action and subaction, and check that the stand-in's
+answers have the right shape. This covers requests that read and requests that change things.
 
-To print the complete generated GraphQL operation inventory or the API root-field
-parity report:
+To list every request the server can send, or compare that list with Unraid's schema:
 
 ```bash
 scripts/list_graphql_operations.py
@@ -106,15 +77,14 @@ scripts/report_api_parity.py
 scripts/report_api_parity.py --json
 ```
 
-The parity report compares the vendored Unraid SDL root query/mutation/
-subscription fields against the emitted GraphQL inventory, including internal
-helper queries and live subscription queries. Missing mutation/subscription
-roots fail the schema tests unless explicitly classified; current query gaps are
-documented as intentional in `src/unraid_mcp/devtools/api_parity.py`.
+The second command uses the copy of Unraid's schema in this repo. It counts the server's own helper queries
+and live readings too. If Unraid has a mutation or subscription that the server doesn't use, the
+schema tests fail until you add it, or write down why not. The queries we leave out on purpose are
+listed in `src/unraid_mcp/devtools/api_parity.py`.
 
 ### HTTP layer tests (`tests/http_layer/`)
 
-Test httpx request/response handling using `respx`:
+Check the HTTP requests and answers, with `respx` in place of Unraid:
 
 ```bash
 uv run pytest tests/http_layer/
@@ -122,7 +92,7 @@ uv run pytest tests/http_layer/
 
 ### Contract tests (`tests/contract/`)
 
-Verify response shape contracts:
+Check that answers keep their shape:
 
 ```bash
 uv run pytest tests/contract/
@@ -130,7 +100,7 @@ uv run pytest tests/contract/
 
 ### Property tests (`tests/property/`)
 
-Input validation using Hypothesis:
+Try odd and random input, with Hypothesis:
 
 ```bash
 uv run pytest tests/property/
@@ -138,47 +108,53 @@ uv run pytest tests/property/
 
 ### Integration tests (`tests/integration/`)
 
-WebSocket subscription lifecycle tests (slow, requires live server):
+Follow a WebSocket connection from start to end, against a mocked WebSocket:
 
 ```bash
-uv run pytest tests/integration/ -m slow
+uv run pytest tests/integration/
 ```
+
+### Mock server tests (`tests/mock/`)
+
+Send real requests to a mock Unraid API. They need Node. See [the README there](../../tests/mock/README.md).
 
 ## Coverage
 
-Configuration in `pyproject.toml`:
+Coverage says how much of the code the tests run. The settings are in `pyproject.toml`:
 
-- **Minimum**: 80% branch coverage (`fail_under = 80`)
-- **Source**: `src/unraid_mcp/` directory
-- **Excludes**: tests, `__pycache__`, `.venv`, abstract methods, type checking blocks
+- **Lowest allowed**: 70%, branches included (`fail_under = 70`)
+- **Counted**: `src/unraid_mcp/`
+- **Not counted**: tests, `__pycache__`, `.venv`, abstract methods, blocks for type checking
 - **Reports**: terminal, HTML (`.cache/htmlcov/`), XML (`.cache/coverage.xml`)
 
 ```bash
-# Generate coverage report
+# Make the report
 uv run pytest --cov=unraid_mcp --cov-report=html
 
-# View HTML report
+# Open it
 open .cache/htmlcov/index.html
 ```
 
 ## Test markers
 
-| Marker | Description |
+| Marker | What it marks |
 |--------|-------------|
-| `slow` | Long-running tests (deselect with `-m "not slow"`) |
-| `integration` | Integration tests requiring external services |
-| `unit` | Unit tests (fast, no external dependencies) |
+| `slow` | Tests that take long (skip them with `-m "not slow"`). No test has it now |
+| `integration` | The tests in `tests/integration/` |
+| `unit` | Fast tests that need nothing else. No test has it now |
+| `mockserver` | Tests that need the mock Unraid API |
+| `live` | Tests that need a real Unraid server. No test has it now, so use `tests/test_live.sh` |
 
 ## Justfile recipes
 
 ```bash
 just test          # Run all tests
-just test-live     # Run live integration tests
-just test-http     # HTTP e2e smoke test
+just test-live     # Run the tests marked `live` (none right now)
+just test-http     # Call a running server over HTTP
 ```
 
 ## See Also
 
-- [MCPORTER.md](MCPORTER.md) -- End-to-end smoke testing
-- [CICD.md](CICD.md) -- CI test configuration
-- [SCHEMA.md](SCHEMA.md) -- Schema definitions tested by schema tests
+- [MCPORTER.md](MCPORTER.md): tests against a real server
+- [CICD.md](CICD.md): the tests on GitHub
+- [SCHEMA.md](SCHEMA.md): the tool's parameters

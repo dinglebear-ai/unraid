@@ -1,151 +1,151 @@
-# Tests — unraid-rmcp
+# Tests: unraid-rmcp
 
 ## Overview
 
-The test suite is Rust integration tests under `tests/`. It does not require a
-real Unraid server. Most protocol and middleware tests use a stub service;
-scenario and schema-contract tests mount the repository's scenario-driven
-GraphQL mock and drive the real Rust dispatch and typed serialization paths.
+These tests need no Unraid server. Some use a service that answers nothing. Others
+start a stand-in for Unraid's GraphQL API and send requests through the real
+server code.
 
-The mock action suite is intentionally the full GraphQL surface:
+The stand-in covers every action the server has:
 
-- every registered read action runs against every mock scenario;
-- every registered mutation runs against every mock scenario;
-- mutations affect only canned mock responses and never contact production;
-- every generated query/mutation and fixture is validated against the vendored
-  Unraid SDL.
+- every action that reads runs in every scenario
+- every action that changes something runs in every scenario
+- changes only change made-up answers and never reach a real server
+- every query, mutation, and made-up answer is checked against Unraid's schema
 
-Run all tests:
+Run them all:
 ```bash
-cargo test
+just test       # cargo nextest run
 # or
-just test
+cargo test
 ```
 
-## Test files
+## Sign-in and the MCP protocol
 
 ### `tests/auth_modes.rs`
 
-Tests the auth middleware in all three `AuthPolicy` modes.
+Who gets in, in each of the 3 `AuthPolicy` modes: Google sign-in, a token, and only this computer. For example:
 
-**Coverage:**
-- `well_known_returns_200_when_oauth_mounted` — OAuth discovery endpoint is reachable only in OAuth mode
-- `well_known_returns_404_when_bearer_only` — discovery is absent in bearer-only mode
-- `well_known_returns_404_when_loopback_dev` — discovery is absent in loopback dev mode
-- `jwks_returns_200_when_oauth_mounted` — JWKS endpoint available in OAuth mode
-- `health_returns_200_in_all_modes` — `/health` is always unauthenticated
-- `mcp_without_credentials_returns_401_when_mounted` — `/mcp` requires auth when `AuthPolicy::Mounted`
-- `mcp_without_credentials_succeeds_when_loopback_dev` — `/mcp` is open in loopback dev mode
-- `tools_list_succeeds_with_auth_context` — valid auth context reaches tool listing
-- `protected_resource_returns_200_when_oauth_mounted` — protected resource metadata available in OAuth mode
-- `well_known_response_body_has_required_fields` — OAuth metadata body shape validation
-- `jwks_response_body_has_keys_array` — JWKS response contains `keys` array
+- `well_known_returns_200_when_oauth_mounted`: the sign-in details are there with Google sign-in
+- `well_known_returns_404_when_bearer_only`: they aren't there with only a token
+- `health_returns_200_in_all_modes`: `/health` never needs a password
+- `mcp_without_credentials_returns_401_when_mounted`: `/mcp` refuses a request without one
+- `mcp_without_credentials_succeeds_when_loopback_dev`: when only this computer can connect, it needs none
 
----
-
-### `tests/cli_help.rs`
-
-Tests `--help` and `--version` flags.
-
-**Coverage:**
-- `--help` / `-h` / `help` — prints usage text without error
-- `--version` / `-V` / `version` — prints version string containing `unraid-rmcp`
-
----
+It also tests how the server asks for a yes before a risky action.
 
 ### `tests/oauth_flow.rs`
 
-Tests JWT-level OAuth authentication using real RS256 keys generated in a temp directory. No Google credentials needed.
+Google sign-in tokens, with real RS256 keys made for the test. You need no Google account. For example:
 
-**Coverage:**
-- `valid_jwt_with_read_scope_allows_stats` — `unraid:read` scope accepts `tools/call`
-- `valid_jwt_with_admin_scope_satisfies_read` — `unraid:admin` satisfies `unraid:read` requirement
-- `expired_jwt_returns_401` — expired JWT (`exp` in the past) is rejected
-- `jwt_with_wrong_issuer_returns_401` — JWT with wrong `iss` claim is rejected
-- `jwt_with_empty_scope_is_denied_at_scope_check` — JWT is valid but action is denied at scope check
-- Additional tests for invalid signature, missing claims
+- `valid_jwt_with_read_scope_allows_status`: a token with `unraid:read` may read
+- `valid_jwt_with_admin_scope_satisfies_read`: so may one with `unraid:admin`
+- `expired_jwt_returns_401`: a token that is too old is refused
+- `jwt_with_wrong_issuer_returns_401`: so is one from another server
+- `jwt_with_empty_scope_is_denied_at_scope_check`: a token without any scope may do nothing
 
----
+### `tests/confirmations.rs`
+
+Risky actions ask for a yes, and API keys stay secret.
+
+### `tests/host_filter.rs`
+
+Which host names and web pages the server answers.
 
 ### `tests/rmcp_compat.rs`
 
-Tests RMCP transport negotiation.
-
-**Coverage:**
-- `rmcp_stateless_json_response_returns_application_json` — `Accept: application/json` returns `Content-Type: application/json`
-- `rmcp_stateless_sse_mode_is_distinct_from_json_response_target` — SSE accept header handled
-- `rmcp_stateful_mode_keeps_sse_even_when_json_response_is_enabled` — stateful mode SSE behaviour
-
----
-
-### `tests/stdio_mcp.rs`
-
-Tests the stdio child-process transport end-to-end.
-
-**Coverage:**
-- `stdio_child_process_lists_tools_and_calls_queries` — spawns `unraid mcp` as a child process, sends `tools/list`, verifies the `unraid` tool is present, sends `tools/call` with `action=help`, verifies response
-
----
+That the MCP library answers as JSON or as a stream when it should.
 
 ### `tests/spike_rmcp_extensions.rs`
 
-Tests that Axum HTTP extensions (used for auth context propagation) are correctly available inside tool handlers in both stateless and stateful RMCP modes.
+That a tool can see who signed in.
 
-**Coverage:**
-- `axum_extension_propagates_into_tool_handler_stateless` — custom extension injected by middleware is readable from tool handler in stateless mode
-- `axum_extension_propagates_into_tool_handler_stateful` — same in stateful mode
+### `tests/stdio_mcp.rs`
 
----
+Starts `runraid mcp` as an app would, lists its tools, and calls them.
+
+## Actions
 
 ### `tests/scenarios.rs`
 
-Mounts each scenario (`healthy`, `degraded`, `parity-running`, and
-`disk-failing`) as an HTTP GraphQL mock, then runs every canonical read and
-write action through the real MCP dispatch. The test is named
-`every_read_and_write_action_dispatches_in_every_mock_scenario` so the coverage
-boundary is explicit.
+Runs every action in every scenario (`healthy`, `degraded`, `parity-running`, and
+`disk-failing`) through the real server code. The main test is
+`every_read_and_write_action_dispatches_in_every_mock_scenario`.
+
+### `tests/dispatch.rs`
+
+The error messages for an action or parameter that isn't right.
+
+### `tests/upstream.rs`
+
+What happens when Unraid answers slowly, with an error, or not at all.
+
+### `tests/paginate.rs`
+
+Long lists, split into pages.
+
+### Single features
+
+| File | What it tests |
+| --- | --- |
+| `app_search.rs` | Searching for apps, in a small copy of the app list |
+| `docker_restart.rs` | Restarting a container, and the disk requests that Unraid ignores |
+| `health_check.rs` | The health check, in every scenario and with small changes to them |
+| `history.rs` | The saved readings and the log of changes |
+| `host_helper.rs` | Who can reach the host helper |
+| `several_servers.rs` | One install with several Unraid servers. A change only reaches the server it names |
+| `upgrade_check.rs` | Whether it's safe to update Unraid, with its release list and the app list served locally |
+
+## Unraid's schema
 
 ### `tests/schema_contract.rs`
 
-Captures every generated query and mutation, validates each operation against
-`schema/unraid-schema.graphql`, and checks every scenario fixture's selected
-response fields and scalar/enum values against that operation.
+Checks every query and mutation against `schema/unraid-schema.graphql`, and
+that the made-up answers have the right fields and values.
 
 ### `tests/live_schema_contract.rs`
 
-Checks that every type, field, argument, input, enum value, interface, union
-member, and operation root in the published vendored SDL exists unchanged in
-`schema/live-introspection.json`, a normalized snapshot captured from the
-production Unraid API. Live-only additions are allowed because installed
-Unraid plugins can extend the server schema. Refresh or check the complete live
-snapshot with `just schema-live-capture` and `just schema-live-diff`; both
-commands require `UNRAID_API_URL` and `UNRAID_API_KEY`. The daily schema-drift
-workflow also runs the exact live-snapshot check when dedicated repository
-secrets with those names are configured.
+Checks that everything in Unraid's published schema is also, unchanged, in
+`schema/live-introspection.json`, which was saved from a real Unraid server. That one may have more,
+because plugins can add to it. To save it again or compare it, run
+`just schema-live-capture` and `just schema-live-diff`. Both
+need `UNRAID_API_URL` and `UNRAID_API_KEY`. The daily schema-drift
+workflow compares them too, when the repo has secrets with those
+names.
 
----
+### `tests/cynic_spike.rs`
 
-### `tests/test_live.sh`
+That queries written as Rust types give the same answer as queries written as text.
 
-Shell integration test. **This file is stale** — it references syslog-mcp actions (`syslog search`, `syslog tail`, etc.) and is not applicable to unraid-rmcp.
+## The program
 
-### `tests/TEST_COVERAGE.md`
+### `tests/real_binary.rs`
 
-**Stale** — documents the syslog-mcp test suite. Does not apply to unraid-rmcp.
+Runs the real `runraid` program from the outside, against a stand-in.
+
+### `tests/cli_help.rs`
+
+`--help` and `--version`.
+
+### `tests/setup_contract.rs`
+
+`runraid setup` and the files it writes.
+
+## Against a real server
 
 ### `tests/mcporter/test-tools.sh`
 
-**Stale** — syslog-mcp tool test script.
+Calls the `unraid` tool of a server that is running, with mcporter. Run it with `just test-mcporter`.
 
-## Test helpers
+## Helpers for tests
 
-`src/lib.rs` exposes a `testing` module (gated on `feature = "test-support"`) with:
+`src/lib.rs` has a `testing` module, only with `feature = "test-support"`:
 
-- `testing::loopback_state()` — `AppState` with `AuthPolicy::LoopbackDev` and a stub service
-- `testing::bearer_state(token)` — `AppState` with static bearer token
-- `testing::oauth_state(data_dir)` — `AppState` with full OAuth stack (real RS256 key, temp SQLite)
-- `testing::build_auth_state(data_dir)` — lower-level `AuthState` builder for custom test setups
+- `testing::loopback_state()`: an `AppState` for only this computer (`AuthPolicy::LoopbackDev`), with a service that answers nothing
+- `testing::bearer_state(token)`: an `AppState` with a token
+- `testing::oauth_state(data_dir)`: an `AppState` with the whole Google sign-in (a real RS256 key and a temporary SQLite database)
+- `testing::build_auth_state(data_dir)`: an `AuthState` for your own setup
 
-Stub-only tests point at `http://localhost:1/graphql` with a dummy API key.
-Scenario and schema-contract tests instead use an ephemeral wiremock HTTP server
-backed by `tests/fixtures/scenarios/*.json`.
+Tests without a stand-in point at `http://localhost:1/graphql` with a made-up API key.
+The others start a small HTTP server on a free port, with the answers in
+`tests/fixtures/scenarios/*.json`.

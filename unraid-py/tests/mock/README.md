@@ -1,26 +1,27 @@
-# Mock GraphQL server (schema-faithful, offline)
+# A Stand-In for Unraid's API
 
-A JS mock GraphQL server that serves the bundled SDL
-(`docs/unraid/UNRAID-SCHEMA.graphql`) with
+A small JavaScript server that answers like Unraid's GraphQL API, without an Unraid server. It makes its
+answers from Unraid's schema (`docs/unraid/UNRAID-SCHEMA.graphql`) with
 [`@graphql-tools/mock`](https://the-guild.dev/graphql/tools/docs/mocking)
-(`addMocksToSchema`) on top of [graphql-yoga](https://the-guild.dev/graphql/yoga-server).
+(`addMocksToSchema`) and [graphql-yoga](https://the-guild.dev/graphql/yoga-server).
 
-The Python tests point the **real** Unraid client at it, so the actual round trips
-run end-to-end **without a live Unraid server**:
+The Python tests point the **real** Unraid client at it, so a whole request and its answer
+run **without an Unraid server**:
 
-- `test_mock_roundtrip.py` — HTTP queries/mutations via the httpx client.
-- `test_mock_subscriptions.py` — `live` subscriptions via the WebSocket client.
+- `test_mock_roundtrip.py`: queries and mutations over HTTP
+- `test_mock_subscriptions.py`: `live` readings over a WebSocket
 
-Because responses are generated *from the schema*, a field rename in the SDL makes
-the round-trip fail instead of silently returning stale data — the exact class of
-bug that motivated this (e.g. `isInitialSetup` → `isFreshInstall`).
+The answers come *from the schema*. So if Unraid renames a field, a test fails, instead of passing
+with an old, made-up answer. That happened before, when `isInitialSetup` became `isFreshInstall`.
 
-**Both transports are covered:** graphql-yoga serves HTTP queries/mutations, and
-graphql-ws serves `graphql-transport-ws` subscriptions on the same `/graphql` port
-— the dialect the Python subscription client speaks. Each subscription field emits
-a few schema-valid mock events (`MOCK_TICKS` / `MOCK_TICK_MS` to tune).
+**HTTP and WebSockets use the same `/graphql` address.** graphql-yoga answers over HTTP, and
+graphql-ws sends live readings with `graphql-transport-ws`, which the Python server
+uses too. Each live reading sends a few made-up events. `MOCK_TICKS` says how many, and `MOCK_TICK_MS` how
+far apart.
 
-## One-time setup (then fully offline)
+## Set it up once
+
+You need Node. After this, the tests need no internet.
 
 ```bash
 npm --prefix tests/mock install
@@ -29,37 +30,32 @@ npm --prefix tests/mock install
 ## Run
 
 ```bash
-# the mock round-trip tests (auto-skip if node_modules is absent)
+# The tests (they are skipped if you didn't do the setup)
 uv run pytest tests/mock -m mockserver
 
-# or run the server standalone and point any client at it
+# Or only the stand-in, to try something against it
 MOCK_PORT=9002 npm --prefix tests/mock start
-#   → http://127.0.0.1:9002/graphql   (GraphiQL at the same URL in a browser)
+#   It is at http://127.0.0.1:9002/graphql. Open that in a browser to write queries
 ```
 
-The pytest fixture (`tests/mock/conftest.py`) boots the server on a free port once
-per session and restores `settings.UNRAID_API_URL`/`UNRAID_API_KEY` afterward.
+The tests start it on a free port (`tests/mock/conftest.py`), and put
+`settings.UNRAID_API_URL` and `UNRAID_API_KEY` back afterward.
 
-## Mocking layers in this repo
+## Ways the tests stand in for Unraid
 
-| Layer | Tool | Where |
+| What they check | With | Where |
 |-------|------|-------|
-| Handler logic / value assertions | `unittest.mock` on `make_graphql_request` | most `tests/*.py` |
-| HTTP transport (errors, timeouts, status) | `respx` | `tests/http_layer/` |
-| Query/mutation validity vs SDL | `graphql-core` (`validate`) | `tests/schema/` |
-| **Schema-faithful HTTP round trip** | **`@graphql-tools/mock` + graphql-yoga (this dir)** | `tests/mock/` |
+| The logic of an action, and its values | `unittest.mock` in place of `make_graphql_request` | most `tests/*.py` |
+| HTTP errors, time limits, status codes | `respx` | `tests/http_layer/` |
+| That queries fit Unraid's schema | `graphql-core` (`validate`) | `tests/schema/` |
+| **A whole request and its answer** | **this stand-in** | `tests/mock/` |
 
-## Scope / caveats
+## Good to know
 
-- **Queries, mutations, and subscriptions** are all covered (HTTP via graphql-yoga,
-  WS via graphql-ws). Subscription fields emit `MOCK_TICKS` events (default 3), so
-  both snapshot (first event) and collect (multiple events) consumers get data.
-- **Values are mock/static** (custom scalars in `mock-server.mjs`). Use this to
-  prove the plumbing + schema validity, not to assert specific business values —
-  keep the dict-mock unit tests for that.
-- **Abstract types** (interfaces/unions) need a `__resolveType`; the round-trip
-  tests deliberately query concrete fields. Add resolvers in `mock-server.mjs` if
-  you extend coverage to abstract selections.
-- **CI:** these tests skip unless `node_modules` is present, so they don't run in
-  the Python-only CI by default. Add an `npm --prefix tests/mock install` step to
-  a workflow if you want them in CI.
+- **Queries, mutations, and live readings** all work. A live reading sends `MOCK_TICKS` events (3 unless you
+  change it), so you can test one reading as well as collecting several.
+- **The values are made up** and always the same (see `mock-server.mjs`). Use this to check that requests
+  work and fit the schema. Use the other tests to check values.
+- **Interfaces and unions** need a `__resolveType`, so the tests only ask for plain
+  types. Add resolvers to `mock-server.mjs` if you need more.
+- **In CI**, the "Integration & Mock Roundtrip" job in `ci.yml` does the setup and runs these tests.

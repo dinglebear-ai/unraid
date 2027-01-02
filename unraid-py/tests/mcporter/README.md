@@ -1,156 +1,146 @@
-# mcporter Integration Tests
+# Tests against a Real Unraid Server
 
-Live integration smoke-tests for the unraid-mcp server.
+2 scripts test the MCP server against a real Unraid server. One only reads. The other tests actions that lose
+data, and only runs them when you say so.
 
 ---
 
-## Generated GraphQL Operation Inventory
+## The list of requests
 
-Use the generated inventory before adding or updating live smoke tests. It is
-derived from the same action/subaction query and mutation dictionaries that the
-schema dispatch contract tests exercise, so it includes **all** GraphQL reads and
-mutations plus internal helper queries and live subscription documents:
+Before you add or change a test, print the list of every GraphQL request the server can send. It
+comes from the same queries and mutations that the schema tests use, so it has **all** of them, also the
+server's own helper queries and the live readings:
 
 ```bash
 scripts/list_graphql_operations.py
 scripts/list_graphql_operations.py --json
 ```
 
-Use the root-field parity report when checking whether that inventory tracks the
-vendored Unraid schema surface:
+To compare that list with Unraid's schema:
 
 ```bash
 scripts/report_api_parity.py
 scripts/report_api_parity.py --json
 ```
 
-Live smoke scripts should consume this inventory or be checked against it rather
-than carrying a hand-maintained action list.
+Use this list in tests, or check them against it. Don't keep a list of actions by hand.
 
 ---
 
-## Canonical runner — `tests/test_live.sh`
+## The one that only reads: `tests/test_live.sh`
 
-Non-destructive integration smoke-tests now live in a single canonical runner,
-[`tests/test_live.sh`](../test_live.sh) (the old `test-http.sh` and `test-tools.sh`
-scripts were consolidated into it). It exercises the full stack over HTTP, Docker, or
-stdio. No mcporter required — uses `curl` and `jq`.
+[`tests/test_live.sh`](../test_live.sh) tests the server over HTTP, in Docker, or over stdio. It took the place of
+the older `test-http.sh` and `test-tools.sh`. It needs `curl` and `jq`, and no mcporter.
 
 ```bash
-# All modes (http + docker + stdio) — the default
+# All 3 ways (the default)
 ./tests/test_live.sh
 
-# HTTP only, against a running local server (token auto-read from ~/.unraid-mcp/.env)
+# HTTP, against a server that is running (finds the token in ~/.unraid-mcp/.env)
 ./tests/test_live.sh --mode http
 
-# HTTP, auth disabled (gateway handles auth)
+# HTTP, when a proxy asks people to sign in
 ./tests/test_live.sh --mode http --skip-auth
 
-# HTTP, explicit token
+# HTTP, with a token you give
 ./tests/test_live.sh --mode http --url http://localhost:6970/mcp --token <tok>
 
-# HTTP against a remote server via gateway
+# HTTP, a server on another address
 ./tests/test_live.sh --mode http --url https://unraid.example.internal/mcp --skip-auth
 
-# Docker mode (builds the image, starts a container, tests, tears down)
+# Docker (builds the image, starts a container, tests it, removes the container)
 ./tests/test_live.sh --mode docker
 
-# stdio mode (launches the server over stdio; no running server needed — good for CI)
+# stdio (starts the server itself)
 ./tests/test_live.sh --mode stdio
 
-# Skip the live-API tool calls (no Unraid API needed); verbose response bodies
+# Without the calls that need Unraid, and with the answers printed
 ./tests/test_live.sh --mode http --skip-tools --verbose
 ```
 
-The `just` wrappers map to these: `just test-http` → `--mode http`,
-`just test-http-no-auth` → `--mode http --skip-auth`,
-`just test-http-remote <url>` → `--mode http --url <url> --skip-auth`.
+There are short commands for some of them: `just test-http` is `--mode http`,
+`just test-http-no-auth` is `--mode http --skip-auth`, and
+`just test-http-remote <url>` is `--mode http --url <url> --skip-auth`.
 
 ### Options
 
-| Flag | Effect |
+| Option | What it does |
 |---|---|
-| `--mode http\|docker\|stdio\|all` | Which transport(s) to exercise (default: `all`) |
-| `--url URL` | MCP endpoint for `http` mode (default: `http://localhost:6970/mcp`) |
-| `--token TOK` | Bearer token (auto-read from `~/.unraid-mcp/.env` if omitted) |
-| `--skip-auth` | Skip Phase 2 auth tests (for OAuth gateway deployments) |
-| `--skip-tools` | Skip Phase 4 tool smoke-tests (no live Unraid API needed) |
-| `--verbose` | Print raw response bodies |
+| `--mode http\|docker\|stdio\|all` | How to connect (default: `all`) |
+| `--url URL` | The server's MCP address for `http` mode (default: `http://localhost:6970/mcp`) |
+| `--token TOK` | The bearer token (found in `~/.unraid-mcp/.env` if you leave it out) |
+| `--skip-auth` | Skip the token tests, when something in front of the server handles sign-in |
+| `--skip-tools` | Skip the tool calls, so you need no Unraid server |
+| `--verbose` | Print what the server answers |
 
-### What it tests (http / docker modes)
+### What it tests
 
-| Phase | Tests |
+| Part | Tests |
 |---|---|
-| **1 · Middleware** | `/health`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` (all without auth) |
-| **2 · Auth** | No-token → 401, bad-token → 401 `invalid_token`, good-token → passes (skipped with `--skip-auth` or when no token is configured) |
-| **3 · MCP protocol** | `initialize`, `tools/list` (tool count + `unraid` tool present), `ping` |
-| **4 · Tool smoke-tests** | Non-destructive subactions across all domains (skipped with `--skip-tools`) |
-| **4b · Guard bypass** | `confirm=True` bypasses destructive guard on `notification/delete` and `vm/force_stop` |
+| **1. No token needed** | `/health`, `/.well-known/oauth-protected-resource`, and `/.well-known/oauth-protected-resource/mcp` |
+| **2. Token** | No token and a wrong token are refused, the right one is accepted |
+| **3. MCP** | `initialize`, `tools/list` (with the `unraid` tool), and `ping` |
+| **4. Tool calls** | Subactions that only read, in every area |
+| **4b. Guard** | `confirm=True` counts as a yes for `notification/delete` and `vm/force_stop` |
 
-Current schema-drift smoke coverage includes `system/network_interfaces`,
-`onboarding/internal_boot_context`, `live/network_metrics`, and
-`subscriptions/test_query` for the `systemMetricsNetwork` subscription field.
+`stdio` mode only checks `initialize` and `tools/list`.
 
-`stdio` mode performs the protocol handshake (`initialize`, `tools/list`) and confirms the
-`unraid` tool is present, without needing a running server.
-
-Prerequisites: `curl`, `jq` (plus `docker` for `--mode docker`, `uv` for `--mode stdio`).
+[TEST_COVERAGE.md](../TEST_COVERAGE.md) has the details.
 
 ---
 
-## Destructive Actions — `test-destructive.sh`
+## The one for risky actions: `test-destructive.sh`
 
-`tests/test_live.sh` never executes destructive actions (Phase 4b only verifies that the
-`confirm=True` guard *can* be bypassed). Destructive coverage lives in
-[`test-destructive.sh`](./test-destructive.sh), which exercises the destructive actions
-using create→destroy and no-op patterns over stdio (it spawns `uv run unraid-mcp-server`
-per call — no running server needed).
+`tests/test_live.sh` never deletes or stops anything. [`test-destructive.sh`](./test-destructive.sh) is for the actions
+that do. It calls the server over stdio, and starts `uv run unraid-mcp-server` for each
+call, so no server has to be running.
 
 ```bash
-# Dry-run — lists what would execute, runs nothing destructive (default)
+# Only show what it would do (the default)
 ./tests/mcporter/test-destructive.sh
 
-# Actually execute the destructive tests
+# Really run the tests
 ./tests/mcporter/test-destructive.sh --confirm
 ```
 
-`--confirm` is **required** to execute; without it the script only dry-runs. Actions with
-global blast radius (no safe isolation) are `skip_test`-ed regardless. The two tests it
-actually runs under `--confirm` are `notifications: delete` and `keys: delete`, each via a
-create→delete cycle. Requires `mcporter`, `uv`, and `python3` in `PATH`.
+It only runs something with `--confirm`. Then it runs 2 tests, `notifications: delete` and
+`keys: delete`. Each makes its own notification or key first and deletes that one. It always skips every other
+risky action, because they affect the whole server or need something set up first. You need
+`mcporter`, `uv`, and `python3`.
 
-All destructive actions require `confirm=True` at the call site. There is no environment variable gate — `confirm` is the sole guard.
+Every risky action needs `confirm=True` in the call. No setting can turn that off.
 
-### Safe Testing Strategy
+### How to test them safely
 
-| Strategy | When to use |
+| Way | When |
 |----------|-------------|
-| **Create → destroy** | Action has a create counterpart (keys, notifications, rclone remotes, docker folders) |
-| **No-op apply** | Action mutates config but can be re-applied with current values unchanged (`update_ssh`) |
-| **Dedicated test remote** | Action requires a remote target (`flash_backup`) |
-| **Test VM** | Action requires a live VM (`force_stop`, `reset`) |
-| **Mock/safety audit only** | Global blast radius, no safe isolation (`update_all`, `reset_template_mappings`, `setup_remote_access`, `configure_ups`) |
-| **Secondary server only** | Run on `backuphost` (192.0.2.3), never `nashost` (192.0.2.2) |
+| **Make one, then delete it** | You can make the thing yourself (keys, notifications, rclone remotes, docker folders) |
+| **Save the same values again** | The action changes settings, and the same values change nothing (`update_ssh`) |
+| **A remote only for tests** | The action needs a place to copy to (`flash_backup`) |
+| **A virtual machine only for tests** | The action stops one (`force_stop`, `reset`) |
+| **Only with a mock** | It affects the whole server (`update_all`, `reset_template_mappings`, `setup_remote_access`, `configure_ups`) |
+| **Only on a spare server** | Use a second Unraid server, never the one you depend on |
 
-For exact per-action mcporter commands, see [`docs/DESTRUCTIVE_ACTIONS.md`](../../docs/DESTRUCTIVE_ACTIONS.md).
+The exact commands are in [`docs/DESTRUCTIVE_ACTIONS.md`](../../docs/DESTRUCTIVE_ACTIONS.md).
 
 ---
 
-## Prerequisites
+## What you need
 
 ```bash
-# mcporter CLI (for test-destructive.sh)
+# mcporter, for test-destructive.sh
 npm install -g mcporter
 
-# uv (for stdio/docker modes and test-destructive.sh)
+# uv, for stdio mode and test-destructive.sh
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# python3 — used for inline JSON extraction in test-destructive.sh
-python3 --version  # 3.12+
+# Python 3.12 or newer, for test-destructive.sh
+python3 --version
 ```
 
 ---
 
-## Cleanup
+## Cleaning up
 
-`test-destructive.sh` spawns stdio server subprocesses per call — they exit when mcporter finishes each invocation. `tests/test_live.sh --mode docker` builds an image and runs a container that it always tears down at the end. Neither leaves background processes.
+There is nothing to clean up. The servers that `test-destructive.sh` starts stop after each call, and Docker mode
+removes its container. The image `unraid-mcp-test` stays.

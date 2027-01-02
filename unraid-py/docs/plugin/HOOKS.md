@@ -1,51 +1,49 @@
-# Hook Configuration -- unraid-mcp
+# Hooks: unraid-mcp
 
 ## Status: no hooks
 
-**The `unraid-mcp` plugin ships no Claude Code hooks.** They were removed on
-2026-07-27 along with the `agents/unraid-py/hooks/` directory. Neither
+**The `unraid-mcp` plugin has no Claude Code hooks.** A hook is a command that Claude Code runs by
+itself at certain moments. They were removed on
+2026-07-27, together with the `agents/unraid-py/hooks/` folder. Neither
 `agents/unraid-py/.claude-plugin/plugin.json` nor `.codex-plugin/plugin.json`
-declares a `"hooks"` key, and no `hooks/hooks.json` exists.
+has a `"hooks"` key, and there is no `hooks/hooks.json`.
 
-Do not re-add them.
+Do not add them again.
 
-## What used to be here
+## What was here
 
-Two hooks — `SessionStart` and `ConfigChange` (matcher `user_settings`) — both ran
-`${CLAUDE_PLUGIN_ROOT}/scripts/plugin-setup.sh`, which invoked
-`uvx unraid-mcp setup plugin-hook` to mirror the plugin's `userConfig` credentials
-into `~/.unraid-mcp/.env`. They were explicitly **advisory**: idempotent, always
-exiting `0`, never permitted to block a session.
+2 hooks, `SessionStart` and `ConfigChange` (matcher `user_settings`), ran
+`${CLAUDE_PLUGIN_ROOT}/scripts/plugin-setup.sh`. That ran
+`uvx unraid-mcp setup plugin-hook`, which copied the address and key from the plugin's form
+into `~/.unraid-mcp/.env`. They always ended with `0`, so they could never
+stop a session.
 
-## Why removing them costs nothing here
+## Why they aren't needed
 
-The plugin's `.mcp.json` injects the credentials straight into the server process:
+The plugin's `.mcp.json` gives the address and key straight to the server when Claude Code starts it:
 
 ```json
 "env": {
   "UNRAID_MCP_TRANSPORT": "stdio",
-  "UNRAID_API_URL": "${CLAUDE_PLUGIN_OPTION_UNRAID_API_URL}",
-  "UNRAID_API_KEY": "${CLAUDE_PLUGIN_OPTION_UNRAID_API_KEY}"
+  "UNRAID_API_URL": "${user_config.unraid_api_url}",
+  "UNRAID_API_KEY": "${user_config.unraid_api_key}"
 }
 ```
 
-The hook only ever duplicated credentials that already reached the server.
-`~/.unraid-mcp/.env` is still the canonical credentials file when running the server
-**outside** Claude Code — populate it on demand with either of:
+So the hooks only made a second copy of something the server already had.
 
-```bash
-uvx unraid-mcp setup plugin-hook       # non-interactive, from plugin config
-unraid action=health subaction=setup   # interactive elicitation flow
-```
+When you run the server **without** Claude Code, it still reads `~/.unraid-mcp/.env`. Write that file
+yourself, as described in [../SETUP.md](../SETUP.md). To see whether your address and key are set, ask your
+app for `unraid(action="health", subaction="setup")`. It only tells you. It asks no questions and writes no file.
 
-`scripts/plugin-setup.sh` is retained as the non-interactive entry point.
+`scripts/plugin-setup.sh` is still there, but nothing runs it. It only saves values that it gets as
+`CLAUDE_PLUGIN_OPTION_*` variables, and Claude Code only gives those to hooks.
 
-> **Contrast with `agents/unraid-rs`.** The Rust plugin's `.mcp.json` passes **no**
-> env, so for that plugin the hook *was* the only automatic credential path. After
-> installing `runraid`, `runraid setup plugin-hook` must be run once by hand.
+> **The Rust plugin** (`agents/unraid-rs`) works the same way: its `.mcp.json` gives the values of the form
+> to the server.
 
 ## See Also
 
-- [../GUARDRAILS.md](../GUARDRAILS.md) -- Destructive-action and security patterns (enforced in code, not hooks)
-- [CONFIG.md](CONFIG.md) -- Plugin userConfig fields
-- [PLUGINS.md](PLUGINS.md) -- Plugin manifests
+- [../GUARDRAILS.md](../GUARDRAILS.md): how the code guards risky actions and keys
+- [CONFIG.md](CONFIG.md): the fields of the plugin's form
+- [PLUGINS.md](PLUGINS.md): the plugin's files

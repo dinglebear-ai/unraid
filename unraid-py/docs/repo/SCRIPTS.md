@@ -1,88 +1,95 @@
-# Scripts Reference -- unraid-mcp
+# Scripts: unraid-mcp
 
-## Plugin hook scripts (`agents/unraid-py/scripts/`)
+## The plugin's script (`agents/unraid-py/scripts/`)
 
-`plugin-setup.sh` runs `uvx unraid-mcp setup plugin-hook` to persist credentials to
-`~/.unraid-mcp/.env`. It is idempotent and always exits 0 (advisory — never blocks).
+`plugin-setup.sh` runs `uvx unraid-mcp setup plugin-hook`, which saves the values of the plugin's form to
+`~/.unraid-mcp/.env`. You can run it more than once, and it always ends with 0.
 
-**Nothing invokes it automatically.** The plugin's `SessionStart` + `ConfigChange`
-hooks (and `hooks/hooks.json`) were removed on 2026-07-27, so this is now a manual
-entry point; the server gets its credentials from `.mcp.json` env instead. The older
-`sync-uv.sh` hook had already been removed. See `docs/plugin/HOOKS.md`.
+**Nothing runs it by itself.** The plugin's `SessionStart` and `ConfigChange`
+hooks were removed on 2026-07-27. The server gets your address and key from
+`.mcp.json` instead. See [../plugin/HOOKS.md](../plugin/HOOKS.md).
 
-## Repo-maintenance scripts (`scripts/`)
+## Scripts for working on the repo (`scripts/`)
 
-These run from CI, git hooks, and the Justfile — **not** shipped to plugin runtimes.
+CI, the Git hooks, and the Justfile use these. People who install the plugin don't get them.
 
 ### `scripts/validate-marketplace.sh`
 
-Validates the Claude Code marketplace and plugin structure. Checks JSON manifests, required files, plugin listing, marketplace metadata, and version sync between `pyproject.toml` and `.claude-plugin/plugin.json`.
+Checks the files that let people install the plugin in Claude Code.
 
-**Usage:**
+**Use it:**
 ```bash
-bash scripts/validate-marketplace.sh [repo-root]   # or: just validate-marketplace
+bash scripts/validate-marketplace.sh   # or: just validate-marketplace
 ```
 
-Run from the repo root (no arguments needed in that case). Exits 0 if all checks pass, 1 on any failure. Prints a summary of passed/failed checks.
+It prints every check, and ends with 0 when all pass and 1 when one fails.
 
-**What it validates:**
-- `.claude-plugin/marketplace.json` exists and is valid JSON with required fields
-- `.claude-plugin/plugin.json` exists and is valid JSON with required fields
-- Required skill files (`skills/unraid/SKILL.md`, `README.md`, `scripts/`, `examples/`, `references/`)
-- Plugin is listed in the marketplace manifest
-- Version in `pyproject.toml` matches version in `.claude-plugin/plugin.json`
+**What it checks:**
+- `.claude-plugin/marketplace.json` is there, is valid JSON, and has the fields it needs
+- So does `agents/unraid-py/.claude-plugin/plugin.json`
+- The skill's files are there (`skills/unraid/SKILL.md`, `README.md`, `scripts/`, `examples/`, `references/`)
+- The marketplace lists the plugin
+- `pyproject.toml` and the plugin have the same version
 
 ### `scripts/check-version-sync.sh`
 
-Verifies the version is consistent across `pyproject.toml` and the three plugin
-manifests (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`,
-`gemini-extension.json`). Run by CI; also exposed as `just check-contract`.
+Checks that `pyproject.toml`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`,
+`gemini-extension.json`, and `server.json` have the same version. CI runs it, and so does `just check-contract`.
 
 ### `scripts/block-env-commits.sh`
 
-lefthook pre-commit guard that blocks committing `.env` files.
+Stops you from committing a `.env` file. lefthook runs it when you commit.
+
+### `scripts/list_graphql_operations.py` and `scripts/report_api_parity.py`
+
+The first lists every GraphQL request the server can send. The second compares that list with Unraid's
+schema. Add `--json` for JSON.
+
+### `scripts/readiness_mock.py` and `scripts/smoke-stdio.sh`
+
+The release uses these 2. The first is a tiny stand-in for Unraid, to check that the image gets ready. The second starts the
+server over stdio and lists its tools.
 
 ### `scripts/generate_unraid_api_reference.py`
 
-Generates canonical Unraid GraphQL documentation from API introspection. Connects to the Unraid GraphQL endpoint, runs a full introspection query, and writes several output files under `docs/unraid/`:
+Writes the reference of Unraid's GraphQL API. It asks a real Unraid server to describe its API, and writes these files to `docs/unraid/`:
 
-- `UNRAID-API-COMPLETE-REFERENCE.md` — Full type/field reference, rendered by [graphql-markdown](https://github.com/exogen/graphql-markdown)
-- `UNRAID-API-SUMMARY.md` — Condensed root operations summary with tables (curated)
-- `UNRAID-API-INTROSPECTION.json` — Raw introspection JSON snapshot
-- `UNRAID-SCHEMA.graphql` — SDL schema output
-- `UNRAID-API-CHANGES.md` — Schema diff vs. the previous snapshot, produced by [GraphQL Inspector](https://the-guild.dev/graphql/inspector)
+- `UNRAID-API-COMPLETE-REFERENCE.md` has every type and field, made by [graphql-markdown](https://github.com/exogen/graphql-markdown)
+- `UNRAID-API-SUMMARY.md` is a short version with tables
+- `UNRAID-API-INTROSPECTION.json` is the server's answer as it came
+- `UNRAID-SCHEMA.graphql` is the schema
+- `UNRAID-API-CHANGES.md` says what changed since last time, made by [GraphQL Inspector](https://the-guild.dev/graphql/inspector)
 
-The reference and change report are rendered by official GraphQL tooling invoked via `npx` on demand, so **Node.js 18+ is required** when generating docs (no JS dependencies are committed). The condensed summary is generated in pure Python.
+It uses `npx` to run those 2 tools, so **you need Node.js 18 or newer**.
 
-**Usage:**
+**Use it:**
 ```bash
-# From a live API (default)
+# From a real server (the default)
 uv run python scripts/generate_unraid_api_reference.py
 
-# Offline, from a saved introspection payload (reproducible; used by tests)
+# From a saved answer, without a server (the tests do this)
 uv run python scripts/generate_unraid_api_reference.py \
   --from-introspection docs/unraid/UNRAID-API-INTROSPECTION.json
 ```
 
-Live mode requires `UNRAID_API_URL` and `UNRAID_API_KEY` environment variables (or `--api-url` / `--api-key` flags). SSL verification is disabled by default for self-signed certificates; pass `--verify-ssl` to enable.
+With a real server, set `UNRAID_API_URL` and `UNRAID_API_KEY`, or use `--api-url` and `--api-key`. **By default it doesn't check the server's certificate**, because Unraid's own one is self-made. Your API key then goes to whoever answers at that address, so use this only on a network you trust, or pass `--verify-ssl`.
 
-**Key flags:**
+**Main options:**
 ```
---api-url URL          GraphQL endpoint (default: $UNRAID_API_URL)
+--api-url URL          Unraid's GraphQL address (default: $UNRAID_API_URL)
 --api-key KEY          API key (default: $UNRAID_API_KEY)
---from-introspection P Read introspection from a saved JSON payload (offline)
---verify-ssl           Enable SSL cert verification
---include-introspection-types  Include __Schema/__Type etc. in summary
---timeout-seconds N    HTTP timeout (default: 90)
+--from-introspection P Read a saved answer from this JSON file
+--verify-ssl           Check the server's certificate
+--include-introspection-types  Put __Schema, __Type and the like in the summary
+--timeout-seconds N    How long to wait (default: 90)
 ```
 
-## CI usage
+## In CI
 
-Scripts are called by CI workflows:
-- `ci.yml` runs lint, typecheck, test, version-sync, mcp-integration, audit, and gitleaks jobs
+`ci.yml` and the release workflows run these scripts. See [../mcp/CICD.md](../mcp/CICD.md).
 
 ## See Also
 
-- [RECIPES.md](RECIPES.md) -- Justfile recipes that invoke scripts
-- [../mcp/CICD.md](../mcp/CICD.md) -- CI workflow configuration
-- [../plugin/HOOKS.md](../plugin/HOOKS.md) -- Hook scripts
+- [RECIPES.md](RECIPES.md): the short commands that run these scripts
+- [../mcp/CICD.md](../mcp/CICD.md): the workflows
+- [../plugin/HOOKS.md](../plugin/HOOKS.md): why there are no hooks

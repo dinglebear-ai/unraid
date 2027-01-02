@@ -1,35 +1,36 @@
-# Marketplace Publishing -- unraid-mcp
+# Where People Find It: unraid-mcp
 
 ## Distribution channels
 
-| Marketplace | Identifier | Install method |
+| Where | Name | How to install |
 |-------------|-----------|----------------|
-| Claude Plugin Marketplace | `dinglebear-ai/unraid` | `/plugin install unraid-mcp@unraid-mcp` |
-| MCP Registry | `tv.nashost/unraid-mcp` | Auto-discovery by MCP clients |
-| PyPI | `unraid-mcp` | `pip install unraid-mcp` or `uvx unraid-mcp` |
-| GitHub Container Registry | `ghcr.io/dinglebear-ai/unraid` | `docker pull ghcr.io/dinglebear-ai/unraid` |
+| Claude Code marketplace | `dinglebear-ai/unraid` | `/plugin install unraid-mcp@unraid-mcp` |
+| MCP Registry | `ai.dinglebear/unraid-mcp` | Apps that read the registry find it there |
+| PyPI | `unraid-mcp` | `uvx unraid-mcp` or `pip install unraid-mcp` |
+| GitHub Container Registry | `ghcr.io/dinglebear-ai/unraid-mcp` | `docker pull ghcr.io/dinglebear-ai/unraid-mcp` |
 
-## Claude Plugin Marketplace
+## Claude Code marketplace
 
-unraid-mcp ships its own Claude Code marketplace manifest at `.claude-plugin/marketplace.json`:
+This repo is its own Claude Code marketplace. The list is in `.claude-plugin/marketplace.json` at the top of the repo. This is the part about the Python server:
 
 ```json
 {
-  "unraid-mcp": {
-    "source": {
-      "type": "git",
-      "url": "https://github.com/dinglebear-ai/unraid"
-    },
-    "category": "infrastructure",
-    "description": "Query, monitor, and manage Unraid servers via GraphQL API."
-  }
+  "name": "unraid-mcp",
+  "plugins": [
+    {
+      "name": "unraid-mcp",
+      "source": "./agents/unraid-py",
+      "category": "infrastructure",
+      "keywords": ["unraid", "homelab", "mcp", "graphql", "docker", "nas", "monitoring"]
+    }
+  ]
 }
 ```
 
 ### Installation
 
 ```bash
-# Add the marketplace (one-time)
+# Add the marketplace (once)
 /plugin marketplace add dinglebear-ai/unraid
 
 # Install the plugin
@@ -38,32 +39,33 @@ unraid-mcp ships its own Claude Code marketplace manifest at `.claude-plugin/mar
 
 ## MCP Registry
 
-Published via DNS-authenticated `mcp-publisher` using the `example.internal` domain.
+A DNS record on `dinglebear.ai` proves to the registry that the name is ours.
 
 ### Registry entry (`server.json`)
 
-- **Name**: `tv.nashost/unraid-mcp`
+- **Name**: `ai.dinglebear/unraid-mcp`
 - **Package**: PyPI `unraid-mcp`
-- **Runtime hint**: `uvx` (no install needed)
+- **Run it with**: `uvx` (nothing to install)
 - **Transport**: stdio
-- **Required env vars**: `UNRAID_API_URL`, `UNRAID_API_KEY`
+- **Settings you must give**: `UNRAID_API_URL`, `UNRAID_API_KEY`
 
-### Publishing flow
+### How it is published
 
-Triggered by `publish-pypi.yml` workflow on `v*.*.*` tags:
-1. Build and publish to PyPI
-2. Update version in `server.json`
-3. Authenticate via DNS TXT record on `example.internal`
-4. Publish to MCP Registry
+When a release is published, the `mcp-registry.yml` workflow:
+1. Takes `server.json` from the release's tag and checks that its version matches
+2. Signs in with the key for `dinglebear.ai`
+3. Publishes the entry
+
+release-please changes the version in `server.json`, together with the others.
 
 ## PyPI
 
-Published as `unraid-mcp` with:
-- Trusted publisher attestations
-- Source and wheel distributions
-- Python 3.12+ requirement
+The package is called `unraid-mcp`:
+- PyPI can prove which workflow built it
+- You can get it as source code or ready to install
+- It needs Python 3.12 or newer
 
 ## See Also
 
-- [PLUGINS.md](PLUGINS.md) -- Manifest details
-- [../mcp/PUBLISH.md](../mcp/PUBLISH.md) -- Full publishing workflow
+- [PLUGINS.md](PLUGINS.md): the plugin's files
+- [../mcp/PUBLISH.md](../mcp/PUBLISH.md): how a release is made

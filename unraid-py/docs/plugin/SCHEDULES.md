@@ -1,25 +1,24 @@
-# Scheduled Tasks -- unraid-mcp
+# Scheduled Tasks: unraid-mcp
 
 ## Status
 
-unraid-mcp does not currently define scheduled tasks. The server runs continuously and maintains persistent WebSocket subscriptions for real-time data.
+unraid-mcp has no scheduled tasks. While it runs, it keeps its live connections to Unraid open.
 
-## Built-in auto-start
+## Live readings start when you first need them
 
-While not a scheduled task in the plugin sense, the server lazily initializes enabled
-WebSocket subscriptions on the first MCP resource or subscription-diagnostic access when
-`UNRAID_AUTO_START_SUBSCRIPTIONS=true` (default). The first read can return `connecting`;
-retry after the cache warms.
+With `UNRAID_AUTO_START_SUBSCRIPTIONS=true` (the default), the server opens its live connections to
+Unraid the first time an app reads a live resource or asks for `subscriptions/diagnose`. That first
+read can say `connecting`. Read it again a moment later.
 
-## Future considerations
+## Ideas for later
 
-Scheduled tasks could enable:
-- Periodic health check reports
-- Scheduled parity check initiation
-- Automated notification archival
-- Regular backup triggers
+Scheduled tasks could:
+- Report on the server's health
+- Start a parity check
+- Archive old notifications
+- Start backups
 
 ## See Also
 
-- [../mcp/RESOURCES.md](../mcp/RESOURCES.md) -- Live subscription data
-- [../mcp/ENV.md](../mcp/ENV.md) -- Auto-start configuration
+- [../mcp/RESOURCES.md](../mcp/RESOURCES.md): live data
+- [../mcp/ENV.md](../mcp/ENV.md): the settings for it
