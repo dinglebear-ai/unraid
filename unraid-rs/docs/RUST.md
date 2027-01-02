@@ -10,29 +10,28 @@ scope: "service"
 source_of_truth: false
 upstream_refs:
   - "https://github.com/dinglebear-ai/soma/blob/main/docs/RUST.md"
-last_reviewed: "2027-01-01"
+last_reviewed: "2027-01-02"
 ---
 
 # Rust Build Setup
 
-This repo follows the build conventions of the rmcp server family.
-The canonical reference is [soma/docs/RUST.md](https://github.com/dinglebear-ai/soma/blob/main/docs/RUST.md).
+What you need to build the Rust server. All of our rmcp servers are built in the
+same way, and the full guide is [soma/docs/RUST.md](https://github.com/dinglebear-ai/soma/blob/main/docs/RUST.md).
 
 ## System prerequisites
 
-- Rust 1.99.1, edition 2024 (use the checked-in toolchain pin rather than an unbounded stable update)
+- Rust 1.99.1, edition 2024 (use the version pinned in the repository, not simply the newest stable one)
 - `clang` and `mold` for fast Linux builds: `apt install clang mold`
-- `just` command runner (optional): `cargo install just`
+- `just`, which runs the project's shortcuts (optional): `cargo install just`
 
 ## Global Cargo config
 
-Build performance depends on `~/.cargo/config.toml` on the developer's machine.
-See [soma/docs/RUST.md](https://github.com/dinglebear-ai/soma/blob/main/docs/RUST.md)
-for local compiler and linker tuning. CI uses the shared Kache 2.6.1 composite
-with a job-private runtime on eligible trusted Linux runners and a credentialless
-Cargo cache fallback. The endpoint comes from the organization variable; no
-credentials or runner settings belong in this repository. Apple Silicon CI builds
-the native CLI without a shared remote cache.
+How fast builds are depends on `~/.cargo/config.toml` on your own computer. See [soma/docs/RUST.md](https://github.com/dinglebear-ai/soma/blob/main/docs/RUST.md)
+for how to tune the compiler and linker. CI uses the shared Kache @KACHE@ action on
+trusted Linux runners, with a runtime of its own for each job. Elsewhere it uses a
+Cargo cache that needs no keys. The cache's address comes from a variable of the
+organization. No keys or runner settings belong in this repository. CI for Apple
+Silicon builds the command line tool without a shared cache.
 
 ## Local `.cargo/config.toml`
 
@@ -43,6 +42,6 @@ This repo's `.cargo/config.toml` contains only the xtask alias:
 xtask = "run --package xtask --"
 ```
 
-No other per-repo overrides are needed. Profile settings, the local compiler wrapper, dynamic jobs,
-and the mold linker (Linux only) are inherited from the global config. Refresh repo/plugin
-binaries explicitly with `just sync-bin`.
+This repository needs nothing else. Profiles, the compiler wrapper, the number of jobs, and the
+mold linker (Linux only) come from your global file. To refresh the plugin's binary, run
+`just sync-bin`.

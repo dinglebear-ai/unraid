@@ -1,65 +1,67 @@
 ---
 title: Unraid API data limitations
 created: 2026-10-19
-updated: 2026-10-20
+updated: 2027-01-02
 ---
 
 # Unraid API data limitations
 
-The Python and Rust servers depend on the Unraid GraphQL API. A declared schema
-field does not guarantee that the upstream implementation populates it.
+The Python and Rust servers get their data from Unraid's GraphQL API. The API can
+list a field in its schema and still never fill it in. This page names the fields
+where that matters.
 
 ## Python array health
 
-Python `system/array` combines array disk status with filesystem capacity alerts.
-Its warning and critical thresholds specify the percentage **used**, not drive
-failure flags. Capacity is assessed only when valid filesystem size and used
-values are available; parity disks do not have filesystem capacity metrics.
-This summary does not perform a SMART diagnosis.
+Python's `system/array` combines each array disk's status with warnings about full
+disks. Its warning and critical limits are the percentage **used**. They don't
+mean that a drive is failing. It looks at how full a disk is only when Unraid
+reports a usable size and used space. Parity disks have no such numbers. This
+summary is not a SMART test.
 
-Null or zero per-disk thresholds inherit the global display settings. Reading
-those defaults requires the API's DISPLAY permission in addition to ARRAY.
-If the defaults cannot be read, `summary.capacity_warnings` explains the gap.
-Disks without usable thresholds retain their device-status classification;
-`overall_health=HEALTHY` does not establish their capacity health in that case.
+A disk whose own limit is null or zero uses the general limits from Unraid's
+display settings. Reading those needs the API's DISPLAY permission as well as
+ARRAY. If they can't be read, `summary.capacity_warnings` says what is missing.
+A disk without a usable limit keeps the status that its device reports. In that
+case `overall_health=HEALTHY` does not tell you that it has enough space.
 
-The separate `health/check` subaction evaluates whether the array is started
-or stopped. It does not provide the same capacity assessment.
+The separate `health/check` subaction looks at whether the array is started or
+stopped. It does not check how full the disks are.
 
 ## Per-disk I/O counters
 
 In Unraid API **4.37.3**, the
 [slot parser](https://github.com/unraid/api/blob/v4.37.3/api/src/store/state-parsers/slots.ts#L86-L88)
-sets `numReads` and `numWrites` to zero instead of reading the slot counters.
-The same parser reads `numErrors` from the slot data. This distinction matters:
-the read/write limitation does not make a zero error count unavailable.
+sets `numReads` and `numWrites` to zero and never reads the real counters. The
+same parser does read `numErrors` from the slot data. So this problem does not
+make a zero error count doubtful.
 
-On affected API versions, zero read/write counters do **not** prove that a disk
-is idle. These fields describe accumulated request counts, not bytes per second.
-Do not calculate disk throughput from them. The Unraid webGUI can use a separate
-data source, so its live activity display can differ from GraphQL responses.
+On these API versions, zero reads and writes do **not** prove that a disk is
+idle. The fields count requests since the counters were cleared, not bytes per
+second. Do not work out a disk's speed from them. Unraid's web page can use
+another source, so the live activity it shows can differ from the API's answers.
 
-The servers expose these fields differently:
+Here is what each server shows:
 
-| Surface | Counter behavior |
+| Where you look | What you get |
 | --- | --- |
-| Rust MCP `array` and CLI `array --json` | Data-disk objects preserve upstream `numReads`, `numWrites`, and `numErrors`, including zeros. Parity/cache objects select only `numErrors`. |
-| Rust human-readable `array` | Does not display I/O counter columns. |
-| Python `system/array` | Requests counters but returns an array summary without per-disk I/O counters. |
-| Python `disk/disks` and `disk/disk_details` | Do not request these array counters. |
+| Rust MCP `array` and CLI `array --json` | Data disks keep Unraid's `numReads`, `numWrites`, and `numErrors`, zeros included. Parity and cache disks have only `numErrors`. |
+| Rust human-readable `array` | No read, write, or error columns. |
+| Python `system/array` | Asks for the counters, but returns a summary without them. |
+| Python `disk/disks` and `disk/disk_details` | Don't ask for these counters. |
 
-Zero alone cannot identify an affected server: an idle disk or cleared statistics
-can legitimately have zero counters. Clients must not replace every zero with
-"unavailable" or treat `numErrors=0` as evidence of this read/write defect.
+A zero alone can't tell you that a server has this problem. An idle disk, or one
+whose counters were just cleared, really has zero. Apps must not replace every
+zero with "unavailable", or treat `numErrors=0` as a sign of this problem.
 
 ### Upstream tracking
 
-As checked on October 19, 2026, the
-[proposed upstream fix](https://github.com/unraid/api/pull/2087) was closed without
-merging; the [upstream tracking issue](https://github.com/unraid/api/issues/2086)
-remained open. Do not assume that an API upgrade includes this fix without
-checking its release source or measuring the returned counters under known I/O.
+On October 19, 2026, the
+[proposed fix in Unraid's API](https://github.com/unraid/api/pull/2087) was closed
+without merging, and the
+[issue about it](https://github.com/unraid/api/issues/2086) was still open. Do not
+assume that a newer API has the fix. Check the source of its release, or watch
+the counters while you read and write on purpose.
 
-The downstream report is [issue #396](https://github.com/dinglebear-ai/unraid/issues/396).
-This guide documents the limitation; it does not repair the upstream parser or
-add direct host access to the GraphQL clients.
+Our own report is [issue #396](https://github.com/dinglebear-ai/unraid/issues/396).
+This page describes the problem. It does not fix Unraid's parser, and it does not
+give the servers direct access to the machine.
